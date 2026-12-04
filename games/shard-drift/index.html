@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Shard Drift — Ilya Sakharov</title>
+  <meta name="description" content="Shard Drift: pilot a copper salvage ship through an endless mineral belt. A small browser arcade game.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="/images/favicon.png">
+  <style>
+    :root {
+      --bg: #0b1021;
+      --bg-2: #0f172a;
+      --card: rgba(255, 255, 255, 0.04);
+      --card-strong: rgba(255, 255, 255, 0.08);
+      --accent: #10d9a1;
+      --accent-2: #7cf4ff;
+      --text: #f4f6fb;
+      --muted: #c8d0e0;
+      --border: rgba(255, 255, 255, 0.12);
+      --shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(16, 217, 161, 0.08), transparent 30%),
+                  radial-gradient(circle at 80% 0%, rgba(124, 244, 255, 0.12), transparent 35%),
+                  linear-gradient(160deg, var(--bg), var(--bg-2));
+      background-attachment: fixed;
+      min-height: 100vh;
+      color: var(--text);
+    }
+
+    /* ── Nav ── */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 16, 33, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+    nav {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    nav a {
+      color: var(--text);
+      text-decoration: none;
+      margin-left: 18px;
+      font-size: 0.95rem;
+      opacity: 0.82;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    nav a:hover { opacity: 1; color: var(--accent); }
+
+    /* ── Utils dropdown ── */
+    .nav-utils-wrap {
+      position: relative;
+      display: inline-block;
+      margin-left: 18px;
+    }
+    .nav-utils-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      opacity: 0.82;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    .nav-utils-wrap:hover .nav-utils-btn,
+    .nav-utils-wrap.open .nav-utils-btn { opacity: 1; color: var(--accent); }
+    .nav-utils-caret { transition: transform 0.2s ease; }
+    .nav-utils-wrap:hover .nav-utils-caret,
+    .nav-utils-wrap.open .nav-utils-caret { transform: rotate(180deg); }
+    .nav-dropdown {
+      position: absolute;
+      top: 100%;
+      right: 0;
+      min-width: 210px;
+      background: #0d1526;
+      border: 1px solid rgba(16, 217, 161, 0.22);
+      border-radius: 12px;
+      padding: 8px;
+      padding-top: 20px;
+      box-shadow: 0 20px 56px rgba(0,0,0,0.6), 0 0 0 1px rgba(16,217,161,0.07);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-6px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 200;
+    }
+    .nav-dropdown::before {
+      content: '';
+      position: absolute;
+      top: -7px;
+      right: 18px;
+      width: 12px;
+      height: 12px;
+      background: #0d1526;
+      border-left: 1px solid rgba(16, 217, 161, 0.22);
+      border-top: 1px solid rgba(16, 217, 161, 0.22);
+      transform: rotate(45deg);
+    }
+    .nav-utils-wrap:hover .nav-dropdown,
+    .nav-utils-wrap.open .nav-dropdown { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      margin-left: 0;
+      opacity: 1;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-dropdown a:hover { background: rgba(16, 217, 161, 0.1); color: var(--accent); }
+    .nav-dropdown-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: rgba(16, 217, 161, 0.1);
+      border: 1px solid rgba(16, 217, 161, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.9rem;
+      line-height: 1;
+    }
+    /* ── Layout ── */
+    main {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+    h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, var(--text) 0%, #efa673 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+    }
+    .credits {
+      margin-top: 18px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      opacity: 0.75;
+    }
+
+    /* ── Shard Drift ── */
+    #shard-drift {
+      --sd-header: 60px;
+      --sd-hud: 54px;
+      --sd-controls: 0px;
+      --sd-chrome: calc(var(--sd-header) + var(--sd-hud) + var(--sd-controls) + 36px);
+      --sd-copper: #efa673;
+      --sd-amber: #ffb347;
+      --sd-cyan: #5ef0ff;
+    }
+    .sd-root [hidden] { display: none !important; }
+    .sd-root { display: flex; flex-direction: column; gap: 10px; }
+    .sd-root button { font-family: inherit; }
+    .sd-root :focus-visible {
+      outline: 3px solid var(--accent-2);
+      outline-offset: 3px;
+    }
+
+    .sd-hud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 20px;
+      min-height: var(--sd-hud);
+      padding: 7px 12px 7px 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .sd-stat { display: flex; flex-direction: column; line-height: 1.2; min-width: 3.2em; }
+    .sd-label {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .sd-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.05rem;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .sd-lives { color: var(--sd-copper); letter-spacing: 0.04em; }
+    .sd-streak { visibility: hidden; min-width: 4.4em; }
+    .sd-streak-on .sd-streak { visibility: visible; }
+    .sd-streak .sd-val { color: var(--sd-amber); font-weight: 700; }
+    .sd-streak-bar {
+      display: block;
+      height: 3px;
+      margin-top: 3px;
+      border-radius: 2px;
+      background: rgba(255, 179, 71, 0.2);
+      overflow: hidden;
+    }
+    .sd-streak-bar span {
+      display: block;
+      height: 100%;
+      background: var(--sd-amber);
+      transform-origin: left center;
+    }
+    .sd-pause-btn { margin-left: auto; }
+
+    .sd-play {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "arena";
+      gap: 10px;
+      align-items: center;
+    }
+    .sd-arena {
+      grid-area: arena;
+      justify-self: center;
+      position: relative;
+      width: min(100%, calc((100vh - var(--sd-chrome)) * 4 / 3));
+      width: min(100%, calc((100svh - var(--sd-chrome)) * 4 / 3));
+      min-width: min(100%, 280px);
+      aspect-ratio: 4 / 3;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #05070d;
+      box-shadow: var(--shadow);
+      touch-action: manipulation;
+      container-type: inline-size;
+    }
+    .sd-arena:focus { outline: none; }
+    .sd-arena:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
+    .sd-has-focus .sd-arena { border-color: rgba(124, 244, 255, 0.35); }
+    .sd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+    .sd-focus-hint {
+      display: none;
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(5, 7, 13, 0.8);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .sd-root:not(.sd-has-focus):not(.sd-touch-mode):not(.sd-overlay-open) .sd-focus-hint { display: block; }
+
+    /* Overlays */
+    .sd-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(5, 7, 13, 0.74);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      overflow: auto;
+    }
+    .sd-card { max-width: 470px; margin: auto; text-align: center; }
+    .sd-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(1.4rem, 6cqw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--sd-copper);
+      margin-bottom: 8px;
+    }
+    .sd-sub { color: var(--muted); font-size: 0.9rem; line-height: 1.5; margin-bottom: 14px; }
+    .sd-guide {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 14px;
+      margin: 0 auto 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: left;
+    }
+    .sd-keys { display: inline-block; min-width: 0; margin-right: 4px; }
+    .sd-guide kbd {
+      display: inline-block;
+      min-width: 1.6em;
+      padding: 1px 5px;
+      margin-right: 2px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--card-strong);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: var(--accent-2);
+      text-align: center;
+    }
+    .sd-touch-note { display: none; font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; }
+    .sd-touch-mode .sd-touch-note { display: block; }
+    .sd-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .sd-newbest { color: var(--sd-amber); font-weight: 700; margin-bottom: 10px; }
+    .sd-results {
+      display: flex;
+      justify-content: center;
+      gap: 22px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .sd-results dt {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .sd-results dd { font-family: 'JetBrains Mono', monospace; font-size: 1.35rem; color: var(--text); }
+
+    @container (max-width: 520px) {
+      .sd-sub { font-size: 0.78rem; margin-bottom: 10px; }
+      .sd-guide { font-size: 0.72rem; margin-bottom: 10px; }
+      .sd-touch-note { margin-bottom: 10px; }
+      .sd-results dd { font-size: 1.1rem; }
+    }
+    @container (max-width: 400px) {
+      .sd-sub { display: none; }
+      .sd-touch-mode .sd-guide { display: none; }
+    }
+
+    .sd-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      min-width: 120px;
+      padding: 10px 22px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-strong);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s, background 0.2s;
+    }
+    .sd-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .sd-btn:active { transform: scale(0.97); }
+    .sd-btn:disabled { opacity: 0.4; cursor: default; }
+    .sd-btn.sd-primary {
+      border: none;
+      background: linear-gradient(135deg, var(--sd-copper), var(--sd-amber));
+      color: #1a0d04;
+    }
+    .sd-btn.sd-primary:hover { opacity: 0.9; }
+    .sd-btn-small { min-width: 0; min-height: 36px; padding: 6px 14px; font-size: 0.8rem; }
+    .sd-touch-mode .sd-btn-small { min-height: 44px; padding: 8px 16px; }
+
+    /* Touch controls */
+    .sd-touch { display: none; gap: 10px; }
+    .sd-touch-mode .sd-touch { display: flex; }
+    .sd-touch-left { grid-area: left; justify-self: start; }
+    .sd-touch-right { grid-area: right; justify-self: end; }
+    .sd-touch-btn {
+      min-width: 78px;
+      min-height: 66px;
+      padding: 8px 10px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 0.95rem;
+      font-weight: 600;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .sd-touch-btn.is-held { background: rgba(94, 240, 255, 0.22); border-color: var(--sd-cyan); }
+    .sd-touch-btn.sd-fire { border-color: rgba(140, 190, 255, 0.5); }
+
+    .sd-touch-mid { grid-area: mid; justify-self: center; }
+    .sd-touch-btn.sd-touch-pause { min-width: 64px; min-height: 48px; font-size: 0.82rem; background: transparent; }
+    .sd-touch-mode .sd-hud .sd-pause-btn { display: none; }
+    .sd-touch-mode .sd-play {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "arena arena arena" "left mid right";
+    }
+    #shard-drift.sd-touch-mode { --sd-controls: 86px; }
+
+    @media (orientation: landscape) and (max-height: 620px) {
+      .sd-touch-mode .sd-play {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: auto 1fr;
+        grid-template-areas: "mid arena right" "left arena right";
+      }
+      .sd-touch-mode .sd-touch-mid { align-self: start; }
+      .sd-touch-mode .sd-touch { flex-direction: column; }
+      .sd-touch-mode .sd-touch-btn { min-width: 72px; min-height: 60px; }
+      #shard-drift.sd-touch-mode { --sd-controls: 0px; --sd-hud: 46px; }
+      .sd-touch-mode .sd-hud { padding-top: 4px; padding-bottom: 4px; }
+    }
+    @media (max-width: 520px) {
+      main { padding: 20px 12px 48px; }
+      nav a { margin-left: 12px; font-size: 0.88rem; }
+      .sd-hud { gap: 4px 14px; padding-left: 12px; }
+      .sd-val { font-size: 0.95rem; }
+      .sd-touch-btn { min-width: 0; padding: 8px 6px; font-size: 0.88rem; }
+      .sd-touch-left .sd-touch-btn, .sd-touch-right .sd-touch-btn { min-width: 68px; }
+      .sd-touch { gap: 6px; }
+      .sd-touch-mode .sd-play { column-gap: 6px; }
+    }
+
+    .sd-visually-hidden {
+      position: absolute !important;
+      width: 1px; height: 1px;
+      margin: -1px; padding: 0;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+</head>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-KYGHJ618TV"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-KYGHJ618TV');
+</script>
+<body>
+
+<header>
+  <nav>
+    <div><a href="https://www.ilyasakharov.com/">Ilya Sakharov</a></div>
+    <div>
+      <a href="/#experience">Experience</a>
+      <a href="/#companies">Companies</a>
+      <a href="/#writing">Writing</a>
+      <a href="/#contact">Contact</a>
+      <a href="/music.html">Music</a>
+      <div class="nav-utils-wrap" id="nav-utils-wrap">
+        <button class="nav-utils-btn" id="nav-utils-btn" aria-haspopup="true" aria-expanded="false">
+          Utils
+          <svg class="nav-utils-caret" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l4 4 4-4"/></svg>
+        </button>
+        <div class="nav-dropdown" role="menu">
+          <a href="/notepad.html" role="menuitem">
+            <span class="nav-dropdown-icon">🧹</span>
+            Clean Notepad
+          </a>
+          <a href="/tetris.html" role="menuitem">
+            <span class="nav-dropdown-icon">🟦</span>
+            Tetris
+          </a>
+          <a href="/games/shard-drift/" role="menuitem" class="active-item">
+            <span class="nav-dropdown-icon">☄️</span>
+            Shard Drift
+          </a>
+          <a href="/pdf-editor.html" role="menuitem">
+            <span class="nav-dropdown-icon">📄</span>
+            PDF Editor
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <h1>Shard Drift</h1>
+  <p class="subtitle">Salvage run through an endless mineral belt. Rotate, thrust, and break every shard.</p>
+
+  <div id="shard-drift">
+    <noscript><p class="subtitle">Shard Drift needs JavaScript to run.</p></noscript>
+  </div>
+
+  <p class="credits">All ship, rock and effect artwork is drawn in code and every sound is synthesised in the browser, with no third-party assets.</p>
+</main>
+
+<script>
+(function () {
+  var wrap = document.getElementById('nav-utils-wrap');
+  var btn  = document.getElementById('nav-utils-btn');
+  if (wrap && btn) {
+    btn.addEventListener('click', function () {
+      var open = wrap.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open);
+    });
+    document.addEventListener('click', function (e) {
+      if (!wrap.contains(e.target)) {
+        wrap.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+})();
+</script>
+<script src="/games/shard-drift/sim.js"></script>
+<script src="/games/shard-drift/game.js"></script>
+<script>
+  ShardDrift.mount(document.getElementById('shard-drift'));
+</script>
+</body>
+</html>

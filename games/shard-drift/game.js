@@ -1,0 +1,1282 @@
+/*
+ * Shard Drift — page shell: rendering, audio, input, overlays and lifecycle.
+ * Gameplay rules live in sim.js (window.ShardDriftSim).
+ *
+ * All artwork is drawn procedurally on a canvas and all sound is synthesised
+ * with the Web Audio API at runtime: there are no third-party assets.
+ *
+ * Usage: ShardDrift.mount(containerElement) → { destroy() }
+ */
+(function () {
+  'use strict';
+
+  var Sim = window.ShardDriftSim;
+  var T = Sim.TUNING;
+  var W = T.arena.width;
+  var H = T.arena.height;
+
+  // Visual-only settings (gameplay tuning lives in sim.js).
+  var FX = {
+    stars: [
+      { count: 90, depth: 0.015, size: 0.8, alpha: 0.45 },
+      { count: 45, depth: 0.04,  size: 1.2, alpha: 0.65 },
+      { count: 18, depth: 0.08,  size: 1.7, alpha: 0.9 }
+    ],
+    exhaustRate: 70,          // particles per second per thruster
+    maxParticles: 450,
+    reducedParticleScale: 0.3,
+    debris: { large: 16, medium: 11, small: 7, ship: 30 },
+    shake: { rock: 2.5, ship: 9, decay: 6 },
+    popupTime: 0.8,
+    waveBannerTime: 1.8
+  };
+
+  var COLORS = {
+    space: '#05070d',
+    copper: '#c8733a',
+    copperLight: '#efa673',
+    copperDark: '#6e3518',
+    cyan: '#5ef0ff',
+    amber: '#ffb347',
+    amberDeep: '#e07b1a',
+    shotCore: '#f4f8ff',
+    shotGlow: 'rgba(140, 190, 255, 0.55)'
+  };
+
+  var SHIP_SCALE = 1.35; // ship artwork scale (hitbox is TUNING.ship.hitRadius)
+
+  var STORAGE_KEYS = { best: 'shardDrift.best', muted: 'shardDrift.muted' };
+
+  // ── Storage (survives being unavailable, e.g. blocked or private mode) ──
+  var storage = (function () {
+    var memory = {};
+    var ls = null;
+    try {
+      ls = window.localStorage;
+      var probe = '__sd_probe__';
+      ls.setItem(probe, '1');
+      ls.removeItem(probe);
+    } catch (e) { ls = null; }
+    return {
+      get: function (k) {
+        try { if (ls) return ls.getItem(k); } catch (e) { /* fall through */ }
+        return Object.prototype.hasOwnProperty.call(memory, k) ? memory[k] : null;
+      },
+      set: function (k, v) {
+        memory[k] = String(v);
+        try { if (ls) ls.setItem(k, String(v)); } catch (e) { /* memory only */ }
+      }
+    };
+  })();
+
+  // ── Audio: all sounds synthesised, started only after Play ───────────────
+  function createAudio(initiallyMuted) {
+    var ctx = null, master = null, noiseBuf = null, thrustGain = null;
+    var muted = initiallyMuted;
+    var VOLUME = 0.5;
+
+    function ensure() {
+      if (ctx) {
+        if (ctx.state === 'suspended') ctx.resume().catch(function () {});
+        return true;
+      }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try { ctx = new AC(); } catch (e) { ctx = null; return false; }
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : VOLUME;
+      master.connect(ctx.destination);
+
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      var data = noiseBuf.getChannelData(0);
+      for (var i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+      // Continuous thruster rumble, gated by a gain node.
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      src.loop = true;
+      var lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 420;
+      thrustGain = ctx.createGain();
+      thrustGain.gain.value = 0;
+      src.connect(lp); lp.connect(thrustGain); thrustGain.connect(master);
+      src.start();
+      return true;
+    }
+
+    function live() { return ctx && ctx.state === 'running' && !muted; }
+
+    function env(g, t0, peak, attack, decay) {
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
+    }
+
+    function noiseBurst(t0, filterType, freq, q, peak, decay) {
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      var f = ctx.createBiquadFilter();
+      f.type = filterType;
+      f.frequency.setValueAtTime(freq, t0);
+      f.Q.value = q;
+      var g = ctx.createGain();
+      env(g, t0, peak, 0.004, decay);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(t0, Math.random() * 0.5);
+      src.stop(t0 + decay + 0.05);
+      return f;
+    }
+
+    function tone(t0, type, f0, f1, peak, decay) {
+      var o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t0);
+      if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + decay);
+      var g = ctx.createGain();
+      env(g, t0, peak, 0.005, decay);
+      o.connect(g); g.connect(master);
+      o.start(t0);
+      o.stop(t0 + decay + 0.05);
+    }
+
+    return {
+      ensure: ensure,
+      shot: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Crisp descending "tick": distinct from the noisy impacts.
+        tone(t, 'triangle', 1900, 520, 0.16, 0.075);
+        tone(t, 'sine', 3800, 2400, 0.04, 0.03);
+      },
+      impact: function (size) {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        var p = { large: [240, 0.42, 110], medium: [520, 0.3, 160], small: [1100, 0.2, 240] }[size];
+        noiseBurst(t, 'bandpass', p[0], 1.1, 0.55, p[1]);
+        tone(t, 'sine', p[2], p[2] * 0.5, 0.35, p[1] * 0.8);
+      },
+      shipDestroyed: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        var f = noiseBurst(t, 'lowpass', 1600, 0.7, 0.7, 1.0);
+        f.frequency.exponentialRampToValueAtTime(110, t + 0.9);
+        tone(t, 'sawtooth', 120, 38, 0.22, 0.8);
+      },
+      waveClear: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+          tone(t + i * 0.09, 'triangle', f, f, 0.18, 0.32);
+        });
+      },
+      respawn: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'sine', 320, 760, 0.14, 0.32);
+      },
+      setThrust: function (on) {
+        if (!ctx || !thrustGain) return;
+        thrustGain.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, 0.04);
+      },
+      setMuted: function (m) {
+        muted = m;
+        if (master) master.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
+      },
+      suspend: function () {
+        if (ctx && ctx.state === 'running') ctx.suspend().catch(function () {});
+      },
+      close: function () {
+        if (ctx) {
+          try { ctx.close(); } catch (e) { /* already closed */ }
+        }
+        ctx = null; master = null; thrustGain = null;
+      }
+    };
+  }
+
+  // ── Rock artwork: faceted charcoal with amber seams, per-size silhouette ──
+  function makeRockShape(size, seed, radius) {
+    var rng = Sim.mulberry32(seed);
+    var spec = {
+      // n vertices, radius jitter range, x/y stretch, notch depth
+      large:  { n: 11, min: 0.8, max: 1.0, sx: 1.0, sy: 1.0, notch: 0.62, seams: 3 },
+      medium: { n: 7,  min: 0.72, max: 1.0, sx: 1.18, sy: 0.88, notch: 0, seams: 2 },
+      small:  { n: 5,  min: 0.65, max: 1.0, sx: 1.4, sy: 0.68, notch: 0, seams: 1 }
+    }[size];
+
+    var pts = [];
+    var notchAt = spec.notch ? Math.floor(rng() * spec.n) : -1;
+    for (var i = 0; i < spec.n; i++) {
+      var a = (i / spec.n) * Math.PI * 2 + (rng() - 0.5) * (Math.PI * 2 / spec.n) * 0.5;
+      var f = i === notchAt ? spec.notch : spec.min + (spec.max - spec.min) * rng();
+      pts.push([Math.cos(a) * radius * f * spec.sx, Math.sin(a) * radius * f * spec.sy]);
+    }
+
+    // Facets: a fan from an off-centre apex, each shaded by its edge normal.
+    var apex = [(rng() - 0.5) * radius * 0.3, (rng() - 0.5) * radius * 0.3];
+    var facets = [];
+    for (i = 0; i < pts.length; i++) {
+      var p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+      var mx = (p0[0] + p1[0]) / 2 - apex[0], my = (p0[1] + p1[1]) / 2 - apex[1];
+      var len = Math.hypot(mx, my) || 1;
+      var light = (mx / len) * -0.55 + (my / len) * -0.83; // light from upper-left
+      var l = Math.round(22 + 16 * (light + 1) / 2 + rng() * 5);
+      facets.push({ p0: p0, p1: p1, color: 'hsl(220, 7%, ' + l + '%)' });
+    }
+
+    // Amber seams: jagged cracks running from near the apex to the rim.
+    var seams = [];
+    for (var s = 0; s < spec.seams; s++) {
+      var target = pts[Math.floor(rng() * pts.length)];
+      var line = [[apex[0] * 0.6, apex[1] * 0.6]];
+      var segs = 3 + Math.floor(rng() * 2);
+      for (var k = 1; k <= segs; k++) {
+        var t = k / segs;
+        var jitter = k === segs ? 0 : radius * 0.14;
+        line.push([
+          line[0][0] + (target[0] * 1.05 - line[0][0]) * t + (rng() - 0.5) * jitter,
+          line[0][1] + (target[1] * 1.05 - line[0][1]) * t + (rng() - 0.5) * jitter
+        ]);
+      }
+      seams.push(line);
+    }
+    return { pts: pts, apex: apex, facets: facets, seams: seams };
+  }
+
+  // ── DOM template ─────────────────────────────────────────────────────────
+  var TEMPLATE =
+    '<div class="sd-hud" role="group" aria-label="Game status">' +
+      '<div class="sd-stat"><span class="sd-label">Score</span><span class="sd-val" data-hud="score">0</span></div>' +
+      '<div class="sd-stat"><span class="sd-label">Best</span><span class="sd-val" data-hud="best">0</span></div>' +
+      '<div class="sd-stat"><span class="sd-label">Wave</span><span class="sd-val" data-hud="wave">–</span></div>' +
+      '<div class="sd-stat"><span class="sd-label">Lives</span><span class="sd-val sd-lives" data-hud="lives" aria-label="3 lives">3</span></div>' +
+      '<div class="sd-stat sd-streak" data-hud="streak-wrap" aria-hidden="true">' +
+        '<span class="sd-label">Streak</span><span class="sd-val" data-hud="streak">×1</span>' +
+        '<span class="sd-streak-bar"><span data-hud="streak-bar"></span></span>' +
+      '</div>' +
+      '<button type="button" class="sd-btn sd-btn-small sd-pause-btn" data-action="pause" aria-label="Pause">Pause</button>' +
+    '</div>' +
+    '<div class="sd-play">' +
+      '<div class="sd-touch sd-touch-left">' +
+        '<button type="button" class="sd-touch-btn" data-hold="left" tabindex="-1" aria-label="Rotate left"><span aria-hidden="true">◀</span> Left</button>' +
+        '<button type="button" class="sd-touch-btn" data-hold="right" tabindex="-1" aria-label="Rotate right">Right <span aria-hidden="true">▶</span></button>' +
+      '</div>' +
+      '<div class="sd-arena" tabindex="0" role="application" aria-roledescription="game" ' +
+        'aria-label="Shard Drift arena. Arrow keys or W A D to fly, Space to fire, Escape to pause.">' +
+        '<canvas class="sd-canvas" aria-hidden="true"></canvas>' +
+        '<div class="sd-focus-hint" aria-hidden="true">Click the arena to use the keyboard</div>' +
+
+        '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
+          '<div class="sd-card">' +
+            '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
+            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3.</p>' +
+            '<div class="sd-guide">' +
+              '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
+              '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
+              '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (hold)</div>' +
+              '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
+            '</div>' +
+            '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
+            '<button type="button" class="sd-btn sd-primary" data-action="play">Play</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="sd-overlay" data-overlay="paused" role="dialog" aria-modal="false" aria-labelledby="sd-title-paused" hidden>' +
+          '<div class="sd-card">' +
+            '<h2 class="sd-title" id="sd-title-paused">Paused</h2>' +
+            '<p class="sd-sub" data-text="pause-reason">The belt will wait for you.</p>' +
+            '<div class="sd-row">' +
+              '<button type="button" class="sd-btn sd-primary" data-action="resume">Resume</button>' +
+              '<button type="button" class="sd-btn" data-action="mute" aria-pressed="false">Mute</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="sd-overlay" data-overlay="over" role="dialog" aria-modal="false" aria-labelledby="sd-title-over" hidden>' +
+          '<div class="sd-card">' +
+            '<h2 class="sd-title" id="sd-title-over">Run over</h2>' +
+            '<p class="sd-newbest" data-text="newbest" hidden>New personal best!</p>' +
+            '<dl class="sd-results">' +
+              '<div><dt>Final score</dt><dd data-text="final">0</dd></div>' +
+              '<div><dt>Personal best</dt><dd data-text="best">0</dd></div>' +
+              '<div><dt>Reached wave</dt><dd data-text="wave">1</dd></div>' +
+            '</dl>' +
+            '<button type="button" class="sd-btn sd-primary" data-action="play">Play again</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sd-touch sd-touch-mid">' +
+        '<button type="button" class="sd-touch-btn sd-touch-pause" data-action="pause" aria-label="Pause">Pause</button>' +
+      '</div>' +
+    '<div class="sd-touch sd-touch-right">' +
+        '<button type="button" class="sd-touch-btn" data-hold="thrust" tabindex="-1" aria-label="Thrust">Thrust</button>' +
+        '<button type="button" class="sd-touch-btn sd-fire" data-hold="fire" tabindex="-1" aria-label="Fire">Fire</button>' +
+      '</div>' +
+    '</div>' +
+    '<p class="sd-visually-hidden" aria-live="polite" data-live></p>';
+
+  // ── Mount ────────────────────────────────────────────────────────────────
+  function mount(root) {
+    if (!root) throw new Error('ShardDrift.mount: missing container');
+    if (root.__shardDrift) root.__shardDrift.destroy(); // never two instances
+
+    root.classList.add('sd-root');
+    root.innerHTML = TEMPLATE;
+
+    var listeners = new AbortController();
+    var on = function (target, type, fn, opts) {
+      opts = opts || {};
+      opts.signal = listeners.signal;
+      target.addEventListener(type, fn, opts);
+    };
+    var $ = function (sel) { return root.querySelector(sel); };
+
+    var arena = $('.sd-arena');
+    var canvas = $('.sd-canvas');
+    var ctx = canvas.getContext('2d');
+    var liveRegion = $('[data-live]');
+    var overlays = {
+      ready: $('[data-overlay="ready"]'),
+      paused: $('[data-overlay="paused"]'),
+      over: $('[data-overlay="over"]')
+    };
+    var hud = {
+      score: $('[data-hud="score"]'),
+      best: $('[data-hud="best"]'),
+      wave: $('[data-hud="wave"]'),
+      lives: $('[data-hud="lives"]'),
+      streakWrap: $('[data-hud="streak-wrap"]'),
+      streak: $('[data-hud="streak"]'),
+      streakBar: $('[data-hud="streak-bar"]')
+    };
+    var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
+    var pauseBtn = {
+      set textContent(v) { pauseBtns.forEach(function (b) { b.textContent = v; }); },
+      setAttribute: function (k, v) { pauseBtns.forEach(function (b) { b.setAttribute(k, v); }); },
+      set disabled(v) { pauseBtns.forEach(function (b) { b.disabled = v; }); }
+    };
+    var muteBtn = $('[data-action="mute"]');
+
+    // State.
+    var best = parseInt(storage.get(STORAGE_KEYS.best), 10) || 0;
+    var muted = storage.get(STORAGE_KEYS.muted) === '1';
+    var audio = createAudio(muted);
+    var mode = 'ready';          // 'ready' | 'playing' | 'paused' | 'over'
+    var run = null;
+    var rafId = 0;
+    var lastFrame = 0;
+    var destroyed = false;
+    var pageHidden = document.visibilityState === 'hidden';
+    var scale = 1, dpr = 1;
+    var hudCache = {};
+    var overlayOpenedAt = 0;
+
+    var held = { left: false, right: false, thrust: false, fire: false };
+    var keyHeld = { left: false, right: false, thrust: false, fire: false };
+    var touchHeld = { left: new Set(), right: new Set(), thrust: new Set(), fire: new Set() };
+
+    // Effects.
+    var reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    var reducedMotion = !!(reducedMotionQuery && reducedMotionQuery.matches);
+    var particles = [];
+    var popups = [];
+    var banner = null;          // { text, sub, time, max }
+    var shake = 0;
+    var cam = { x: 0, y: 0 };
+    var rockShapes = new Map();
+    var exhaustCarry = 0;
+    var stars = FX.stars.map(function (layer) {
+      var list = [];
+      for (var i = 0; i < layer.count; i++) {
+        list.push({ x: Math.random() * W, y: Math.random() * H, tw: Math.random() * Math.PI * 2 });
+      }
+      return { cfg: layer, list: list };
+    });
+    var decoRocks = makeDecoRocks();
+
+    if (reducedMotionQuery) {
+      on(reducedMotionQuery, 'change', function (e) { reducedMotion = e.matches; });
+    }
+
+    // ── Layout ─────────────────────────────────────────────────────────────
+    function resize() {
+      var rect = arena.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      scale = rect.width / W;
+      if (mode !== 'playing') render(); // keep static screens drawn
+    }
+    var ro = null;
+    if (window.ResizeObserver) {
+      ro = new ResizeObserver(resize);
+      ro.observe(arena);
+    } else {
+      on(window, 'resize', resize);
+    }
+
+    // ── Input ──────────────────────────────────────────────────────────────
+    var KEYMAP = {
+      ArrowLeft: 'left', KeyA: 'left',
+      ArrowRight: 'right', KeyD: 'right',
+      ArrowUp: 'thrust', KeyW: 'thrust',
+      Space: 'fire'
+    };
+    function keyAction(e) {
+      if (KEYMAP[e.code]) return KEYMAP[e.code];
+      // Fallbacks for environments without KeyboardEvent.code.
+      switch (e.key) {
+        case 'ArrowLeft': case 'a': case 'A': return 'left';
+        case 'ArrowRight': case 'd': case 'D': return 'right';
+        case 'ArrowUp': case 'w': case 'W': return 'thrust';
+        case ' ': case 'Spacebar': return 'fire';
+      }
+      return null;
+    }
+
+    function syncHeld() {
+      for (var k in held) held[k] = keyHeld[k] || touchHeld[k].size > 0;
+    }
+
+    function clearInputs() {
+      for (var k in keyHeld) {
+        keyHeld[k] = false;
+        touchHeld[k].clear();
+      }
+      root.querySelectorAll('.sd-touch-btn.is-held').forEach(function (b) { b.classList.remove('is-held'); });
+      syncHeld();
+      audio.setThrust(false);
+    }
+
+    // Keys are only captured while focus is inside the game, so the rest of
+    // the page keeps normal scrolling and shortcuts.
+    on(root, 'keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        if (e.repeat) return;
+        if (mode === 'playing') { e.preventDefault(); pause('user'); }
+        else if (mode === 'paused') { e.preventDefault(); resume(); }
+        return;
+      }
+      if (mode !== 'playing') {
+        // A key still held (auto-repeating) from play must not activate the
+        // overlay button that just received focus.
+        if (e.repeat) e.preventDefault();
+        return; // otherwise menus keep native button behaviour
+      }
+      var act = keyAction(e);
+      if (!act) return;
+      e.preventDefault();
+      keyHeld[act] = true;
+      syncHeld();
+    });
+    on(root, 'keyup', function (e) {
+      var act = keyAction(e);
+      if (!act) return;
+      if (mode === 'playing') e.preventDefault();
+      keyHeld[act] = false;
+      syncHeld();
+    });
+    on(root, 'focusout', function (e) {
+      if (!e.relatedTarget || !root.contains(e.relatedTarget)) {
+        // Focus left the game: drop held keys so nothing sticks.
+        for (var k in keyHeld) keyHeld[k] = false;
+        syncHeld();
+        root.classList.remove('sd-has-focus');
+      }
+    });
+    on(root, 'focusin', function () { root.classList.add('sd-has-focus'); });
+    on(window, 'blur', function () {
+      clearInputs();
+      if (mode === 'playing') pause('blur');
+    });
+
+    // Touch / pointer buttons: each pointer is tracked separately so turn,
+    // thrust and fire can be held together.
+    root.querySelectorAll('[data-hold]').forEach(function (btn) {
+      var action = btn.getAttribute('data-hold');
+      var release = function (e) {
+        if (touchHeld[action].delete(e.pointerId)) {
+          if (touchHeld[action].size === 0) btn.classList.remove('is-held');
+          syncHeld();
+        }
+      };
+      on(btn, 'pointerdown', function (e) {
+        e.preventDefault();
+        if (mode !== 'playing') return;
+        try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        touchHeld[action].add(e.pointerId);
+        btn.classList.add('is-held');
+        syncHeld();
+      });
+      on(btn, 'pointerup', release);
+      on(btn, 'pointercancel', release);
+      on(btn, 'lostpointercapture', release);
+      on(btn, 'contextmenu', function (e) { e.preventDefault(); });
+      // Keyboard activation of a hold button should not do anything odd.
+      on(btn, 'click', function (e) { e.preventDefault(); });
+    });
+
+    on(root, 'pointerdown', function (e) {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') root.classList.add('sd-touch-mode');
+    });
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      root.classList.add('sd-touch-mode');
+    }
+
+    // Clicking the arena gives it keyboard focus without scrolling the page.
+    on(arena, 'pointerdown', function (e) {
+      if (e.target === arena || e.target === canvas) arena.focus({ preventScroll: true });
+    });
+
+    // Buttons.
+    root.querySelectorAll('[data-action]').forEach(function (btn) {
+      on(btn, 'click', function () {
+        switch (btn.getAttribute('data-action')) {
+          case 'play':
+            // Ignore activations in the first moments after an overlay opens,
+            // e.g. a Space press that was meant as Fire.
+            if (performance.now() - overlayOpenedAt < 450) return;
+            startRun();
+            break;
+          case 'resume': resume(); break;
+          case 'pause':
+            if (mode === 'playing') pause('user');
+            else if (mode === 'paused') resume();
+            break;
+          case 'mute': setMuted(!muted); break;
+        }
+      });
+    });
+
+    // ── Page lifecycle ─────────────────────────────────────────────────────
+    on(document, 'visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        pageHidden = true;
+        clearInputs();
+        if (mode === 'playing') pause('hidden');
+        audio.suspend();
+        stopLoop();
+      } else {
+        pageHidden = false;
+        startLoop(); // paused runs render one frame and wait for Resume
+      }
+    });
+    // Leaving the page (navigation, close, back/forward cache): stop the loop
+    // and release audio. A restored page shows the paused overlay.
+    on(window, 'pagehide', function () {
+      if (mode === 'playing') pause('hidden');
+      saveBest();
+      clearInputs();
+      stopLoop();
+      audio.close();
+    });
+    on(window, 'pageshow', function (e) {
+      if (e.persisted) {
+        pageHidden = document.visibilityState === 'hidden';
+        startLoop();
+      }
+    });
+
+    // ── Modes ──────────────────────────────────────────────────────────────
+    function showOverlay(name) {
+      for (var k in overlays) overlays[k].hidden = k !== name;
+      root.classList.toggle('sd-overlay-open', !!name);
+      overlayOpenedAt = name === 'ready' ? 0 : performance.now();
+      if (name) {
+        var primary = overlays[name].querySelector('.sd-primary');
+        if (primary) primary.focus({ preventScroll: true });
+      }
+    }
+
+    function announce(text) {
+      liveRegion.textContent = '';
+      // Separate tick so repeated messages are re-announced.
+      setTimeout(function () { if (!destroyed) liveRegion.textContent = text; }, 30);
+    }
+
+    function startRun() {
+      audio.ensure(); // inside the click gesture
+      run = Sim.createRun();
+      particles.length = 0;
+      popups.length = 0;
+      rockShapes.clear();
+      shake = 0;
+      banner = null;
+      clearInputs();
+      mode = 'playing';
+      showOverlay(null);
+      pauseBtn.textContent = 'Pause';
+      pauseBtn.setAttribute('aria-label', 'Pause');
+      arena.focus({ preventScroll: true });
+      bringIntoView();
+      handleEvents(run.events.splice(0));
+      lastFrame = 0;
+      startLoop();
+    }
+
+    // If the HUD or arena is cut off, scroll the game block into view.
+    function bringIntoView() {
+      var r = root.getBoundingClientRect();
+      var header = document.querySelector('header');
+      var top = header ? header.getBoundingClientRect().bottom : 0;
+      if (r.top < top || r.bottom > window.innerHeight) {
+        window.scrollBy({ top: r.top - top - 8, behavior: reducedMotion ? 'auto' : 'smooth' });
+      }
+    }
+
+    function pause(reason) {
+      if (mode !== 'playing') return;
+      mode = 'paused';
+      clearInputs();
+      audio.suspend();
+      $('[data-text="pause-reason"]').textContent =
+        reason === 'hidden' ? 'Paused while the tab was in the background.'
+        : reason === 'blur' ? 'Paused because the window lost focus.'
+        : 'The belt will wait for you.';
+      updateMuteButton();
+      pauseBtn.textContent = 'Resume';
+      pauseBtn.setAttribute('aria-label', 'Resume');
+      showOverlay('paused');
+      announce('Paused');
+    }
+
+    function resume() {
+      if (mode !== 'paused') return;
+      audio.ensure();
+      mode = 'playing';
+      clearInputs();
+      showOverlay(null);
+      pauseBtn.textContent = 'Pause';
+      pauseBtn.setAttribute('aria-label', 'Pause');
+      arena.focus({ preventScroll: true });
+      lastFrame = 0;
+      if (run) run.accumulator = 0;
+      startLoop();
+    }
+
+    function gameOver() {
+      mode = 'over';
+      clearInputs();
+      var isNewBest = run.score > best;
+      saveBest();
+      $('[data-text="final"]').textContent = run.score.toLocaleString();
+      $('[data-text="best"]').textContent = best.toLocaleString();
+      $('[data-text="wave"]').textContent = String(run.wave);
+      $('[data-text="newbest"]').hidden = !isNewBest || run.score === 0;
+      showOverlay('over');
+      announce('Run over. Final score ' + run.score + '. Personal best ' + best + '.');
+    }
+
+    function saveBest() {
+      if (run && run.score > best) {
+        best = run.score;
+        storage.set(STORAGE_KEYS.best, best);
+      }
+    }
+
+    function setMuted(m) {
+      muted = m;
+      storage.set(STORAGE_KEYS.muted, m ? '1' : '0');
+      audio.setMuted(m);
+      updateMuteButton();
+    }
+    function updateMuteButton() {
+      muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+    }
+
+    // ── Sim events → effects, sound, announcements ─────────────────────────
+    function handleEvents(events) {
+      for (var i = 0; i < events.length; i++) {
+        var e = events[i];
+        switch (e.type) {
+          case 'shot':
+            audio.shot();
+            break;
+          case 'rockDestroyed':
+            audio.impact(e.size);
+            burst(e.x, e.y, e.vx, e.vy, FX.debris[e.size], e.size);
+            if (e.size === 'large') addShake(FX.shake.rock);
+            rockShapes.delete(e.id);
+            if (e.points) {
+              popups.push({
+                x: e.x, y: e.y, t: 0,
+                text: '+' + e.points + (e.mult > 1 ? '  ×' + e.mult : ''),
+                hot: e.mult > 1
+              });
+            }
+            break;
+          case 'shipDestroyed':
+            audio.shipDestroyed();
+            burst(e.x, e.y, e.vx * 0.3, e.vy * 0.3, FX.debris.ship, 'ship');
+            addShake(FX.shake.ship);
+            announce(e.lives > 0 ? 'Ship lost. ' + e.lives + (e.lives === 1 ? ' life' : ' lives') + ' left.' : 'Last ship lost.');
+            break;
+          case 'respawn':
+            audio.respawn();
+            break;
+          case 'waveClear':
+            audio.waveClear();
+            banner = { text: 'Wave ' + e.wave + ' clear', sub: 'Next wave incoming', t: 0, max: T.waves.clearDelay };
+            announce('Wave ' + e.wave + ' clear.');
+            break;
+          case 'waveStart':
+            banner = { text: 'Wave ' + e.wave, sub: e.rocks + ' large rocks', t: 0, max: FX.waveBannerTime };
+            if (e.wave > 1) announce('Wave ' + e.wave + ' begins.');
+            break;
+          case 'gameOver':
+            // handled after the step loop
+            break;
+        }
+      }
+    }
+
+    function particleBudget(n) {
+      return Math.max(1, Math.round(n * (reducedMotion ? FX.reducedParticleScale : 1)));
+    }
+
+    function addParticle(p) {
+      if (particles.length >= FX.maxParticles) particles.shift();
+      particles.push(p);
+    }
+
+    function burst(x, y, vx, vy, count, kind) {
+      var n = particleBudget(count);
+      for (var i = 0; i < n; i++) {
+        var a = Math.random() * Math.PI * 2;
+        var sp = 40 + Math.random() * (kind === 'ship' ? 220 : 160);
+        var isShard = Math.random() < 0.55;
+        var color;
+        if (kind === 'ship') color = isShard ? COLORS.copper : (Math.random() < 0.5 ? COLORS.cyan : COLORS.copperLight);
+        else color = isShard ? 'hsl(220, 6%, ' + (26 + Math.random() * 14) + '%)' : (Math.random() < 0.7 ? COLORS.amber : '#ffe1a8');
+        var life = 0.35 + Math.random() * (kind === 'ship' ? 0.9 : 0.5);
+        addParticle({
+          x: x, y: y,
+          vx: vx * 0.4 + Math.cos(a) * sp,
+          vy: vy * 0.4 + Math.sin(a) * sp,
+          life: life, max: life,
+          size: isShard ? 1.6 + Math.random() * 2.6 : 1 + Math.random() * 1.2,
+          shard: isShard,
+          rot: Math.random() * 6, spin: (Math.random() - 0.5) * 12,
+          color: color, drag: 1.6
+        });
+      }
+    }
+
+    function addShake(amount) {
+      if (reducedMotion) return;
+      shake = Math.min(14, shake + amount);
+    }
+
+    function emitExhaust(dt) {
+      var s = run.ship;
+      if (!s.alive || !s.thrusting) { exhaustCarry = 0; return; }
+      exhaustCarry += FX.exhaustRate * (reducedMotion ? FX.reducedParticleScale : 1) * dt;
+      var cos = Math.cos(s.angle), sin = Math.sin(s.angle);
+      while (exhaustCarry >= 1) {
+        exhaustCarry -= 1;
+        for (var side = -1; side <= 1; side += 2) {
+          // Thruster nozzle in ship-local coords: (-15, ±5.5)
+          var lx = -15 * SHIP_SCALE, ly = side * 5.5 * SHIP_SCALE;
+          var x = s.x + lx * cos - ly * sin;
+          var y = s.y + lx * sin + ly * cos;
+          var spread = (Math.random() - 0.5) * 0.35;
+          var sp = 120 + Math.random() * 60;
+          addParticle({
+            x: x, y: y,
+            vx: s.vx - Math.cos(s.angle + spread) * sp,
+            vy: s.vy - Math.sin(s.angle + spread) * sp,
+            life: 0.22, max: 0.22, size: 1.6, shard: false, exhaust: true,
+            rot: 0, spin: 0, color: COLORS.cyan, drag: 3
+          });
+        }
+      }
+    }
+
+    function updateEffects(dt) {
+      for (var i = particles.length - 1; i >= 0; i--) {
+        var p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+        var d = Math.exp(-p.drag * dt);
+        p.vx *= d; p.vy *= d;
+        p.x = Sim.wrapCoord(p.x + p.vx * dt, W);
+        p.y = Sim.wrapCoord(p.y + p.vy * dt, H);
+        p.rot += p.spin * dt;
+      }
+      for (i = popups.length - 1; i >= 0; i--) {
+        popups[i].t += dt;
+        if (popups[i].t >= FX.popupTime) popups.splice(i, 1);
+      }
+      if (banner) {
+        banner.t += dt;
+        if (banner.t >= banner.max) banner = null;
+      }
+      shake = Math.max(0, shake - FX.shake.decay * dt * Math.max(1, shake * 0.5));
+      if (run && run.ship.alive && !reducedMotion) {
+        cam.x += run.ship.vx * dt;
+        cam.y += run.ship.vy * dt;
+      } else if (!run && !reducedMotion) {
+        cam.x += 6 * dt; // gentle drift behind the ready screen
+        cam.y += 2 * dt;
+      }
+    }
+
+    // ── Loop ───────────────────────────────────────────────────────────────
+    function startLoop() {
+      if (destroyed || pageHidden || rafId) return;
+      lastFrame = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+    function stopLoop() {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+
+    function frame(now) {
+      rafId = 0;
+      if (destroyed) return;
+      var dt = lastFrame ? Math.min((now - lastFrame) / 1000, T.maxFrameDelta) : 0;
+      lastFrame = now;
+
+      if (mode === 'playing' && run) {
+        var steps = Sim.advance(run, held, dt);
+        if (steps) handleEvents(run.events.splice(0));
+        emitExhaust(dt);
+        audio.setThrust(run.ship.alive && run.ship.thrusting);
+        updateEffects(dt);
+        if (run.phase === 'over') gameOver();
+      } else if (mode === 'over' || mode === 'ready') {
+        updateEffects(dt); // let the last debris settle
+      }
+
+      render();
+      updateHud();
+
+      // Paused: draw one frame, then stay idle until Resume.
+      if (mode !== 'paused') rafId = requestAnimationFrame(frame);
+    }
+
+    // ── HUD ────────────────────────────────────────────────────────────────
+    function setHud(key, el, value, attr) {
+      if (hudCache[key] === value) return;
+      hudCache[key] = value;
+      if (attr) el.setAttribute(attr, value);
+      else el.textContent = value;
+    }
+
+    function updateHud() {
+      var score = run ? run.score : 0;
+      setHud('score', hud.score, score.toLocaleString());
+      setHud('best', hud.best, Math.max(best, score).toLocaleString());
+      setHud('wave', hud.wave, run ? String(run.wave) : '–');
+      var lives = run ? run.lives : T.lives.start;
+      setHud('lives', hud.lives, lives > 0 ? new Array(lives + 1).join('▲ ').trim() : '0');
+      setHud('livesLabel', hud.lives, lives + (lives === 1 ? ' life' : ' lives'), 'aria-label');
+      pauseBtn.disabled = !(mode === 'playing' || mode === 'paused');
+      var mult = run && mode !== 'ready' ? run.streak.mult : 1;
+      setHud('streak', hud.streak, '×' + mult);
+      root.classList.toggle('sd-streak-on', mult > 1);
+      if (mult > 1) {
+        var remain = Math.max(0, 1 - run.streak.sinceKill / T.streak.window);
+        hud.streakBar.style.transform = 'scaleX(' + remain.toFixed(3) + ')';
+      }
+    }
+
+    // ── Rendering ──────────────────────────────────────────────────────────
+    // Calls fn at every copy of an object that straddles a seam.
+    function forWrapped(x, y, r, fn) {
+      for (var ox = -1; ox <= 1; ox++) {
+        var px = x + ox * W;
+        if (px + r < 0 || px - r > W) continue;
+        for (var oy = -1; oy <= 1; oy++) {
+          var py = y + oy * H;
+          if (py + r < 0 || py - r > H) continue;
+          fn(px, py);
+        }
+      }
+    }
+
+    function render() {
+      if (!canvas.width) return;
+      var k = scale * dpr;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = COLORS.space;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      var sx = 0, sy = 0;
+      if (shake > 0.05 && !reducedMotion) {
+        sx = (Math.random() - 0.5) * shake * 2;
+        sy = (Math.random() - 0.5) * shake * 2;
+      }
+      ctx.setTransform(k, 0, 0, k, sx * k, sy * k);
+
+      drawBackground();
+      drawParticles(false); // debris sits beneath the solid objects
+      if (run) {
+        for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
+        drawShots();
+        if (run.ship.alive) drawShip(run.ship);
+      } else {
+        for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
+      }
+      drawParticles(true); // exhaust on top, but faint
+      drawPopups();
+      drawBanner();
+    }
+
+    function drawBackground() {
+      var g = ctx.createRadialGradient(W * 0.3, H * 0.25, 40, W * 0.5, H * 0.5, W * 0.8);
+      g.addColorStop(0, 'rgba(90, 52, 20, 0.22)');
+      g.addColorStop(0.5, 'rgba(30, 24, 30, 0.12)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      var t = performance.now() / 1000;
+      for (var l = 0; l < stars.length; l++) {
+        var layer = stars[l], cfg = layer.cfg;
+        var ox = reducedMotion ? 0 : cam.x * cfg.depth;
+        var oy = reducedMotion ? 0 : cam.y * cfg.depth;
+        ctx.fillStyle = '#dfe8ff';
+        for (var i = 0; i < layer.list.length; i++) {
+          var s = layer.list[i];
+          var x = Sim.wrapCoord(s.x - ox, W);
+          var y = Sim.wrapCoord(s.y - oy, H);
+          ctx.globalAlpha = cfg.alpha * (reducedMotion ? 0.85 : 0.75 + 0.25 * Math.sin(t * 1.3 + s.tw));
+          ctx.fillRect(x, y, cfg.size, cfg.size);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function getRockShape(rock) {
+      var shape = rockShapes.get(rock.id);
+      if (!shape) {
+        shape = makeRockShape(rock.size, rock.seed, rock.radius);
+        rockShapes.set(rock.id, shape);
+      }
+      return shape;
+    }
+
+    function drawRock(rock) {
+      var shape = getRockShape(rock);
+      var reach = rock.radius * 1.45; // allow for stretched silhouettes
+      forWrapped(rock.x, rock.y, reach, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rock.rot);
+
+        // Body facets.
+        for (var i = 0; i < shape.facets.length; i++) {
+          var f = shape.facets[i];
+          ctx.beginPath();
+          ctx.moveTo(shape.apex[0], shape.apex[1]);
+          ctx.lineTo(f.p0[0], f.p0[1]);
+          ctx.lineTo(f.p1[0], f.p1[1]);
+          ctx.closePath();
+          ctx.fillStyle = f.color;
+          ctx.fill();
+        }
+        // Facet ridges.
+        ctx.strokeStyle = 'rgba(150, 156, 170, 0.18)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (i = 0; i < shape.pts.length; i++) {
+          ctx.moveTo(shape.apex[0], shape.apex[1]);
+          ctx.lineTo(shape.pts[i][0], shape.pts[i][1]);
+        }
+        ctx.stroke();
+
+        // Amber seams, clipped to the silhouette.
+        ctx.save();
+        tracePoly(shape.pts);
+        ctx.clip();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (i = 0; i < shape.seams.length; i++) {
+          var seam = shape.seams[i];
+          ctx.beginPath();
+          ctx.moveTo(seam[0][0], seam[0][1]);
+          for (var j = 1; j < seam.length; j++) ctx.lineTo(seam[j][0], seam[j][1]);
+          ctx.strokeStyle = 'rgba(224, 123, 26, 0.35)';
+          ctx.lineWidth = 4.5;
+          ctx.stroke();
+          ctx.strokeStyle = COLORS.amber;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Rim: a light outline keeps rocks readable against debris.
+        tracePoly(shape.pts);
+        ctx.strokeStyle = 'rgba(175, 182, 196, 0.55)';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    function tracePoly(pts) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+    }
+
+    function drawShots() {
+      ctx.lineCap = 'round';
+      for (var i = 0; i < run.shots.length; i++) {
+        var s = run.shots[i];
+        var tailX = -s.vx * 0.016, tailY = -s.vy * 0.016;
+        forWrapped(s.x, s.y, 14, function (x, y) {
+          ctx.strokeStyle = COLORS.shotGlow;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(x + tailX, y + tailY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.strokeStyle = COLORS.shotCore;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x + tailX * 0.5, y + tailY * 0.5);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+
+    function drawShip(s) {
+      var t = performance.now() / 1000;
+      var inv = s.invulnerable > 0;
+      forWrapped(s.x, s.y, T.ship.radius + 20, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+
+        if (inv) {
+          // Shield ring with a draining arc: a clear, non-flashing signal.
+          var frac = s.invulnerable / T.lives.invulnerable;
+          ctx.strokeStyle = 'rgba(94, 240, 255, 0.25)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 30, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = COLORS.cyan;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+          ctx.stroke();
+          ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(t * Math.PI * 2.5));
+        }
+
+        ctx.rotate(s.angle);
+        ctx.scale(SHIP_SCALE, SHIP_SCALE);
+
+        // Twin cyan thruster flames.
+        if (s.thrusting) {
+          var flick = reducedMotion ? 1 : 0.8 + Math.random() * 0.4;
+          for (var side = -1; side <= 1; side += 2) {
+            ctx.fillStyle = 'rgba(94, 240, 255, 0.35)';
+            ctx.beginPath();
+            ctx.moveTo(-14, side * 5.5 - 3);
+            ctx.lineTo(-14 - 16 * flick, side * 5.5);
+            ctx.lineTo(-14, side * 5.5 + 3);
+            ctx.fill();
+            ctx.fillStyle = '#e9fdff';
+            ctx.beginPath();
+            ctx.moveTo(-14, side * 5.5 - 1.5);
+            ctx.lineTo(-14 - 8 * flick, side * 5.5);
+            ctx.lineTo(-14, side * 5.5 + 1.5);
+            ctx.fill();
+          }
+        }
+
+        // Thruster pods.
+        for (side = -1; side <= 1; side += 2) {
+          ctx.fillStyle = COLORS.copperDark;
+          roundRect(-15, side * 5.5 - 3.2, 8, 6.4, 2);
+          ctx.fill();
+          ctx.fillStyle = COLORS.cyan;
+          ctx.fillRect(-15.5, side * 5.5 - 2, 1.8, 4);
+        }
+
+        // Salvage claws (forward prongs).
+        ctx.strokeStyle = COLORS.copperLight;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(9, -4); ctx.lineTo(16, -6.5); ctx.lineTo(18.5, -2.5);
+        ctx.moveTo(9, 4); ctx.lineTo(16, 6.5); ctx.lineTo(18.5, 2.5);
+        ctx.stroke();
+
+        // Hull: blunt octagonal salvage body.
+        var hull = [[12, -3.5], [12, 3.5], [5, 8], [-8, 8], [-11, 4], [-11, -4], [-8, -8], [5, -8]];
+        ctx.beginPath();
+        ctx.moveTo(hull[0][0], hull[0][1]);
+        for (var i = 1; i < hull.length; i++) ctx.lineTo(hull[i][0], hull[i][1]);
+        ctx.closePath();
+        var g = ctx.createLinearGradient(0, -8, 0, 8);
+        g.addColorStop(0, COLORS.copperLight);
+        g.addColorStop(0.5, COLORS.copper);
+        g.addColorStop(1, COLORS.copperDark);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = '#2a1408';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Panel seam + cockpit.
+        ctx.strokeStyle = 'rgba(60, 26, 8, 0.7)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-8, 0); ctx.lineTo(-1, 0);
+        ctx.moveTo(-4, -8); ctx.lineTo(-4, 8);
+        ctx.stroke();
+        ctx.fillStyle = '#123a44';
+        ctx.beginPath();
+        ctx.ellipse(4.5, 0, 3.6, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(94, 240, 255, 0.7)';
+        ctx.beginPath();
+        ctx.ellipse(5.4, -0.8, 1.4, 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      });
+    }
+
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawParticles(exhaustPass) {
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        var isExhaust = !!p.exhaust;
+        if (isExhaust !== exhaustPass) continue;
+        var a = p.life / p.max;
+        // Effects stay translucent so they never hide ship, shots or rocks.
+        ctx.globalAlpha = Math.min(isExhaust ? 0.55 : 0.8, a);
+        ctx.fillStyle = p.color;
+        if (p.shard) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.beginPath();
+          ctx.moveTo(p.size, 0);
+          ctx.lineTo(-p.size * 0.6, p.size * 0.5);
+          ctx.lineTo(-p.size * 0.4, -p.size * 0.6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        } else {
+          var sz = p.size * (isExhaust ? 0.6 + a * 0.6 : 1);
+          ctx.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawPopups() {
+      if (!popups.length) return;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (var i = 0; i < popups.length; i++) {
+        var p = popups[i];
+        var a = 1 - p.t / FX.popupTime;
+        var rise = reducedMotion ? 0 : p.t * 28;
+        ctx.globalAlpha = Math.max(0, a);
+        ctx.font = (p.hot ? '700 17px' : '600 14px') + ' "Space Grotesk", system-ui, sans-serif';
+        ctx.fillStyle = p.hot ? COLORS.amber : '#e6ecf8';
+        ctx.fillText(p.text, p.x, p.y - 18 - rise);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawBanner() {
+      var text = null, sub = null, alpha = 1;
+      if (banner) {
+        text = banner.text;
+        sub = banner.sub;
+        var r = banner.t / banner.max;
+        alpha = r < 0.15 ? r / 0.15 : r > 0.75 ? (1 - r) / 0.25 : 1;
+      }
+      if (run && !run.ship.alive && run.lives > 0 && run.waitingForClear) {
+        text = 'Holding position';
+        sub = 'Waiting for a clear lane to respawn';
+        alpha = 1;
+      }
+      if (!text) return;
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 44px "Space Grotesk", system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(5, 7, 13, 0.6)';
+      ctx.fillText(text, W / 2 + 2, H * 0.32 + 2);
+      ctx.fillStyle = '#f4f6fb';
+      ctx.fillText(text, W / 2, H * 0.32);
+      if (sub) {
+        ctx.font = '500 18px Inter, system-ui, sans-serif';
+        ctx.fillStyle = COLORS.amber;
+        ctx.fillText(sub, W / 2, H * 0.32 + 38);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function makeDecoRocks() {
+      var rng = Sim.mulberry32(20081979);
+      var sizes = ['large', 'large', 'medium', 'small', 'medium', 'small'];
+      return sizes.map(function (size, i) {
+        return {
+          id: -1 - i, size: size, radius: T.rocks.sizes[size].radius,
+          x: rng() * W, y: rng() * H, rot: rng() * 6,
+          seed: (rng() * 0xffffffff) >>> 0
+        };
+      });
+    }
+
+    // ── Boot ───────────────────────────────────────────────────────────────
+    updateMuteButton();
+    showOverlay('ready');
+    resize();
+    updateHud();
+    startLoop();
+
+    var instance = {
+      destroy: function () {
+        if (destroyed) return;
+        saveBest();
+        destroyed = true;
+        stopLoop();
+        listeners.abort();
+        if (ro) ro.disconnect();
+        audio.close();
+        root.innerHTML = '';
+        root.classList.remove('sd-root', 'sd-touch-mode', 'sd-overlay-open', 'sd-has-focus', 'sd-streak-on');
+        delete root.__shardDrift;
+      },
+      // Read-only hooks used by automated checks.
+      get mode() { return mode; },
+      get run() { return run; },
+      get loopActive() { return rafId !== 0; }
+    };
+    root.__shardDrift = instance;
+    return instance;
+  }
+
+  window.ShardDrift = { mount: mount };
+})();
