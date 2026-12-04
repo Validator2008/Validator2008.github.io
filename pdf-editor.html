@@ -404,13 +404,11 @@
       min-width: 60px;
       z-index: 10;
       box-shadow: 0 2px 12px rgba(0,0,0,0.3);
-      padding: 0 3px;
-      white-space: nowrap;
-      overflow: hidden;
+      padding: 2px 3px;
+      white-space: pre-wrap;
+      overflow: visible;
       cursor: text;
       line-height: 1.2;
-      display: flex;
-      align-items: center;
       pointer-events: all;
     }
 
@@ -1448,7 +1446,7 @@ function extractRuns(el) {
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const tag = node.tagName.toLowerCase();
-    if (tag === 'br') return; // ignore br in single-line editors
+    if (tag === 'br') { runs.push({ text: '\n', bold, italic, underline, href: href || '' }); return; }
     const st = node.style || {};
     const b = bold      || tag === 'b' || tag === 'strong'
               || st.fontWeight === 'bold' || st.fontWeight === '700';
@@ -1555,7 +1553,8 @@ function showSpanEditor(pageNum, cx, cy, cw, ch, originalText, pdfX, pdfY, pdfW,
 
   input.addEventListener('keydown', e => {
     if (e.key === 'Escape') { committed = true; cleanup(); return; }
-    if (e.key === 'Enter')  { e.preventDefault(); commit(); }
+    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertLineBreak'); return; }
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
   });
   input.addEventListener('blur', () => setTimeout(commit, 120));
 }
@@ -1706,7 +1705,8 @@ function openOverlayEditor(pageNum, ov, el) {
 
   input.addEventListener('keydown', e => {
     if (e.key === 'Escape') { committed = true; cleanup(); return; }
-    if (e.key === 'Enter')  { e.preventDefault(); commit(); }
+    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertLineBreak'); return; }
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
   });
   input.addEventListener('blur', () => setTimeout(commit, 120));
 }
@@ -1997,7 +1997,8 @@ function showTextInput(pageNum, pdfX, pdfY, onCommit) {
 
   input.addEventListener('keydown', e => {
     if (e.key === 'Escape') { cleanup(); return; }
-    if (e.key === 'Enter')  { e.preventDefault(); commit(); }
+    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertLineBreak'); return; }
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
   });
   input.addEventListener('blur', () => setTimeout(commit, 100));
 }
