@@ -48,11 +48,12 @@
       },
       // Material of each large rock, picked by weight; fragments inherit it.
       // hits = shots needed to break a rock (and each of its fragments).
+      // pointsScale multiplies the size's base points (before the streak).
       materials: {
-        stone:   { weight: 1,    hits: 1 },
-        iron:    { weight: 1,    hits: 1 },
-        copper:  { weight: 1,    hits: 1 },
-        diamond: { weight: 0.35, hits: 2 }  // rarest: ≈ 10% of large rocks
+        stone:   { weight: 1,    hits: 1, pointsScale: 1 },
+        iron:    { weight: 1,    hits: 1, pointsScale: 1 },
+        copper:  { weight: 1,    hits: 1, pointsScale: 1 },
+        diamond: { weight: 0.35, hits: 2, pointsScale: 1.5 }  // rarest: ≈ 10% of large rocks
       },
       splitCount: 2,
       hitScale: 0.9,        // collision circle relative to drawn radius
@@ -395,7 +396,8 @@
       st.mult = st.sinceKill <= cfg.window ? Math.min(cfg.max, st.mult + cfg.step) : 1;
       st.sinceKill = 0;
       mult = st.mult;
-      points = Math.round(def.points * mult);
+      var base = Math.round(def.points * TUNING.rocks.materials[rock.material].pointsScale);
+      points = base * mult;
       state.score += points;
     }
     state.events.push({

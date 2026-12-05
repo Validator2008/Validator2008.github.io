@@ -370,7 +370,7 @@
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break, and so does every diamond shard.</p>' +
+            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break (so does every diamond shard) but is worth 50% more.</p>' +
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
