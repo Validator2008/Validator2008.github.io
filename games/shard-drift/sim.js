@@ -70,6 +70,26 @@
       gameOverDelay: 1.6    // let the final explosion play before game over
     },
 
+    alien: {
+      fromWave: 3,            // first wave with alien flybys
+      firstDelayMin: 6,       // seconds into a wave before the first flyby
+      firstDelayMax: 14,
+      repeatDelayMin: 12,     // gap after an alien leaves or is destroyed
+      repeatDelayMax: 24,
+      // Speed is drawn from the small rock's range (and wave scaling), so it
+      // moves at the pace of the smallest fragments.
+      speedFrom: 'small',
+      radius: 17,             // visual radius
+      hitRadius: 14,
+      points: 1000,           // flat bonus, not multiplied by the streak
+      weaveAmplitude: 0.75,   // radians either side of its course
+      weaveFrequency: 1.7,    // rad/s of the weave oscillation
+      courseDrift: 0.08,      // max rad/s its underlying course bends
+      entryJitter: 0.35,      // radians of random entry angle
+      spawnClearance: 220,    // entry point must be this far from the ship
+      maxLifetime: 25         // safety net if it lingers
+    },
+
     streak: {
       window: 2.0,          // seconds between destructions to keep a streak
       step: 1,              // multiplier increase per chained destruction
@@ -133,6 +153,8 @@
       respawnTimer: 0,
       waitingForClear: false,
       waveTimer: -1,         // >= 0 while counting down to the next wave
+      alien: null,
+      alienTimer: -1,        // >= 0 while counting down to the next flyby
       gameOverTimer: -1,
       events: []
     };
@@ -192,6 +214,9 @@
     state.wave += 1;
     state.waveTimer = -1;
     resetStreak(state);
+    var ac = TUNING.alien;
+    state.alienTimer = state.wave >= ac.fromWave
+      ? rand(state.rng, ac.firstDelayMin, ac.firstDelayMax) : -1;
     var count = waveRockCount(state.wave);
     var scale = waveSpeedScale(state.wave);
     var clearance = TUNING.waves.spawnClearance + TUNING.rocks.sizes.large.radius;
@@ -214,6 +239,106 @@
       addRock(state, 'large', best.x, best.y, state.rng() * Math.PI * 2, scale);
     }
     state.events.push({ type: 'waveStart', wave: state.wave, rocks: count });
+  }
+
+  // ── Alien flyby ───────────────────────────────────────────────────────────
+  // Enters from just outside one edge and weaves across. It does not wrap:
+  // it leaves for good once it exits the arena.
+  function alienSpeed(state) {
+    var def = TUNING.rocks.sizes[TUNING.alien.speedFrom];
+    return rand(state.rng, def.speedMin, def.speedMax) * waveSpeedScale(state.wave);
+  }
+
+  function spawnAlien(state) {
+    var ac = TUNING.alien;
+    var m = ac.radius + 2;
+    var start = Math.floor(state.rng() * 4);
+    var entry = null;
+    for (var k = 0; k < 4; k++) {
+      var edge = (start + k) % 4;
+      var along = rand(state.rng, 0.15, 0.85);
+      var e = edge === 0 ? { x: -m, y: along * H, heading: 0 }
+        : edge === 1 ? { x: W + m, y: along * H, heading: Math.PI }
+        : edge === 2 ? { x: along * W, y: -m, heading: Math.PI / 2 }
+        : { x: along * W, y: H + m, heading: -Math.PI / 2 };
+      entry = e;
+      var clear = ac.spawnClearance;
+      if (!state.ship.alive || wrappedDist2(e.x, e.y, state.ship.x, state.ship.y) >= clear * clear) break;
+    }
+    var base = entry.heading + rand(state.rng, -ac.entryJitter, ac.entryJitter);
+    var a = {
+      id: state.nextId++,
+      x: entry.x, y: entry.y, vx: 0, vy: 0,
+      course: base,
+      heading: base,
+      speed: alienSpeed(state),
+      phase: state.rng() * Math.PI * 2,
+      curve: rand(state.rng, -ac.courseDrift, ac.courseDrift),
+      age: 0,
+      entered: false
+    };
+    // Start the weave at zero offset so it enters heading inwards.
+    a.phase = 0;
+    state.alien = a;
+    state.events.push({ type: 'alienSpawn', x: a.x, y: a.y });
+  }
+
+  function alienOnScreen(a, pad) {
+    return a.x >= -pad && a.x <= W + pad && a.y >= -pad && a.y <= H + pad;
+  }
+
+  function scheduleAlien(state) {
+    var ac = TUNING.alien;
+    state.alienTimer = state.wave >= ac.fromWave
+      ? rand(state.rng, ac.repeatDelayMin, ac.repeatDelayMax) : -1;
+  }
+
+  function destroyAlien(state, awardPoints) {
+    var a = state.alien;
+    if (!a) return;
+    var points = awardPoints ? TUNING.alien.points : 0;
+    state.score += points;
+    state.events.push({ type: 'alienDestroyed', x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints });
+    state.alien = null;
+    scheduleAlien(state);
+  }
+
+  function updateAlien(state, dt) {
+    var ac = TUNING.alien;
+    var a = state.alien;
+    if (!a) {
+      if (state.alienTimer >= 0) {
+        state.alienTimer -= dt;
+        if (state.alienTimer <= 0) {
+          // Hold off while the ship is down or between waves.
+          if (state.ship.alive && state.waveTimer < 0 && state.rocks.length > 0) spawnAlien(state);
+          else state.alienTimer = 1;
+        }
+      }
+      return;
+    }
+    a.age += dt;
+    a.course += a.curve * dt;
+    a.heading = a.course + ac.weaveAmplitude * Math.sin(ac.weaveFrequency * a.age + a.phase);
+    a.vx = Math.cos(a.heading) * a.speed;
+    a.vy = Math.sin(a.heading) * a.speed;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    if (alienOnScreen(a, -ac.radius)) a.entered = true; // fully inside once
+    var gone = a.entered && !alienOnScreen(a, ac.radius + 4);
+    if (gone || a.age > ac.maxLifetime) {
+      state.events.push({ type: 'alienLeft' });
+      state.alien = null;
+      scheduleAlien(state);
+    }
+  }
+
+  // Collisions only count while part of the alien is inside the arena.
+  function alienHits(state, x, y, r) {
+    var a = state.alien;
+    if (!a || !alienOnScreen(a, TUNING.alien.hitRadius)) return false;
+    var rr = TUNING.alien.hitRadius + r;
+    return wrappedDist2(x, y, a.x, a.y) <= rr * rr;
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -311,6 +436,11 @@
       var need = r.radius + safe;
       if (wrappedDist2(x, y, r.x, r.y) < need * need) return false;
     }
+    var a = state.alien;
+    if (a) {
+      var needA = TUNING.alien.radius + safe;
+      if (wrappedDist2(x, y, a.x, a.y) < needA * needA) return false;
+    }
     return true;
   }
 
@@ -390,12 +520,20 @@
       r.rot += r.spin * dt;
     }
 
-    // Shots vs rocks: each shot hits at most one rock, each rock is destroyed
+    // Alien.
+    updateAlien(state, dt);
+
+    // Shots vs alien and rocks: each shot hits at most one target, each rock is destroyed
     // (and scored) at most once. Fragments join the next step's pass.
     var rockCount = state.rocks.length;
     for (i = 0; i < state.shots.length; i++) {
       var shot = state.shots[i];
       if (shot.dead) continue;
+      if (alienHits(state, shot.x, shot.y, cfg.shots.radius)) {
+        shot.dead = true;
+        destroyAlien(state, true);
+        continue;
+      }
       for (var j = 0; j < rockCount; j++) {
         var rock = state.rocks[j];
         if (rock.dead) continue;
@@ -420,6 +558,10 @@
           break;
         }
       }
+    }
+    if (s.alive && s.invulnerable <= 0 && alienHits(state, s.x, s.y, cfg.ship.hitRadius)) {
+      destroyAlien(state, false);
+      killShip(state);
     }
 
     // Cull.
@@ -486,6 +628,7 @@
     step: step,
     advance: advance,
     startWave: startWave,
+    spawnAlien: spawnAlien,
     addRock: addRock,
     destroyRock: destroyRock,
     findSafePoint: findSafePoint,

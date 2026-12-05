@@ -25,7 +25,8 @@
     exhaustRate: 70,          // particles per second per thruster
     maxParticles: 450,
     reducedParticleScale: 0.3,
-    debris: { large: 16, medium: 11, small: 7, ship: 30 },
+    debris: { large: 16, medium: 11, small: 7, ship: 30, alien: 26 },
+    alienTrailRate: 30,       // trail particles per second
     shake: { rock: 2.5, ship: 9, decay: 6 },
     popupTime: 0.8,
     waveBannerTime: 1.8
@@ -40,6 +41,9 @@
     amber: '#ffb347',
     amberDeep: '#e07b1a',
     shotCore: '#f4f8ff',
+    alien: '#9b5cff',
+    alienLight: '#dcc4ff',
+    alienCore: '#c6ff6b',
     shotGlow: 'rgba(140, 190, 255, 0.55)'
   };
 
@@ -71,7 +75,7 @@
 
   // ── Audio: all sounds synthesised, started only after Play ───────────────
   function createAudio(initiallyMuted) {
-    var ctx = null, master = null, noiseBuf = null, thrustGain = null;
+    var ctx = null, master = null, noiseBuf = null, thrustGain = null, alienGain = null;
     var muted = initiallyMuted;
     var VOLUME = 0.5;
 
@@ -102,6 +106,24 @@
       thrustGain.gain.value = 0;
       src.connect(lp); lp.connect(thrustGain); thrustGain.connect(master);
       src.start();
+
+      // Alien presence: a warbling two-tone hum, gated like the thruster.
+      var hum = ctx.createOscillator();
+      hum.type = 'triangle';
+      hum.frequency.value = 330;
+      var lfo = ctx.createOscillator();
+      lfo.frequency.value = 6;
+      var lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 45;
+      lfo.connect(lfoDepth); lfoDepth.connect(hum.frequency);
+      var hum2 = ctx.createOscillator();
+      hum2.type = 'sine';
+      hum2.frequency.value = 497;
+      lfoDepth.connect(hum2.frequency);
+      alienGain = ctx.createGain();
+      alienGain.gain.value = 0;
+      hum.connect(alienGain); hum2.connect(alienGain); alienGain.connect(master);
+      hum.start(); hum2.start(); lfo.start();
       return true;
     }
 
@@ -179,6 +201,20 @@
         if (!ctx || !thrustGain) return;
         thrustGain.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, 0.04);
       },
+      alienDestroyed: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        noiseBurst(t, 'highpass', 900, 0.8, 0.45, 0.35);
+        // Bright falling chirp, then a rising bonus chime.
+        tone(t, 'square', 1400, 180, 0.12, 0.3);
+        [880, 1318.5, 1760].forEach(function (f, i) {
+          tone(t + 0.12 + i * 0.07, 'sine', f, f, 0.16, 0.25);
+        });
+      },
+      setAlien: function (on) {
+        if (!ctx || !alienGain) return;
+        alienGain.gain.setTargetAtTime(on ? 0.07 : 0, ctx.currentTime, 0.08);
+      },
       setMuted: function (m) {
         muted = m;
         if (master) master.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
@@ -190,7 +226,7 @@
         if (ctx) {
           try { ctx.close(); } catch (e) { /* already closed */ }
         }
-        ctx = null; master = null; thrustGain = null;
+        ctx = null; master = null; thrustGain = null; alienGain = null;
       }
     };
   }
@@ -270,7 +306,7 @@
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3.</p>' +
+            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you.</p>' +
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
@@ -448,6 +484,7 @@
       root.querySelectorAll('.sd-touch-btn.is-held').forEach(function (b) { b.classList.remove('is-held'); });
       syncHeld();
       audio.setThrust(false);
+      audio.setAlien(false);
     }
 
     // Keys are only captured while focus is inside the game, so the rest of
@@ -718,6 +755,17 @@
           case 'respawn':
             audio.respawn();
             break;
+          case 'alienSpawn':
+            announce('Alien scout incoming.');
+            break;
+          case 'alienDestroyed':
+            audio.alienDestroyed();
+            burst(e.x, e.y, e.vx, e.vy, FX.debris.alien, 'alien');
+            if (e.points) {
+              popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
+              announce('Alien scout destroyed. ' + e.points + ' bonus points.');
+            }
+            break;
           case 'waveClear':
             audio.waveClear();
             banner = { text: 'Wave ' + e.wave + ' clear', sub: 'Next wave incoming', t: 0, max: T.waves.clearDelay };
@@ -750,7 +798,8 @@
         var sp = 40 + Math.random() * (kind === 'ship' ? 220 : 160);
         var isShard = Math.random() < 0.55;
         var color;
-        if (kind === 'ship') color = isShard ? COLORS.copper : (Math.random() < 0.5 ? COLORS.cyan : COLORS.copperLight);
+        if (kind === 'alien') color = isShard ? COLORS.alien : (Math.random() < 0.5 ? COLORS.alienCore : COLORS.alienLight);
+        else if (kind === 'ship') color = isShard ? COLORS.copper : (Math.random() < 0.5 ? COLORS.cyan : COLORS.copperLight);
         else color = isShard ? 'hsl(220, 6%, ' + (26 + Math.random() * 14) + '%)' : (Math.random() < 0.7 ? COLORS.amber : '#ffe1a8');
         var life = 0.35 + Math.random() * (kind === 'ship' ? 0.9 : 0.5);
         addParticle({
@@ -793,6 +842,23 @@
             rot: 0, spin: 0, color: COLORS.cyan, drag: 3
           });
         }
+      }
+    }
+
+    var alienTrailCarry = 0;
+    function emitAlienTrail(dt) {
+      var a = run.alien;
+      if (!a) { alienTrailCarry = 0; return; }
+      alienTrailCarry += FX.alienTrailRate * (reducedMotion ? FX.reducedParticleScale : 1) * dt;
+      while (alienTrailCarry >= 1) {
+        alienTrailCarry -= 1;
+        addParticle({
+          x: a.x - Math.cos(a.heading) * 10 + (Math.random() - 0.5) * 6,
+          y: a.y - Math.sin(a.heading) * 10 + (Math.random() - 0.5) * 6,
+          vx: -a.vx * 0.2, vy: -a.vy * 0.2,
+          life: 0.45, max: 0.45, size: 1.8, shard: false, exhaust: true,
+          rot: 0, spin: 0, color: COLORS.alien, drag: 2
+        });
       }
     }
 
@@ -846,7 +912,9 @@
         var steps = Sim.advance(run, held, dt);
         if (steps) handleEvents(run.events.splice(0));
         emitExhaust(dt);
+        emitAlienTrail(dt);
         audio.setThrust(run.ship.alive && run.ship.thrusting);
+        audio.setAlien(!!run.alien);
         updateEffects(dt);
         if (run.phase === 'over') gameOver();
       } else if (mode === 'over' || mode === 'ready') {
@@ -918,6 +986,7 @@
       drawParticles(false); // debris sits beneath the solid objects
       if (run) {
         for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
+        if (run.alien) drawAlien(run.alien);
         drawShots();
         if (run.ship.alive) drawShip(run.ship);
       } else {
@@ -1153,6 +1222,55 @@
       });
     }
 
+    // Alien scout: three violet petals turning round a lime core. It never
+    // wraps, so it is drawn once at its true position.
+    function drawAlien(a) {
+      var t = performance.now() / 1000;
+      ctx.save();
+      ctx.translate(a.x, a.y);
+
+      var halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+      halo.addColorStop(0, 'rgba(155, 92, 255, 0.35)');
+      halo.addColorStop(1, 'rgba(155, 92, 255, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(a.age * 2.2);
+      for (var i = 0; i < 3; i++) {
+        ctx.rotate(Math.PI * 2 / 3);
+        ctx.beginPath();
+        ctx.moveTo(5, 0);
+        ctx.quadraticCurveTo(12, -10, 19, -2);
+        ctx.lineTo(16, 1);
+        ctx.quadraticCurveTo(12, 7, 5, 0);
+        ctx.closePath();
+        ctx.fillStyle = COLORS.alien;
+        ctx.fill();
+        ctx.strokeStyle = COLORS.alienLight;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(198, 255, 107, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      var pulse = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(t * 8);
+      ctx.fillStyle = COLORS.alienCore;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-1, -1, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     function roundRect(x, y, w, h, r) {
       ctx.beginPath();
       ctx.moveTo(x + r, y);
@@ -1200,8 +1318,8 @@
         var a = 1 - p.t / FX.popupTime;
         var rise = reducedMotion ? 0 : p.t * 28;
         ctx.globalAlpha = Math.max(0, a);
-        ctx.font = (p.hot ? '700 17px' : '600 14px') + ' "Space Grotesk", system-ui, sans-serif';
-        ctx.fillStyle = p.hot ? COLORS.amber : '#e6ecf8';
+        ctx.font = (p.big ? '700 24px' : p.hot ? '700 17px' : '600 14px') + ' "Space Grotesk", system-ui, sans-serif';
+        ctx.fillStyle = p.big ? COLORS.alienCore : p.hot ? COLORS.amber : '#e6ecf8';
         ctx.fillText(p.text, p.x, p.y - 18 - rise);
       }
       ctx.globalAlpha = 1;
