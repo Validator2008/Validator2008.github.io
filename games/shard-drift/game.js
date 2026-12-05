@@ -27,6 +27,8 @@
     reducedParticleScale: 0.3,
     debris: { large: 16, medium: 11, small: 7, ship: 30, alien: 26 },
     alienTrailRate: 30,       // trail particles per second
+    chipFlash: 0.14,          // seconds a chipped rock flashes
+    chipSparks: 8,
     shake: { rock: 2.5, ship: 9, decay: 6 },
     popupTime: 0.8,
     waveBannerTime: 1.8
@@ -171,12 +173,30 @@
         tone(t, 'triangle', 1900, 520, 0.16, 0.075);
         tone(t, 'sine', 3800, 2400, 0.04, 0.03);
       },
-      impact: function (size) {
+      impact: function (size, material) {
         if (!live()) return;
         var t = ctx.currentTime;
         var p = { large: [240, 0.42, 110], medium: [520, 0.3, 160], small: [1100, 0.2, 240] }[size];
         noiseBurst(t, 'bandpass', p[0], 1.1, 0.55, p[1]);
         tone(t, 'sine', p[2], p[2] * 0.5, 0.35, p[1] * 0.8);
+        // Material colour on top of the base crunch.
+        if (material === 'iron') {
+          tone(t, 'square', p[2] * 1.6, p[2] * 1.1, 0.07, 0.18);      // dull clank
+        } else if (material === 'copper') {
+          tone(t, 'triangle', p[2] * 4, p[2] * 3.8, 0.1, 0.35);       // soft bell
+        } else if (material === 'diamond') {
+          [2093, 2637, 3136].forEach(function (f, i) {                 // glassy shimmer
+            tone(t + i * 0.035, 'sine', f, f * 0.98, 0.07, 0.22);
+          });
+        }
+      },
+      chip: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Hard crystalline "tink": clearly not a break.
+        tone(t, 'sine', 2600, 2500, 0.16, 0.12);
+        tone(t, 'sine', 3900, 3850, 0.07, 0.08);
+        noiseBurst(t, 'highpass', 4000, 0.7, 0.12, 0.05);
       },
       shipDestroyed: function () {
         if (!live()) return;
@@ -231,8 +251,38 @@
     };
   }
 
-  // ── Rock artwork: faceted charcoal with amber seams, per-size silhouette ──
-  function makeRockShape(size, seed, radius) {
+  // ── Rock materials: facet shading, seam and rim colours ──────────────────
+  // facet: hue / saturation / lightness range (+ alpha) for the faceted body.
+  var MATERIALS = {
+    stone: {   // charcoal with amber mineral seams
+      hue: 220, sat: 7, lMin: 22, lRange: 16, alpha: 1,
+      seam: '#ffb347', seamGlow: 'rgba(224, 123, 26, 0.35)',
+      rim: 'rgba(175, 182, 196, 0.55)', ridge: 'rgba(150, 156, 170, 0.18)',
+      spark: '#ffb347', crack: 'rgba(255, 225, 170, 0.9)'
+    },
+    iron: {    // cool blued steel with rust seams; strong metallic contrast
+      hue: 212, sat: 16, lMin: 22, lRange: 28, alpha: 1,
+      seam: '#d9622f', seamGlow: 'rgba(170, 60, 25, 0.4)',
+      rim: 'rgba(196, 210, 230, 0.75)', ridge: 'rgba(210, 222, 240, 0.25)',
+      spark: '#ffd2a8', crack: 'rgba(255, 210, 180, 0.9)'
+    },
+    copper: {  // reddish native copper with verdigris seams
+      hue: 16, sat: 48, lMin: 22, lRange: 22, alpha: 1,
+      seam: '#46d6a8', seamGlow: 'rgba(40, 170, 130, 0.35)',
+      rim: 'rgba(238, 160, 120, 0.6)', ridge: 'rgba(255, 190, 150, 0.2)',
+      spark: '#7cf0c8', crack: 'rgba(200, 255, 235, 0.9)'
+    },
+    diamond: { // pale ice-blue crystal, white seams and glints
+      hue: 192, sat: 70, lMin: 56, lRange: 30, alpha: 0.86,
+      seam: '#ffffff', seamGlow: 'rgba(150, 230, 255, 0.55)',
+      rim: 'rgba(225, 250, 255, 0.95)', ridge: 'rgba(255, 255, 255, 0.45)',
+      spark: '#e8fbff', crack: 'rgba(255, 255, 255, 0.95)'
+    }
+  };
+
+  // ── Rock artwork: faceted body with mineral seams, per-size silhouette ───
+  function makeRockShape(size, seed, radius, material) {
+    var mat = MATERIALS[material] || MATERIALS.stone;
     var rng = Sim.mulberry32(seed);
     var spec = {
       // n vertices, radius jitter range, x/y stretch, notch depth
@@ -257,8 +307,8 @@
       var mx = (p0[0] + p1[0]) / 2 - apex[0], my = (p0[1] + p1[1]) / 2 - apex[1];
       var len = Math.hypot(mx, my) || 1;
       var light = (mx / len) * -0.55 + (my / len) * -0.83; // light from upper-left
-      var l = Math.round(22 + 16 * (light + 1) / 2 + rng() * 5);
-      facets.push({ p0: p0, p1: p1, color: 'hsl(220, 7%, ' + l + '%)' });
+      var l = Math.round(mat.lMin + mat.lRange * (light + 1) / 2 + rng() * 5);
+      facets.push({ p0: p0, p1: p1, color: 'hsla(' + mat.hue + ', ' + mat.sat + '%, ' + l + '%, ' + mat.alpha + ')' });
     }
 
     // Amber seams: jagged cracks running from near the apex to the rim.
@@ -277,7 +327,21 @@
       }
       seams.push(line);
     }
-    return { pts: pts, apex: apex, facets: facets, seams: seams };
+
+    // Fracture lines shown once a tough rock has been chipped.
+    var cracks = [];
+    var crackStart = rng() * Math.PI * 2;
+    for (var c = 0; c < 3; c++) {
+      var ang = crackStart + c * (Math.PI * 2 / 3) + (rng() - 0.5) * 0.6;
+      var crack = [[apex[0], apex[1]]];
+      for (var q = 1; q <= 3; q++) {
+        var d = radius * 0.9 * q / 3;
+        var wob = (rng() - 0.5) * 0.5;
+        crack.push([apex[0] + Math.cos(ang + wob) * d, apex[1] + Math.sin(ang + wob) * d]);
+      }
+      cracks.push(crack);
+    }
+    return { pts: pts, apex: apex, facets: facets, seams: seams, cracks: cracks, mat: mat };
   }
 
   // ── DOM template ─────────────────────────────────────────────────────────
@@ -306,7 +370,7 @@
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you.</p>' +
+            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break, and so does every diamond shard.</p>' +
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
@@ -421,6 +485,7 @@
     var shake = 0;
     var cam = { x: 0, y: 0 };
     var rockShapes = new Map();
+    var rockFlash = new Map(); // rock id → remaining flash time
     var exhaustCarry = 0;
     var stars = FX.stars.map(function (layer) {
       var list = [];
@@ -640,6 +705,7 @@
       particles.length = 0;
       popups.length = 0;
       rockShapes.clear();
+      rockFlash.clear();
       shake = 0;
       banner = null;
       clearInputs();
@@ -733,9 +799,15 @@
           case 'shot':
             audio.shot();
             break;
+          case 'rockDamaged':
+            audio.chip();
+            rockFlash.set(e.id, FX.chipFlash);
+            sparks(e.x, e.y, FX.chipSparks, (MATERIALS[e.material] || MATERIALS.stone).spark);
+            break;
           case 'rockDestroyed':
-            audio.impact(e.size);
-            burst(e.x, e.y, e.vx, e.vy, FX.debris[e.size], e.size);
+            audio.impact(e.size, e.material);
+            rockFlash.delete(e.id);
+            burst(e.x, e.y, e.vx, e.vy, FX.debris[e.size], 'rock', e.material);
             if (e.size === 'large') addShake(FX.shake.rock);
             rockShapes.delete(e.id);
             if (e.points) {
@@ -791,7 +863,17 @@
       particles.push(p);
     }
 
-    function burst(x, y, vx, vy, count, kind) {
+    function sparks(x, y, count, color) {
+      var n = particleBudget(count);
+      for (var i = 0; i < n; i++) {
+        var a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 140, life = 0.18 + Math.random() * 0.2;
+        addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: life, max: life,
+          size: 1.2, shard: false, rot: 0, spin: 0, color: color, drag: 4 });
+      }
+    }
+
+    function burst(x, y, vx, vy, count, kind, material) {
+      var mat = MATERIALS[material] || MATERIALS.stone;
       var n = particleBudget(count);
       for (var i = 0; i < n; i++) {
         var a = Math.random() * Math.PI * 2;
@@ -800,7 +882,9 @@
         var color;
         if (kind === 'alien') color = isShard ? COLORS.alien : (Math.random() < 0.5 ? COLORS.alienCore : COLORS.alienLight);
         else if (kind === 'ship') color = isShard ? COLORS.copper : (Math.random() < 0.5 ? COLORS.cyan : COLORS.copperLight);
-        else color = isShard ? 'hsl(220, 6%, ' + (26 + Math.random() * 14) + '%)' : (Math.random() < 0.7 ? COLORS.amber : '#ffe1a8');
+        else color = isShard
+          ? 'hsl(' + mat.hue + ', ' + mat.sat + '%, ' + (mat.lMin + 4 + Math.random() * mat.lRange * 0.7) + '%)'
+          : (Math.random() < 0.7 ? mat.seam : mat.spark);
         var life = 0.35 + Math.random() * (kind === 'ship' ? 0.9 : 0.5);
         addParticle({
           x: x, y: y,
@@ -877,6 +961,9 @@
         popups[i].t += dt;
         if (popups[i].t >= FX.popupTime) popups.splice(i, 1);
       }
+      rockFlash.forEach(function (v, id) {
+        if (v - dt <= 0) rockFlash.delete(id); else rockFlash.set(id, v - dt);
+      });
       if (banner) {
         banner.t += dt;
         if (banner.t >= banner.max) banner = null;
@@ -1025,7 +1112,7 @@
     function getRockShape(rock) {
       var shape = rockShapes.get(rock.id);
       if (!shape) {
-        shape = makeRockShape(rock.size, rock.seed, rock.radius);
+        shape = makeRockShape(rock.size, rock.seed, rock.radius, rock.material);
         rockShapes.set(rock.id, shape);
       }
       return shape;
@@ -1050,8 +1137,9 @@
           ctx.fillStyle = f.color;
           ctx.fill();
         }
+        var mat = shape.mat;
         // Facet ridges.
-        ctx.strokeStyle = 'rgba(150, 156, 170, 0.18)';
+        ctx.strokeStyle = mat.ridge;
         ctx.lineWidth = 0.8;
         ctx.beginPath();
         for (i = 0; i < shape.pts.length; i++) {
@@ -1071,20 +1159,54 @@
           ctx.beginPath();
           ctx.moveTo(seam[0][0], seam[0][1]);
           for (var j = 1; j < seam.length; j++) ctx.lineTo(seam[j][0], seam[j][1]);
-          ctx.strokeStyle = 'rgba(224, 123, 26, 0.35)';
+          ctx.strokeStyle = mat.seamGlow;
           ctx.lineWidth = 4.5;
           ctx.stroke();
-          ctx.strokeStyle = COLORS.amber;
+          ctx.strokeStyle = mat.seam;
           ctx.lineWidth = 1.4;
           ctx.stroke();
+        }
+        // Chipped: fracture lines across the body.
+        if (rock.hp < rock.maxHp) {
+          ctx.strokeStyle = mat.crack;
+          ctx.lineWidth = 1.6;
+          for (i = 0; i < shape.cracks.length; i++) {
+            var ck = shape.cracks[i];
+            ctx.beginPath();
+            ctx.moveTo(ck[0][0], ck[0][1]);
+            for (j = 1; j < ck.length; j++) ctx.lineTo(ck[j][0], ck[j][1]);
+            ctx.stroke();
+          }
+        }
+        // Hit flash.
+        var flash = rockFlash.get(rock.id);
+        if (flash) {
+          ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.6 * flash / FX.chipFlash).toFixed(3) + ')';
+          tracePoly(shape.pts);
+          ctx.fill();
         }
         ctx.restore();
 
         // Rim: a light outline keeps rocks readable against debris.
         tracePoly(shape.pts);
-        ctx.strokeStyle = 'rgba(175, 182, 196, 0.55)';
-        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = mat.rim;
+        ctx.lineWidth = rock.material === 'diamond' ? 1.6 : 1.3;
         ctx.stroke();
+
+        // Diamond glint: a small four-point star on one vertex.
+        if (rock.material === 'diamond') {
+          var gp = shape.pts[0];
+          var gs = (reducedMotion ? 1 : 0.7 + 0.3 * Math.sin(performance.now() / 260 + rock.seed)) * rock.radius * 0.22;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(gp[0], gp[1] - gs); ctx.lineTo(gp[0] + gs * 0.22, gp[1]);
+          ctx.lineTo(gp[0], gp[1] + gs); ctx.lineTo(gp[0] - gs * 0.22, gp[1]);
+          ctx.closePath();
+          ctx.moveTo(gp[0] - gs, gp[1]); ctx.lineTo(gp[0], gp[1] + gs * 0.22);
+          ctx.lineTo(gp[0] + gs, gp[1]); ctx.lineTo(gp[0], gp[1] - gs * 0.22);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       });
     }
@@ -1358,8 +1480,10 @@
     function makeDecoRocks() {
       var rng = Sim.mulberry32(20081979);
       var sizes = ['large', 'large', 'medium', 'small', 'medium', 'small'];
+      var mats = ['stone', 'iron', 'copper', 'diamond', 'stone', 'copper'];
       return sizes.map(function (size, i) {
         return {
+          material: mats[i], hp: 1, maxHp: 1,
           id: -1 - i, size: size, radius: T.rocks.sizes[size].radius,
           x: rng() * W, y: rng() * H, rot: rng() * 6,
           seed: (rng() * 0xffffffff) >>> 0

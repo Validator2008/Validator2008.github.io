@@ -46,6 +46,14 @@
         medium: { radius: 26, speedMin: 50, speedMax: 90,  spin: 1.0,  points: 75,  splitInto: 'small' },
         small:  { radius: 14, speedMin: 78, speedMax: 132, spin: 1.7,  points: 150, splitInto: null }
       },
+      // Material of each large rock, picked by weight; fragments inherit it.
+      // hits = shots needed to break a rock (and each of its fragments).
+      materials: {
+        stone:   { weight: 1,    hits: 1 },
+        iron:    { weight: 1,    hits: 1 },
+        copper:  { weight: 1,    hits: 1 },
+        diamond: { weight: 0.35, hits: 2 }  // rarest: ≈ 10% of large rocks
+      },
       splitCount: 2,
       hitScale: 0.9,        // collision circle relative to drawn radius
       childSpread: 1.1,     // radians between the two fragments' headings
@@ -180,8 +188,21 @@
     if (hadStreak) state.events.push({ type: 'streakEnd' });
   }
 
-  function addRock(state, size, x, y, heading, speedScale) {
+  function pickMaterial(rng) {
+    var mats = TUNING.rocks.materials, total = 0, k;
+    for (k in mats) total += mats[k].weight;
+    var roll = rng() * total;
+    for (k in mats) {
+      roll -= mats[k].weight;
+      if (roll < 0) return k;
+    }
+    return k;
+  }
+
+  function addRock(state, size, x, y, heading, speedScale, material) {
     var def = TUNING.rocks.sizes[size];
+    material = material || pickMaterial(state.rng);
+    var hits = TUNING.rocks.materials[material].hits;
     var speed = rand(state.rng, def.speedMin, def.speedMax) * speedScale;
     var rock = {
       id: state.nextId++,
@@ -194,6 +215,9 @@
       rot: state.rng() * Math.PI * 2,
       spin: (state.rng() < 0.5 ? -1 : 1) * def.spin * rand(state.rng, 0.6, 1.2),
       seed: (state.rng() * 0xffffffff) >>> 0,
+      material: material,
+      hp: hits,
+      maxHp: hits,
       dead: false
     };
     state.rocks.push(rock);
@@ -375,7 +399,7 @@
       state.score += points;
     }
     state.events.push({
-      type: 'rockDestroyed', id: rock.id, size: rock.size,
+      type: 'rockDestroyed', id: rock.id, size: rock.size, material: rock.material,
       x: rock.x, y: rock.y, vx: rock.vx, vy: rock.vy,
       points: points, mult: mult, byShip: !awardPoints
     });
@@ -391,7 +415,7 @@
         var h = base + side * cfgR.childSpread / 2 + rand(state.rng, -cfgR.childJitter, cfgR.childJitter);
         var off = childDef.radius * 0.6;
         children.push(addRock(state, def.splitInto,
-          rock.x + Math.cos(h) * off, rock.y + Math.sin(h) * off, h, scale));
+          rock.x + Math.cos(h) * off, rock.y + Math.sin(h) * off, h, scale, rock.material));
       }
     }
     return children;
@@ -540,7 +564,14 @@
         var rr = rock.radius * cfg.rocks.hitScale + cfg.shots.radius;
         if (wrappedDist2(shot.x, shot.y, rock.x, rock.y) <= rr * rr) {
           shot.dead = true;
-          destroyRock(state, rock, Math.atan2(shot.vy, shot.vx), true);
+          if (rock.hp > 1) {
+            // Tough material: this shot only chips it. No score, no split.
+            rock.hp -= 1;
+            state.events.push({ type: 'rockDamaged', id: rock.id, size: rock.size, material: rock.material,
+              x: shot.x, y: shot.y, hp: rock.hp });
+          } else {
+            destroyRock(state, rock, Math.atan2(shot.vy, shot.vx), true);
+          }
           break;
         }
       }
@@ -630,6 +661,7 @@
     startWave: startWave,
     spawnAlien: spawnAlien,
     addRock: addRock,
+    pickMaterial: pickMaterial,
     destroyRock: destroyRock,
     findSafePoint: findSafePoint,
     waveRockCount: waveRockCount,
