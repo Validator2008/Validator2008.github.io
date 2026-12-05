@@ -28,6 +28,8 @@
     debris: { large: 16, medium: 11, small: 7, ship: 30, alien: 26 },
     alienTrailRate: 30,       // trail particles per second
     chipFlash: 0.14,          // seconds a chipped rock flashes
+    nukeFlash: 0.45,          // seconds of the nuke's arena flash
+    nukeRing: 0.5,            // seconds the nuke ring takes to cross the arena
     chipSparks: 8,
     shake: { rock: 2.5, ship: 9, decay: 6 },
     popupTime: 0.8,
@@ -46,6 +48,10 @@
     alien: '#9b5cff',
     alienLight: '#dcc4ff',
     alienCore: '#c6ff6b',
+    buoyShell: '#3a2a5c',
+    buoyLight: '#c6ff6b',
+    buoyWarn: '#ff5a4f',
+    blast: 'rgba(214, 190, 255, 0.9)',
     shotGlow: 'rgba(140, 190, 255, 0.55)'
   };
 
@@ -189,6 +195,39 @@
             tone(t + i * 0.035, 'sine', f, f * 0.98, 0.07, 0.22);
           });
         }
+      },
+      buoyDrop: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t + 0.35, 'sine', 1200, 1200, 0.1, 0.18);
+        tone(t + 0.55, 'sine', 1200, 1200, 0.08, 0.18);
+      },
+      buoyTick: function (urgent) {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'square', urgent ? 1400 : 1000, urgent ? 1400 : 1000, 0.06, 0.06);
+      },
+      pickup: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        [660, 880, 1175, 1568].forEach(function (f, i) {
+          tone(t + i * 0.06, 'triangle', f, f, 0.15, 0.2);
+        });
+      },
+      blast: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        var f = noiseBurst(t, 'lowpass', 2200, 0.8, 0.75, 0.7);
+        f.frequency.exponentialRampToValueAtTime(160, t + 0.6);
+        tone(t, 'sine', 160, 45, 0.45, 0.6);
+      },
+      nuke: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        var f = noiseBurst(t, 'lowpass', 5000, 0.6, 0.9, 1.4);
+        f.frequency.exponentialRampToValueAtTime(90, t + 1.3);
+        tone(t, 'sawtooth', 220, 30, 0.3, 1.2);
+        tone(t, 'sine', 90, 28, 0.5, 1.3);
       },
       chip: function () {
         if (!live()) return;
@@ -355,7 +394,11 @@
         '<span class="sd-label">Streak</span><span class="sd-val" data-hud="streak">×1</span>' +
         '<span class="sd-streak-bar"><span data-hud="streak-bar"></span></span>' +
       '</div>' +
-      '<button type="button" class="sd-btn sd-btn-small sd-pause-btn" data-action="pause" aria-label="Pause">Pause</button>' +
+      '<div class="sd-stat sd-nukes"><span class="sd-label">Nukes</span><span class="sd-val" data-hud="nukes">0</span></div>' +
+      '<div class="sd-hud-actions">' +
+        '<button type="button" class="sd-btn sd-btn-small sd-nuke-btn" data-action="nuke" aria-label="Use nuke (key 1)" disabled>Nuke</button>' +
+        '<button type="button" class="sd-btn sd-btn-small sd-pause-btn" data-action="pause" aria-label="Pause">Pause</button>' +
+      '</div>' +
     '</div>' +
     '<div class="sd-play">' +
       '<div class="sd-touch sd-touch-left">' +
@@ -370,11 +413,12 @@
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break (so does every diamond shard) but is worth 50% more.</p>' +
+            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. It drops a buoy: fly into it within 20 seconds to collect a nuke that hits every rock at once, or keep clear when it blows. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break (so does every diamond shard) but is worth 50% more.</p>' +
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
               '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (hold)</div>' +
+              '<div><span class="sd-keys"><kbd>1</kbd></span> Nuke</div>' +
               '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
             '</div>' +
             '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
@@ -408,6 +452,7 @@
       '</div>' +
       '<div class="sd-touch sd-touch-mid">' +
         '<button type="button" class="sd-touch-btn sd-touch-pause" data-action="pause" aria-label="Pause">Pause</button>' +
+        '<button type="button" class="sd-touch-btn sd-touch-nuke" data-action="nuke" aria-label="Use nuke" disabled>Nuke</button>' +
       '</div>' +
     '<div class="sd-touch sd-touch-right">' +
         '<button type="button" class="sd-touch-btn" data-hold="thrust" tabindex="-1" aria-label="Thrust">Thrust</button>' +
@@ -448,8 +493,10 @@
       lives: $('[data-hud="lives"]'),
       streakWrap: $('[data-hud="streak-wrap"]'),
       streak: $('[data-hud="streak"]'),
-      streakBar: $('[data-hud="streak-bar"]')
+      streakBar: $('[data-hud="streak-bar"]'),
+      nukes: $('[data-hud="nukes"]')
     };
+    var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
     var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
     var pauseBtn = {
       set textContent(v) { pauseBtns.forEach(function (b) { b.textContent = v; }); },
@@ -486,6 +533,8 @@
     var cam = { x: 0, y: 0 };
     var rockShapes = new Map();
     var rockFlash = new Map(); // rock id → remaining flash time
+    var blastFx = [];          // fading after-glow of buoy shockwaves
+    var nukeFx = null;
     var exhaustCarry = 0;
     var stars = FX.stars.map(function (layer) {
       var list = [];
@@ -560,6 +609,11 @@
         if (e.repeat) return;
         if (mode === 'playing') { e.preventDefault(); pause('user'); }
         else if (mode === 'paused') { e.preventDefault(); resume(); }
+        return;
+      }
+      if (mode === 'playing' && (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1')) {
+        e.preventDefault();
+        if (!e.repeat) triggerNuke();
         return;
       }
       if (mode !== 'playing') {
@@ -649,6 +703,10 @@
             else if (mode === 'paused') resume();
             break;
           case 'mute': setMuted(!muted); break;
+          case 'nuke':
+            triggerNuke();
+            if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
+            break;
         }
       });
     });
@@ -706,6 +764,8 @@
       popups.length = 0;
       rockShapes.clear();
       rockFlash.clear();
+      blastFx.length = 0;
+      nukeFx = null;
       shake = 0;
       banner = null;
       clearInputs();
@@ -728,6 +788,11 @@
       if (r.top < top || r.bottom > window.innerHeight) {
         window.scrollBy({ top: r.top - top - 8, behavior: reducedMotion ? 'auto' : 'smooth' });
       }
+    }
+
+    function triggerNuke() {
+      if (mode !== 'playing' || !run) return;
+      if (Sim.useNuke(run)) handleEvents(run.events.splice(0));
     }
 
     function pause(reason) {
@@ -826,6 +891,30 @@
             break;
           case 'respawn':
             audio.respawn();
+            break;
+          case 'buoySpawn':
+            audio.buoyDrop();
+            announce('A buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
+            break;
+          case 'buoyTick':
+            audio.buoyTick(e.secondsLeft <= 2);
+            break;
+          case 'buoyPicked':
+            audio.pickup();
+            popups.push({ x: e.x, y: e.y, t: 0, text: 'NUKE +1', hot: true, big: true });
+            announce('Nuke collected. You have ' + e.nukes + '. Press 1 to use.');
+            break;
+          case 'buoyExploded':
+            audio.blast();
+            addShake(FX.shake.ship * 0.7);
+            burst(e.x, e.y, 0, 0, FX.debris.alien, 'alien');
+            blastFx.push({ x: e.x, y: e.y, t: 0 });
+            break;
+          case 'nuke':
+            audio.nuke();
+            addShake(FX.shake.ship);
+            nukeFx = { x: e.x, y: e.y, t: 0 };
+            announce('Nuke away. ' + e.nukes + ' left.');
             break;
           case 'alienSpawn':
             announce('Alien scout incoming.');
@@ -961,6 +1050,14 @@
         popups[i].t += dt;
         if (popups[i].t >= FX.popupTime) popups.splice(i, 1);
       }
+      for (i = blastFx.length - 1; i >= 0; i--) {
+        blastFx[i].t += dt;
+        if (blastFx[i].t > T.buoy.blastDuration + 0.35) blastFx.splice(i, 1);
+      }
+      if (nukeFx) {
+        nukeFx.t += dt;
+        if (nukeFx.t > Math.max(FX.nukeFlash, FX.nukeRing)) nukeFx = null;
+      }
       rockFlash.forEach(function (v, id) {
         if (v - dt <= 0) rockFlash.delete(id); else rockFlash.set(id, v - dt);
       });
@@ -1032,6 +1129,18 @@
       setHud('lives', hud.lives, lives > 0 ? new Array(lives + 1).join('▲ ').trim() : '0');
       setHud('livesLabel', hud.lives, lives + (lives === 1 ? ' life' : ' lives'), 'aria-label');
       pauseBtn.disabled = !(mode === 'playing' || mode === 'paused');
+      var nukes = run ? run.nukes : 0;
+      setHud('nukes', hud.nukes, String(nukes));
+      var canNuke = mode === 'playing' && nukes > 0 && run.ship.alive;
+      if (hudCache.canNuke !== canNuke || hudCache.nukeLabel !== nukes) {
+        hudCache.canNuke = canNuke;
+        hudCache.nukeLabel = nukes;
+        nukeBtns.forEach(function (b) {
+          b.disabled = !canNuke;
+          b.textContent = nukes > 0 ? 'Nuke ×' + nukes : 'Nuke';
+        });
+      }
+      root.classList.toggle('sd-has-nukes', nukes > 0);
       var mult = run && mode !== 'ready' ? run.streak.mult : 1;
       setHud('streak', hud.streak, '×' + mult);
       root.classList.toggle('sd-streak-on', mult > 1);
@@ -1073,6 +1182,8 @@
       drawParticles(false); // debris sits beneath the solid objects
       if (run) {
         for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
+        for (i = 0; i < run.buoys.length; i++) drawBuoy(run.buoys[i]);
+        drawBlasts();
         if (run.alien) drawAlien(run.alien);
         drawShots();
         if (run.ship.alive) drawShip(run.ship);
@@ -1080,6 +1191,7 @@
         for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
       }
       drawParticles(true); // exhaust on top, but faint
+      drawNukeFx();
       drawPopups();
       drawBanner();
     }
@@ -1391,6 +1503,124 @@
       ctx.arc(-1, -1, 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    }
+
+    // Buoy: a violet capsule with a lime beacon and a countdown ring that
+    // drains and turns red in the final seconds.
+    function drawBuoy(b) {
+      var bc = T.buoy;
+      var t = performance.now() / 1000;
+      var frac = Math.max(0, b.timer / bc.lifetime);
+      var urgent = b.timer <= bc.warnTime;
+      forWrapped(b.x, b.y, 40, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        // Faint blast-radius hint so players can judge a safe distance.
+        ctx.strokeStyle = urgent ? 'rgba(255, 90, 79, 0.22)' : 'rgba(198, 255, 107, 0.1)';
+        ctx.setLineDash([4, 6]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, bc.blastRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Countdown ring.
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = urgent ? COLORS.buoyWarn : COLORS.buoyLight;
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+
+        // Capsule body.
+        ctx.rotate(reducedMotion ? 0 : Math.sin(t * 1.5) * 0.25);
+        ctx.fillStyle = COLORS.buoyShell;
+        ctx.strokeStyle = COLORS.alienLight;
+        ctx.lineWidth = 1.4;
+        roundRect(-7, -11, 14, 22, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(220, 196, 255, 0.5)';
+        ctx.beginPath();
+        ctx.moveTo(-7, 4); ctx.lineTo(7, 4);
+        ctx.stroke();
+        // Beacon: steady glow, gentle pulse (under 3 Hz even when urgent).
+        var pulse = reducedMotion ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * (urgent ? 2.5 : 1)));
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = urgent ? COLORS.buoyWarn : COLORS.buoyLight;
+        ctx.beginPath();
+        ctx.arc(0, -4, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        // Seconds left.
+        ctx.font = '700 13px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = urgent ? COLORS.buoyWarn : '#e6ecf8';
+        ctx.fillText(String(Math.ceil(b.timer)), x, y - 31);
+      });
+    }
+
+    function drawBlasts() {
+      var bc = T.buoy;
+      // Live shockwaves from the simulation (exact hit radius) …
+      for (var i = 0; i < run.blasts.length; i++) {
+        var bl = run.blasts[i];
+        forWrapped(bl.x, bl.y, bl.radius + 4, function (x, y) {
+          var g = ctx.createRadialGradient(x, y, bl.radius * 0.2, x, y, Math.max(1, bl.radius));
+          g.addColorStop(0, 'rgba(198, 255, 107, 0.05)');
+          g.addColorStop(0.75, 'rgba(155, 92, 255, 0.22)');
+          g.addColorStop(1, 'rgba(230, 215, 255, 0.5)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, bl.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = COLORS.blast;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        });
+      }
+      // … then a short fading ring once each has finished.
+      for (i = 0; i < blastFx.length; i++) {
+        var fx = blastFx[i];
+        var after = fx.t - bc.blastDuration;
+        if (after < 0) continue;
+        var a = 1 - after / 0.35;
+        forWrapped(fx.x, fx.y, bc.blastRadius + 8, function (x, y) {
+          ctx.globalAlpha = Math.max(0, a) * 0.6;
+          ctx.strokeStyle = COLORS.blast;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x, y, bc.blastRadius + after * 20, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        });
+      }
+    }
+
+    function drawNukeFx() {
+      if (!nukeFx) return;
+      var t = nukeFx.t;
+      if (t < FX.nukeFlash) {
+        var peak = reducedMotion ? 0.25 : 0.5;
+        ctx.fillStyle = 'rgba(236, 228, 255, ' + (peak * (1 - t / FX.nukeFlash)).toFixed(3) + ')';
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (t < FX.nukeRing) {
+        var k = t / FX.nukeRing;
+        ctx.globalAlpha = 1 - k;
+        ctx.strokeStyle = COLORS.alienCore;
+        ctx.lineWidth = 6 * (1 - k) + 1;
+        ctx.beginPath();
+        ctx.arc(nukeFx.x, nukeFx.y, k * Math.hypot(W, H), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     }
 
     function roundRect(x, y, w, h, r) {

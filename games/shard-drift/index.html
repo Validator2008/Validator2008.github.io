@@ -239,7 +239,13 @@
       background: var(--sd-amber);
       transform-origin: left center;
     }
-    .sd-pause-btn { margin-left: auto; }
+    .sd-hud-actions { margin-left: auto; display: flex; gap: 8px; }
+    .sd-touch-mode .sd-hud-actions { display: none; }
+    .sd-has-nukes .sd-nukes .sd-val { color: #c6ff6b; font-weight: 700; }
+    .sd-nuke-btn:not(:disabled) {
+      border-color: rgba(198, 255, 107, 0.6);
+      color: #c6ff6b;
+    }
 
     .sd-play {
       display: grid;
@@ -419,12 +425,17 @@
 
     .sd-touch-mid { grid-area: mid; justify-self: center; }
     .sd-touch-btn.sd-touch-pause { min-width: 64px; min-height: 48px; font-size: 0.82rem; background: transparent; }
-    .sd-touch-mode .sd-hud .sd-pause-btn { display: none; }
+    .sd-touch-mid { flex-direction: column; }
+    .sd-touch-mode .sd-touch.sd-touch-mid { display: flex; }
+    .sd-touch-btn.sd-touch-nuke { min-width: 64px; min-height: 44px; font-size: 0.82rem; }
+    .sd-touch-btn.sd-touch-pause { min-height: 44px; }
+    .sd-touch-btn.sd-touch-nuke:not(:disabled) { border-color: #c6ff6b; color: #c6ff6b; background: rgba(198, 255, 107, 0.1); }
+    .sd-touch-btn:disabled { opacity: 0.4; }
     .sd-touch-mode .sd-play {
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas: "arena arena arena" "left mid right";
     }
-    #shard-drift.sd-touch-mode { --sd-controls: 86px; }
+    #shard-drift.sd-touch-mode { --sd-controls: 110px; }
 
     @media (orientation: landscape) and (max-height: 620px) {
       .sd-touch-mode .sd-play {
@@ -434,7 +445,10 @@
       }
       .sd-touch-mode .sd-touch-mid { align-self: start; }
       .sd-touch-mode .sd-touch { flex-direction: column; }
-      .sd-touch-mode .sd-touch-btn { min-width: 72px; min-height: 60px; }
+      .sd-touch-mode .sd-touch-btn { min-width: 72px; min-height: 54px; }
+      .sd-touch-mode .sd-touch { gap: 6px; }
+      .sd-touch-mode .sd-touch-btn.sd-touch-pause,
+      .sd-touch-mode .sd-touch-btn.sd-touch-nuke { min-height: 38px; padding: 4px 8px; }
       #shard-drift.sd-touch-mode { --sd-controls: 0px; --sd-hud: 46px; }
       .sd-touch-mode .sd-hud { padding-top: 4px; padding-bottom: 4px; }
     }

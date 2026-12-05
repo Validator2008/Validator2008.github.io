@@ -99,6 +99,19 @@
       maxLifetime: 25         // safety net if it lingers
     },
 
+    // Buoy: artifact dropped where an alien is destroyed.
+    buoy: {
+      lifetime: 20,           // seconds to pick it up before it detonates
+      radius: 11,             // visual radius
+      hitRadius: 11,          // shots that touch it set it off
+      pickupRadius: 13,       // added to the ship's hitRadius for pickup
+      // Shockwave grows from the buoy to blastRadius over blastDuration.
+      // Default: the large rock's diameter (2 × its radius).
+      blastRadius: 92,
+      blastDuration: 0.4,
+      warnTime: 5             // final seconds flagged as urgent
+    },
+
     streak: {
       window: 2.0,          // seconds between destructions to keep a streak
       step: 1,              // multiplier increase per chained destruction
@@ -164,6 +177,9 @@
       waveTimer: -1,         // >= 0 while counting down to the next wave
       alien: null,
       alienTimer: -1,        // >= 0 while counting down to the next flyby
+      buoys: [],
+      blasts: [],
+      nukes: 0,
       gameOverTimer: -1,
       events: []
     };
@@ -326,6 +342,116 @@
     state.events.push({ type: 'alienDestroyed', x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints });
     state.alien = null;
     scheduleAlien(state);
+    // It leaves a buoy where it was destroyed.
+    var b = { id: state.nextId++, x: wrapCoord(a.x, W), y: wrapCoord(a.y, H), timer: TUNING.buoy.lifetime };
+    state.buoys.push(b);
+    state.events.push({ type: 'buoySpawn', id: b.id, x: b.x, y: b.y });
+  }
+
+  // ── Buoys, shockwaves and the nuke ────────────────────────────────────────
+  // A hit equivalent to one shot: chips a tough rock, otherwise destroys it
+  // (scoring, streak and splitting exactly as a shot would).
+  function hitRock(state, rock, heading, hx, hy) {
+    if (rock.dead) return;
+    if (rock.hp > 1) {
+      rock.hp -= 1;
+      state.events.push({ type: 'rockDamaged', id: rock.id, size: rock.size, material: rock.material,
+        x: hx, y: hy, hp: rock.hp });
+    } else {
+      destroyRock(state, rock, heading, true);
+    }
+  }
+
+  function detonateBuoy(state, buoy, cause) {
+    if (buoy.dead) return;
+    buoy.dead = true;
+    state.blasts.push({
+      id: state.nextId++, x: buoy.x, y: buoy.y, age: 0, radius: 0,
+      // Rocks created after this point (its own fragments) are not hit by it.
+      idLimit: state.nextId,
+      hit: {}
+    });
+    state.events.push({ type: 'buoyExploded', id: buoy.id, x: buoy.x, y: buoy.y, cause: cause });
+  }
+
+  function updateBuoys(state, dt) {
+    for (var i = 0; i < state.buoys.length; i++) {
+      var b = state.buoys[i];
+      if (b.dead) continue;
+      var before = b.timer;
+      b.timer -= dt;
+      // One tick event per second during the final warning seconds.
+      if (b.timer > 0 && Math.ceil(b.timer) < Math.ceil(before) && b.timer <= TUNING.buoy.warnTime) {
+        state.events.push({ type: 'buoyTick', id: b.id, secondsLeft: Math.ceil(b.timer) });
+      }
+      if (b.timer <= 0) detonateBuoy(state, b, 'timer');
+    }
+  }
+
+  function updateBlasts(state, dt) {
+    var bc = TUNING.buoy;
+    for (var i = 0; i < state.blasts.length; i++) {
+      var bl = state.blasts[i];
+      bl.age += dt;
+      bl.radius = bc.blastRadius * Math.min(1, bl.age / bc.blastDuration);
+      var r2;
+      // Rocks.
+      for (var j = 0; j < state.rocks.length; j++) {
+        var rock = state.rocks[j];
+        if (rock.dead || rock.id >= bl.idLimit || bl.hit[rock.id]) continue;
+        r2 = bl.radius + rock.radius * TUNING.rocks.hitScale;
+        if (wrappedDist2(bl.x, bl.y, rock.x, rock.y) <= r2 * r2) {
+          bl.hit[rock.id] = true;
+          hitRock(state, rock, Math.atan2(wrapDelta(rock.y - bl.y, H), wrapDelta(rock.x - bl.x, W)), rock.x, rock.y);
+        }
+      }
+      // Ship.
+      var s = state.ship;
+      if (s.alive && s.invulnerable <= 0) {
+        r2 = bl.radius + TUNING.ship.hitRadius;
+        if (wrappedDist2(bl.x, bl.y, s.x, s.y) <= r2 * r2) killShip(state);
+      }
+      // Alien (counts as shot down) and other buoys (chain reaction).
+      if (alienHits(state, bl.x, bl.y, bl.radius)) destroyAlien(state, true);
+      for (j = 0; j < state.buoys.length; j++) {
+        var ob = state.buoys[j];
+        if (ob.dead) continue;
+        r2 = bl.radius + bc.radius;
+        if (wrappedDist2(bl.x, bl.y, ob.x, ob.y) <= r2 * r2) detonateBuoy(state, ob, 'chain');
+      }
+    }
+    state.blasts = state.blasts.filter(function (b) { return b.age < bc.blastDuration; });
+  }
+
+  function pickUpBuoys(state) {
+    var s = state.ship;
+    if (!s.alive) return;
+    var r = TUNING.ship.hitRadius + TUNING.buoy.pickupRadius;
+    for (var i = 0; i < state.buoys.length; i++) {
+      var b = state.buoys[i];
+      if (b.dead) continue;
+      if (wrappedDist2(s.x, s.y, b.x, b.y) <= r * r) {
+        b.dead = true;
+        state.nukes += 1;
+        state.events.push({ type: 'buoyPicked', id: b.id, x: b.x, y: b.y, nukes: state.nukes });
+      }
+    }
+  }
+
+  // Player's nuke: one shot-equivalent hit on every rock present right now.
+  // Fragments it creates are not hit. Returns false if it could not fire.
+  function useNuke(state) {
+    if (state.phase !== 'playing' || state.nukes <= 0 || !state.ship.alive) return false;
+    state.nukes -= 1;
+    var s = state.ship;
+    var targets = state.rocks.slice();
+    state.events.push({ type: 'nuke', x: s.x, y: s.y, rocks: targets.length, nukes: state.nukes });
+    for (var i = 0; i < targets.length; i++) {
+      var rock = targets[i];
+      hitRock(state, rock, Math.atan2(wrapDelta(rock.y - s.y, H), wrapDelta(rock.x - s.x, W)), rock.x, rock.y);
+    }
+    state.rocks = state.rocks.filter(function (o) { return !o.dead; });
+    return true;
   }
 
   function updateAlien(state, dt) {
@@ -462,6 +588,11 @@
       var need = r.radius + safe;
       if (wrappedDist2(x, y, r.x, r.y) < need * need) return false;
     }
+    for (i = 0; i < state.blasts.length; i++) {
+      var bl = state.blasts[i];
+      var needB = TUNING.buoy.blastRadius + safe;
+      if (wrappedDist2(x, y, bl.x, bl.y) < needB * needB) return false;
+    }
     var a = state.alien;
     if (a) {
       var needA = TUNING.alien.radius + safe;
@@ -546,8 +677,9 @@
       r.rot += r.spin * dt;
     }
 
-    // Alien.
+    // Alien and buoys.
     updateAlien(state, dt);
+    updateBuoys(state, dt);
 
     // Shots vs alien and rocks: each shot hits at most one target, each rock is destroyed
     // (and scored) at most once. Fragments join the next step's pass.
@@ -560,20 +692,27 @@
         destroyAlien(state, true);
         continue;
       }
+      var buoyHit = false;
+      for (var bi = 0; bi < state.buoys.length; bi++) {
+        var buoy = state.buoys[bi];
+        if (buoy.dead) continue;
+        var br = cfg.buoy.hitRadius + cfg.shots.radius;
+        if (wrappedDist2(shot.x, shot.y, buoy.x, buoy.y) <= br * br) {
+          shot.dead = true;
+          detonateBuoy(state, buoy, 'shot');
+          buoyHit = true;
+          break;
+        }
+      }
+      if (buoyHit) continue;
       for (var j = 0; j < rockCount; j++) {
         var rock = state.rocks[j];
         if (rock.dead) continue;
         var rr = rock.radius * cfg.rocks.hitScale + cfg.shots.radius;
         if (wrappedDist2(shot.x, shot.y, rock.x, rock.y) <= rr * rr) {
           shot.dead = true;
-          if (rock.hp > 1) {
-            // Tough material: this shot only chips it. No score, no split.
-            rock.hp -= 1;
-            state.events.push({ type: 'rockDamaged', id: rock.id, size: rock.size, material: rock.material,
-              x: shot.x, y: shot.y, hp: rock.hp });
-          } else {
-            destroyRock(state, rock, Math.atan2(shot.vy, shot.vx), true);
-          }
+          // Tough material: a shot only chips it (no score, no split).
+          hitRock(state, rock, Math.atan2(shot.vy, shot.vx), shot.x, shot.y);
           break;
         }
       }
@@ -596,6 +735,11 @@
       destroyAlien(state, false);
       killShip(state);
     }
+
+    // Buoy pickup, then shockwaves.
+    pickUpBuoys(state);
+    updateBlasts(state, dt);
+    state.buoys = state.buoys.filter(function (o) { return !o.dead; });
 
     // Cull.
     state.shots = state.shots.filter(function (o) { return !o.dead; });
@@ -662,6 +806,8 @@
     advance: advance,
     startWave: startWave,
     spawnAlien: spawnAlien,
+    useNuke: useNuke,
+    detonateBuoy: detonateBuoy,
     addRock: addRock,
     pickMaterial: pickMaterial,
     destroyRock: destroyRock,
