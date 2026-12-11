@@ -12,6 +12,11 @@
 
   var Sim = window.ShardDriftSim;
   var T = Sim.TUNING;
+  // The rules panel loads the README that sits next to this script.
+  var README_URL = (function () {
+    try { return new URL('README.md', document.currentScript.src).href; }
+    catch (e) { return '/games/shard-drift/README.md'; }
+  })();
   var W = T.arena.width;
   var H = T.arena.height;
 
@@ -293,6 +298,14 @@
         var t = ctx.currentTime;
         tone(t, 'sawtooth', 300, 60, 0.07, 0.4);
       },
+      lifeUp: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (f, i) {
+          tone(t + i * 0.07, 'triangle', f, f, 0.14, i === 4 ? 0.45 : 0.16);
+        });
+        tone(t + 0.28, 'sine', 261.6, 523.25, 0.1, 0.4);
+      },
       bonus: function () {
         if (!live()) return;
         var t = ctx.currentTime;
@@ -464,7 +477,9 @@
       '<div class="sd-stat"><span class="sd-label">Score</span><span class="sd-val" data-hud="score">0</span></div>' +
       '<div class="sd-stat"><span class="sd-label">Best</span><span class="sd-val" data-hud="best">0</span></div>' +
       '<div class="sd-stat"><span class="sd-label">Wave</span><span class="sd-val" data-hud="wave">–</span></div>' +
-      '<div class="sd-stat"><span class="sd-label">Lives</span><span class="sd-val sd-lives" data-hud="lives" aria-label="3 lives">3</span></div>' +
+      '<div class="sd-stat sd-lives-stat"><span class="sd-label">Lives</span><span class="sd-val sd-lives" data-hud="lives" aria-label="3 lives">3</span>' +
+        '<span class="sd-repair-bar" title="Repair meter: fills with kills, a full meter gives an extra life"><span data-hud="repair-bar"></span></span>' +
+      '</div>' +
       '<div class="sd-stat sd-streak" data-hud="streak-wrap" aria-hidden="true">' +
         '<span class="sd-label">Streak</span><span class="sd-val" data-hud="streak">×1</span>' +
         '<span class="sd-streak-bar"><span data-hud="streak-bar"></span></span>' +
@@ -489,7 +504,7 @@
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. It drops a buoy: fly into it within 20 seconds to collect a nuke that hits every rock at once, or keep clear when it blows. Breaking a large diamond drops a shield that absorbs one hit until the wave is cleared. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break (so does every diamond shard) but is worth 50% more.</p>' +
+            '<canvas class="sd-hero" aria-hidden="true"></canvas>' +
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
@@ -498,7 +513,10 @@
               '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
             '</div>' +
             '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
-            '<button type="button" class="sd-btn sd-primary" data-action="play">Play</button>' +
+            '<div class="sd-row">' +
+              '<button type="button" class="sd-btn sd-primary" data-action="play">Play</button>' +
+              '<button type="button" class="sd-btn sd-rules-btn" data-action="rules" aria-haspopup="dialog" aria-expanded="false">Rules &amp; guide <span aria-hidden="true">▾</span></button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
 
@@ -535,7 +553,14 @@
         '<button type="button" class="sd-touch-btn sd-fire" data-hold="fire" tabindex="-1" aria-label="Fire">Fire</button>' +
       '</div>' +
     '</div>' +
-    '<p class="sd-visually-hidden" aria-live="polite" data-live></p>';
+    '<p class="sd-visually-hidden" aria-live="polite" data-live></p>' +
+    '<dialog class="sd-doc" aria-labelledby="sd-doc-title">' +
+      '<div class="sd-doc-head">' +
+        '<h2 class="sd-doc-title" id="sd-doc-title">Rules &amp; guide</h2>' +
+        '<button type="button" class="sd-btn sd-btn-small" data-action="rules-close" aria-label="Close rules">Close</button>' +
+      '</div>' +
+      '<div class="sd-doc-body" tabindex="0" data-doc-body><p class="sd-doc-status">Loading…</p></div>' +
+    '</dialog>';
 
   // ── Mount ────────────────────────────────────────────────────────────────
   function mount(root) {
@@ -567,6 +592,7 @@
       best: $('[data-hud="best"]'),
       wave: $('[data-hud="wave"]'),
       lives: $('[data-hud="lives"]'),
+      repairBar: $('[data-hud="repair-bar"]'),
       streakWrap: $('[data-hud="streak-wrap"]'),
       streak: $('[data-hud="streak"]'),
       streakBar: $('[data-hud="streak-bar"]'),
@@ -775,6 +801,8 @@
             if (performance.now() - overlayOpenedAt < 450) return;
             startRun();
             break;
+          case 'rules': openRules(); break;
+          case 'rules-close': closeRules(); break;
           case 'resume': resume(); break;
           case 'pause':
             if (mode === 'playing') pause('user');
@@ -788,6 +816,82 @@
         }
       });
     });
+
+    // ── Rules panel ────────────────────────────────────────────────────────
+    // A modal <dialog> that drops down over the page and shows README.md,
+    // fetched on first open and rendered by ShardDriftMarkdown.
+    var rulesDialog = $('.sd-doc');
+    var rulesBody = $('[data-doc-body]');
+    var rulesBtn = $('[data-action="rules"]');
+    var rulesState = 'idle'; // 'idle' | 'loading' | 'loaded'
+    var rulesFetch = null;
+
+    function openRules() {
+      if (rulesDialog.open) return;
+      if (typeof rulesDialog.showModal === 'function') rulesDialog.showModal();
+      else rulesDialog.setAttribute('open', '');
+      rulesBtn.setAttribute('aria-expanded', 'true');
+      rulesBody.scrollTop = 0;
+      rulesBody.focus({ preventScroll: true });
+      loadRules();
+    }
+    function closeRules() {
+      if (!rulesDialog.open) return;
+      if (typeof rulesDialog.close === 'function') rulesDialog.close();
+      else rulesDialog.removeAttribute('open');
+    }
+    on(rulesDialog, 'close', function () {
+      rulesBtn.setAttribute('aria-expanded', 'false');
+      if (mode === 'ready' && !destroyed) rulesBtn.focus({ preventScroll: true });
+    });
+    // Clicking the dimmed backdrop (the dialog box itself, outside its content) closes it.
+    on(rulesDialog, 'click', function (e) {
+      if (e.target !== rulesDialog) return;
+      var r = rulesDialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeRules();
+    });
+    // In-document anchors scroll the panel instead of changing the page URL.
+    on(rulesBody, 'click', function (e) {
+      var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+      if (!a) return;
+      e.preventDefault();
+      var target = rulesBody.querySelector('[id="sd-doc-' + a.getAttribute('href').slice(1) + '"]');
+      if (target) {
+        var top = target.getBoundingClientRect().top - rulesBody.getBoundingClientRect().top + rulesBody.scrollTop - 8;
+        rulesBody.scrollTo({ top: top, behavior: reducedMotion ? 'auto' : 'smooth' });
+      }
+    });
+
+    function loadRules() {
+      if (rulesState !== 'idle') return;
+      var Md = window.ShardDriftMarkdown;
+      rulesState = 'loading';
+      rulesBody.innerHTML = '<p class="sd-doc-status">Loading…</p>';
+      rulesFetch = new AbortController();
+      fetch(README_URL, { signal: rulesFetch.signal })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.text();
+        })
+        .then(function (text) {
+          if (destroyed) return;
+          if (!Md) throw new Error('renderer missing');
+          rulesBody.innerHTML = Md.render(text, {
+            idPrefix: 'sd-doc-',
+            link: function (href) {
+              if (href.charAt(0) === '#') return { href: '#' + href.slice(1) };
+              return { href: new URL(href, README_URL).href, external: true };
+            }
+          });
+          rulesState = 'loaded';
+        })
+        .catch(function () {
+          if (destroyed) return;
+          rulesState = 'idle'; // try again next time it opens
+          rulesBody.innerHTML = '<p class="sd-doc-status">The rules couldn’t be loaded. ' +
+            '<a href="' + README_URL + '" target="_blank" rel="noopener">Open README.md</a> instead.</p>';
+        });
+    }
 
     // ── Page lifecycle ─────────────────────────────────────────────────────
     on(document, 'visibilitychange', function () {
@@ -969,6 +1073,21 @@
             break;
           case 'respawn':
             audio.respawn();
+            break;
+          case 'lifeGained':
+            audio.lifeUp();
+            popups.push({ x: e.x, y: e.y - 28, t: 0, text: 'EXTRA LIFE', hot: true, big: true });
+            flashHud('sd-repair-gain');
+            announce('Repair meter full. Extra life! You have ' + e.lives + ' lives.');
+            break;
+          case 'repairBonus':
+            audio.bonus();
+            popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
+            flashHud('sd-repair-gain');
+            announce('Repair meter full at maximum lives. ' + e.points + ' bonus points.');
+            break;
+          case 'repairLost':
+            flashHud('sd-repair-loss');
             break;
           case 'shieldDrop':
             audio.shieldDrop();
@@ -1207,6 +1326,7 @@
       } else if (mode === 'over' || mode === 'ready') {
         updateEffects(dt); // let the last debris settle
       }
+      if (mode === 'ready') drawHero(dt);
 
       render();
       updateHud();
@@ -1216,6 +1336,16 @@
     }
 
     // ── HUD ────────────────────────────────────────────────────────────────
+    // Restarts a short CSS flash on the HUD (e.g. the repair meter).
+    var hudFlashTimers = {};
+    function flashHud(cls) {
+      root.classList.remove(cls);
+      void root.offsetWidth;
+      root.classList.add(cls);
+      clearTimeout(hudFlashTimers[cls]);
+      hudFlashTimers[cls] = setTimeout(function () { root.classList.remove(cls); }, 900);
+    }
+
     function setHud(key, el, value, attr) {
       if (hudCache[key] === value) return;
       hudCache[key] = value;
@@ -1230,7 +1360,13 @@
       setHud('wave', hud.wave, run ? String(run.wave) : '–');
       var lives = run ? run.lives : T.lives.start;
       setHud('lives', hud.lives, lives > 0 ? new Array(lives + 1).join('▲ ').trim() : '0');
-      setHud('livesLabel', hud.lives, lives + (lives === 1 ? ' life' : ' lives'), 'aria-label');
+      var repairPct = run ? Math.floor(100 * run.repair.value / run.repair.target) : 0;
+      setHud('livesLabel', hud.lives, lives + (lives === 1 ? ' life' : ' lives') + ', repair meter ' + repairPct + '%', 'aria-label');
+      var repairX = run ? Math.min(1, run.repair.value / run.repair.target).toFixed(3) : '0';
+      if (hudCache.repair !== repairX) {
+        hudCache.repair = repairX;
+        hud.repairBar.style.transform = 'scaleX(' + repairX + ')';
+      }
       pauseBtn.disabled = !(mode === 'playing' || mode === 'paused');
       var nukes = run ? run.nukes : 0;
       setHud('nukes', hud.nukes, String(nukes));
@@ -1254,6 +1390,182 @@
         var remain = Math.max(0, 1 - run.streak.sinceKill / T.streak.window);
         hud.streakBar.style.transform = 'scaleX(' + remain.toFixed(3) + ')';
       }
+    }
+
+    // ── Start-screen hero animation ───────────────────────────────────────
+    // A small scene on the ready card: the ship weaves through a star stream
+    // and shoots passing shards. Purely cosmetic; it borrows drawShip() by
+    // pointing the shared ctx at the hero canvas while it draws.
+    var heroCanvas = $('.sd-hero');
+    var heroCtx = heroCanvas.getContext('2d');
+    var HERO_W = 340, HERO_H = 130, HERO_SHIP = 1.45;
+    var hero = { t: 0, stars: [], shots: [], sparks: [], exhaust: [], shard: null, nextShard: 0.8, cooldown: 0, exhaustAcc: 0 };
+    (function () {
+      var layers = [[26, 14, 0.35], [18, 40, 0.6], [8, 95, 0.95]]; // count, speed, brightness
+      layers.forEach(function (L) {
+        for (var i = 0; i < L[0]; i++) {
+          hero.stars.push({ x: Math.random() * HERO_W, y: Math.random() * HERO_H, v: L[1] * (0.8 + Math.random() * 0.4), a: L[2], r: L[2] > 0.9 ? 1.3 : 0.9 });
+        }
+      });
+    })();
+    var HERO_MATS = ['stone', 'iron', 'copper', 'diamond'];
+
+    function heroShip() {
+      var t = reducedMotion ? 0.9 : hero.t;
+      return {
+        x: 96 + Math.sin(t * 0.7) * 10,
+        y: HERO_H / 2 + Math.sin(t * 1.3) * 16,
+        angle: Math.cos(t * 1.3) * 0.22,
+        thrusting: true, invulnerable: 0, shield: false, alive: true
+      };
+    }
+
+    function spawnHeroShard() {
+      var mat = HERO_MATS[Math.random() < 0.15 ? 3 : Math.floor(Math.random() * 3)];
+      var r = 9 + Math.random() * 5, n = 7, pts = [];
+      for (var i = 0; i < n; i++) {
+        var a = i / n * Math.PI * 2, d = r * (0.72 + Math.random() * 0.36);
+        pts.push([Math.cos(a) * d, Math.sin(a) * d]);
+      }
+      hero.shard = {
+        x: HERO_W + r + 4, y: 26 + Math.random() * (HERO_H - 52),
+        vx: -(70 + Math.random() * 40), vy: (Math.random() - 0.5) * 16,
+        rot: 0, spin: (Math.random() - 0.5) * 3, r: r, pts: pts, mat: mat
+      };
+    }
+
+    function updateHero(dt) {
+      hero.t += dt;
+      var ship = heroShip();
+      hero.stars.forEach(function (st) {
+        st.x -= st.v * dt;
+        if (st.x < -2) { st.x += HERO_W + 4; st.y = Math.random() * HERO_H; }
+      });
+      // Exhaust puffs from the twin thrusters.
+      hero.exhaustAcc += dt * 40;
+      while (hero.exhaustAcc >= 1) {
+        hero.exhaustAcc -= 1;
+        var side = Math.random() < 0.5 ? -1 : 1;
+        var c = Math.cos(ship.angle), s = Math.sin(ship.angle);
+        var lx = -15 * SHIP_SCALE * HERO_SHIP, ly = side * 5.5 * SHIP_SCALE * HERO_SHIP;
+        hero.exhaust.push({ x: ship.x + lx * c - ly * s, y: ship.y + lx * s + ly * c,
+          vx: -90 - Math.random() * 60, vy: (Math.random() - 0.5) * 20, life: 0.35 + Math.random() * 0.2, t: 0 });
+      }
+      // Shards drift in; the ship fires when one is ahead of it.
+      if (!hero.shard) {
+        hero.nextShard -= dt;
+        if (hero.nextShard <= 0) spawnHeroShard();
+      } else {
+        var sh = hero.shard;
+        sh.x += sh.vx * dt; sh.y += sh.vy * dt; sh.rot += sh.spin * dt;
+        if (sh.y < sh.r || sh.y > HERO_H - sh.r) sh.vy = -sh.vy;
+        if (sh.x < -sh.r - 4) { hero.shard = null; hero.nextShard = 0.6; }
+      }
+      hero.cooldown -= dt;
+      if (hero.shard && hero.shard.x < HERO_W - 10 && hero.shard.x > ship.x + 50 && hero.cooldown <= 0) {
+        hero.cooldown = 1 / T.shots.rate;
+        var nose = 24 * HERO_SHIP;
+        hero.shots.push({ x: ship.x + Math.cos(ship.angle) * nose, y: ship.y + Math.sin(ship.angle) * nose,
+          vx: Math.cos(ship.angle) * 420, vy: Math.sin(ship.angle) * 420, life: 0.9 });
+      }
+      hero.shots = hero.shots.filter(function (b) {
+        b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+        var k = hero.shard;
+        if (k && (b.x - k.x) * (b.x - k.x) + (b.y - k.y) * (b.y - k.y) < (k.r + 2) * (k.r + 2)) {
+          var pal = MATERIALS[k.mat];
+          for (var i = 0; i < 16; i++) {
+            var a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 110;
+            hero.sparks.push({ x: k.x, y: k.y, vx: Math.cos(a) * v + k.vx * 0.4, vy: Math.sin(a) * v,
+              life: 0.4 + Math.random() * 0.4, t: 0, color: i % 3 ? pal.spark : pal.rim });
+          }
+          hero.shard = null;
+          hero.nextShard = 0.5 + Math.random() * 0.9;
+          return false;
+        }
+        return b.life > 0 && b.x < HERO_W + 10;
+      });
+      [hero.sparks, hero.exhaust].forEach(function (list) {
+        for (var i = list.length - 1; i >= 0; i--) {
+          var p = list[i];
+          p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+          if (p.t >= p.life) list.splice(i, 1);
+        }
+      });
+    }
+
+    function drawHero(dt) {
+      if (overlays.ready.hidden) return;
+      var cw = heroCanvas.clientWidth, ch = heroCanvas.clientHeight;
+      if (!cw || !ch) return;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+      if (heroCanvas.width !== bw || heroCanvas.height !== bh) { heroCanvas.width = bw; heroCanvas.height = bh; }
+      if (!reducedMotion) updateHero(Math.min(dt, 0.05));
+
+      var g = heroCtx;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, bw, bh);
+      g.setTransform(bw / HERO_W, 0, 0, bh / HERO_H, 0, 0);
+
+      hero.stars.forEach(function (st) {
+        g.globalAlpha = st.a;
+        g.fillStyle = '#dfe8ff';
+        if (st.v > 80 && !reducedMotion) g.fillRect(st.x, st.y, 6, 0.9);
+        else g.fillRect(st.x, st.y, st.r, st.r);
+      });
+      g.globalAlpha = 1;
+
+      hero.exhaust.forEach(function (p) {
+        var k = 1 - p.t / p.life;
+        g.globalAlpha = k * 0.7;
+        g.fillStyle = COLORS.cyan;
+        g.beginPath(); g.arc(p.x, p.y, 1 + k * 1.6, 0, Math.PI * 2); g.fill();
+      });
+      g.globalAlpha = 1;
+
+      if (hero.shard) {
+        var k = hero.shard, pal = MATERIALS[k.mat];
+        g.save();
+        g.translate(k.x, k.y); g.rotate(k.rot);
+        g.globalAlpha = pal.alpha;
+        g.fillStyle = 'hsl(' + pal.hue + ',' + pal.sat + '%,' + (pal.lMin + pal.lRange * 0.6) + '%)';
+        g.strokeStyle = pal.rim;
+        g.lineWidth = 1.2;
+        g.beginPath();
+        k.pts.forEach(function (q, i) { if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); });
+        g.closePath(); g.fill(); g.stroke();
+        g.strokeStyle = pal.seam; g.lineWidth = 1; g.globalAlpha = 0.8;
+        g.beginPath(); g.moveTo(k.pts[1][0] * 0.6, k.pts[1][1] * 0.6); g.lineTo(0, 0); g.lineTo(k.pts[4][0] * 0.6, k.pts[4][1] * 0.6); g.stroke();
+        g.restore();
+      }
+
+      g.fillStyle = COLORS.cyan;
+      hero.shots.forEach(function (b) {
+        g.save();
+        g.translate(b.x, b.y); g.rotate(Math.atan2(b.vy, b.vx));
+        g.globalAlpha = 0.35; g.fillRect(-9, -1, 9, 2);
+        g.globalAlpha = 1; g.beginPath(); g.arc(0, 0, 2, 0, Math.PI * 2); g.fill();
+        g.restore();
+      });
+
+      hero.sparks.forEach(function (p) {
+        g.globalAlpha = 1 - p.t / p.life;
+        g.fillStyle = p.color;
+        g.fillRect(p.x - 1, p.y - 1, 2, 2);
+      });
+      g.globalAlpha = 1;
+
+      // The ship itself, drawn by the game's own renderer at the arena centre
+      // (away from any wrap seam) and mapped onto the hero canvas.
+      var ship = heroShip();
+      var mainCtx = ctx;
+      ctx = g;
+      g.save();
+      g.translate(ship.x, ship.y);
+      g.scale(HERO_SHIP, HERO_SHIP);
+      g.translate(-W / 2, -H / 2);
+      ship.x = W / 2; ship.y = H / 2;
+      try { drawShip(ship); } finally { ctx = mainCtx; g.restore(); }
     }
 
     // ── Rendering ──────────────────────────────────────────────────────────
@@ -1918,10 +2230,13 @@
         destroyed = true;
         stopLoop();
         listeners.abort();
+        if (rulesFetch) rulesFetch.abort();
+        closeRules();
+        Object.keys(hudFlashTimers).forEach(function (k) { clearTimeout(hudFlashTimers[k]); });
         if (ro) ro.disconnect();
         audio.close();
         root.innerHTML = '';
-        root.classList.remove('sd-root', 'sd-touch-mode', 'sd-overlay-open', 'sd-has-focus', 'sd-streak-on');
+        root.classList.remove('sd-root', 'sd-touch-mode', 'sd-overlay-open', 'sd-has-focus', 'sd-streak-on', 'sd-repair-gain', 'sd-repair-loss');
         delete root.__shardDrift;
       },
       // Read-only hooks used by automated checks.

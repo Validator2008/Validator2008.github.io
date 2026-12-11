@@ -122,6 +122,18 @@
       duplicateBonus: 1000    // picking one up while already shielded
     },
 
+    // Repair meter: kills fill it; when full the player gains a life.
+    repair: {
+      sizeUnits: { large: 3, medium: 2, small: 1 }, // per scored rock, × streak
+      diamondScale: 1.5,      // diamonds fill it 1.5× faster
+      alienUnits: 25,         // shooting down an alien
+      firstTarget: 200,       // units for the first extra life
+      targetGrowth: 1.25,     // each earned life makes the next meter longer
+      lossOnDeath: 0.5,       // share of the meter lost when a life is lost
+      maxLives: 5,            // cap; a full meter at the cap gives points
+      capBonus: 2000
+    },
+
     streak: {
       window: 2.0,          // seconds between destructions to keep a streak
       step: 1,              // multiplier increase per chained destruction
@@ -191,6 +203,7 @@
       blasts: [],
       nukes: 0,
       shieldPickups: [],
+      repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
       events: []
     };
@@ -352,6 +365,7 @@
     var points = awardPoints ? TUNING.alien.points : 0;
     state.score += points;
     state.events.push({ type: 'alienDestroyed', x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints });
+    if (awardPoints) addRepair(state, TUNING.repair.alienUnits, a.x, a.y);
     state.alien = null;
     scheduleAlien(state);
     // It leaves a buoy where it was destroyed.
@@ -538,11 +552,17 @@
       points = base * mult;
       state.score += points;
     }
+    var rockUnits = 0;
+    if (awardPoints) {
+      var rc = TUNING.repair;
+      rockUnits = rc.sizeUnits[rock.size] * mult * (rock.material === 'diamond' ? rc.diamondScale : 1);
+    }
     state.events.push({
       type: 'rockDestroyed', id: rock.id, size: rock.size, material: rock.material,
       x: rock.x, y: rock.y, vx: rock.vx, vy: rock.vy,
       points: points, mult: mult, byShip: !awardPoints
     });
+    if (rockUnits) addRepair(state, rockUnits, rock.x, rock.y);
     var sc = TUNING.shield;
     if (rock.material === sc.dropMaterial && rock.size === sc.dropSize) {
       var sp = { id: state.nextId++, x: rock.x, y: rock.y };
@@ -609,12 +629,38 @@
     state.shieldPickups = [];
   }
 
+  // Fills the repair meter; every time it fills the player gains a life
+  // (or, at the lives cap, a points bonus) and the leftover carries over.
+  function addRepair(state, units, x, y) {
+    var r = state.repair, rc = TUNING.repair;
+    if (state.lives <= 0) return; // the run is already lost
+    r.value += units;
+    while (r.value >= r.target) {
+      r.value -= r.target;
+      if (state.lives < rc.maxLives) {
+        state.lives += 1;
+        r.earned += 1;
+        r.target = Math.round(rc.firstTarget * Math.pow(rc.targetGrowth, r.earned));
+        state.events.push({ type: 'lifeGained', x: x, y: y, lives: state.lives });
+      } else {
+        state.score += rc.capBonus;
+        state.events.push({ type: 'repairBonus', x: x, y: y, points: rc.capBonus });
+      }
+    }
+  }
+
   function killShip(state) {
     var s = state.ship;
     s.alive = false;
     s.thrusting = false;
     state.lives -= 1;
     resetStreak(state);
+    var r = state.repair;
+    if (r.value > 0) {
+      var lost = r.value * TUNING.repair.lossOnDeath;
+      r.value -= lost;
+      state.events.push({ type: 'repairLost', amount: lost, value: r.value });
+    }
     state.events.push({ type: 'shipDestroyed', x: s.x, y: s.y, vx: s.vx, vy: s.vy, lives: state.lives });
     if (state.lives > 0) {
       state.respawnTimer = TUNING.lives.respawnDelay;
@@ -873,6 +919,7 @@
     addRock: addRock,
     pickMaterial: pickMaterial,
     destroyRock: destroyRock,
+    addRepair: addRepair,
     findSafePoint: findSafePoint,
     waveRockCount: waveRockCount,
     waveSpeedScale: waveSpeedScale,

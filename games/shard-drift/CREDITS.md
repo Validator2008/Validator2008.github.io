@@ -15,6 +15,7 @@ Gameplay reference: the rotate/thrust/shoot/wraparound genre established by *Ast
 
 - `sim.js`: pure simulation with a fixed 1/120 s step. **All gameplay tuning is in `TUNING` at the top.**
 - `game.js`: rendering, audio, input, overlays and page lifecycle. Visual-only tuning is in `FX`.
+- `markdown.js`: a small Markdown renderer that shows `README.md` in the start screen's Rules & guide panel.
 - `index.html`: the page, which keeps the site header and nav.
 
 Local storage keys: `shardDrift.best`, `shardDrift.muted`. The game falls back to in-memory storage if local storage is unavailable.

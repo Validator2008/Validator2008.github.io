@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes, and picking up shields from broken diamonds.
+A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes, picking up shields from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
@@ -37,8 +37,9 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 ### Screens
 
-- **Ready:** the title, a short controls guide and **Play**. Sound starts only after you press Play.
-- **In play:** the score bar shows Score, Best, Wave, Lives, the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped) and Nukes.
+- **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**. Sound starts only after you press Play.
+  - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
+- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped) and Nukes.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again**.
 
@@ -49,6 +50,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Diamonds:** these pale blue rocks are rare. They take two shots but are worth 50% more.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
+- **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
 - **Shields:** break a large diamond early in a wave to get a shield that lasts the rest of the wave. It only lasts until the wave is cleared, so a shield picked up just before the last rock breaks won't last long.
 
 ---
@@ -111,13 +113,20 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 ### 2.7 Lives and respawn
 
-- **Lives:** you start with **3 lives**.
+- **Lives:** you start with **3 lives** and can hold up to **5**.
 - **Collisions:** hitting a rock costs a life, as does being rammed by the alien or being caught in a buoy blast, unless a shield absorbs the hit (see 2.12).
   - A rock you crash into still breaks, but scores nothing.
 - **Respawn:** about 1.2 seconds after a crash, the ship respawns at a safe point. The centre is tried first, then a grid of points ordered by distance from the centre.
   - **What counts as safe:** no rock, alien or active blast nearby.
   - **If nothing is clear:** the game shows *"Holding position — waiting for a clear lane to respawn"* and keeps checking.
 - **After respawning:** momentum is reset and you get **1.5 seconds of invulnerability**, shown by a cyan shield ring that drains.
+- **Repair meter:** the green bar under Lives. Every rock or alien you destroy fills it, and when it's full you gain **an extra life**.
+  - **Filling:** a small rock adds 1, a medium 2 and a large 3, multiplied by the streak at the moment of the kill. Diamonds add 1.5× that. Shooting down an alien adds 25.
+  - **Only scored kills count:** a rock you crash into, or an alien that rams you, adds nothing.
+  - **Size:** the first extra life takes **200**. Each life earned makes the next meter 25% longer (250, then 313, 391 and so on). Anything over the top carries into the next meter.
+  - **Crashing:** losing a life also drains **half** of the meter. A hit absorbed by a shield drains nothing.
+  - **At 5 lives:** a full meter gives **+2,000** points instead (not multiplied by the streak), and the next meter keeps the same size.
+  - **Feedback:** an "EXTRA LIFE" popup with a rising fanfare, and the meter and lives glow green. A crash flashes the meter red as it drains.
 - **Game over:** the run ends shortly after your last ship is lost. **Play again** starts a new run and keeps your personal best.
 
 ### 2.8 Alien scouts (from wave 3)
@@ -195,11 +204,13 @@ games/shard-drift/
 ├── index.html   Page: site header/nav, page and game CSS, script tags, mount call
 ├── sim.js       Simulation core: all rules and tuning; no DOM, canvas or audio
 ├── game.js      Page shell: rendering, audio, input, HUD, overlays, lifecycle
+├── markdown.js  Small Markdown renderer for the in-game Rules & guide panel
 ├── CREDITS.md   Asset provenance and attribution
-└── README.md    This document
+└── README.md    This document (also loaded into the Rules & guide panel)
 ```
 
 - **Integration:** the page follows the site's conventions, with a self-contained HTML file, the nav markup duplicated inline, CSS inline and absolute asset paths. It's served by GitHub Pages as a directory index, so `/games/shard-drift/` resolves to `index.html`.
+- **Rules panel:** the start screen's **Rules & guide** button opens a modal `<dialog>`. On first open it fetches `README.md` from next to `game.js` and renders it with `markdown.js`, which escapes all text and keeps only http(s), relative and `#` links. If the fetch fails, the panel shows a link to the file instead. GitHub Pages serves `README.md` as plain text, so no build step is involved: edit this file and the panel follows.
 - **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html` and `pdf-editor.html`.
 
 ### 3.2 Layers
@@ -280,6 +291,8 @@ The design rests on a **strict split between rules and presentation**:
 | `rockDestroyed` | a rock breaks | impact sound by size and material, debris, score popup, shake |
 | `streakEnd` | the multiplier drops back to ×1 | (HUD reads state directly) |
 | `shipDestroyed` / `respawn` / `respawnBlocked` | life lost / ship back / no safe point yet | explosion, chime, announcement |
+| `lifeGained` / `repairBonus` | the repair meter fills (below / at the lives cap) | fanfare or bonus jingle, "EXTRA LIFE" or "+2,000" popup, green HUD glow, announcement |
+| `repairLost` | a lost life drains the repair meter | red flash on the meter |
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | scout lifecycle | hum, burst, "+1,000" popup, announcement |
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle | pings, beeps, pickup chime, blast effects |
 | `nuke` | a nuke is used | flash, ring, sound, announcement |
@@ -383,18 +396,20 @@ The design rests on a **strict split between rules and presentation**:
 - **Leaving the page:**
   - `pagehide` pauses the run, saves the best score, stops the loop and closes audio.
   - If the browser restores the page from the back/forward cache (`pageshow` with `persisted`), it comes back paused.
-- **No timers:** gameplay has no `setTimeout`/`setInterval`, since all game timing lives in the simulation state. The only timeout is a 30 ms delay that re-triggers screen-reader announcements.
+- **No timers:** gameplay has no `setTimeout`/`setInterval`, since all game timing lives in the simulation state. The only timeouts are cosmetic: a 30 ms delay that re-triggers screen-reader announcements, and the 0.9 s that removes the repair meter's glow class. `destroy()` clears the latter.
 
 ### 4.8 Accessibility
 
 - **Buttons and focus:** menus and overlays use real `<button>` elements with a visible focus outline, and focus moves to the main button when an overlay opens.
-- **Announcements:** a polite `aria-live` region announces wave changes, lives lost, alien and buoy events, nukes and the final score.
+- **Announcements:** a polite `aria-live` region announces wave changes, lives lost and gained, alien and buoy events, nukes and the final score.
 - **Reduced motion:** `prefers-reduced-motion` makes these changes:
   - turns off starfield parallax and twinkle, screen shake and smooth scrolling,
   - cuts exhaust, trails and debris to 30%,
   - halves the nuke flash,
   - keeps score popups from floating,
   - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle.
+
+  The repair meter jumps straight to its new length and its glow is cut to an instant change.
 
   The invulnerability pulse stays, because it's a gameplay signal.
 - **No fast flashing:** blinking effects stay at or below 3 Hz. The shield shows its remaining time with a draining ring rather than flashing.
@@ -462,6 +477,11 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Waves | spawn clearance / clear delay | 260 (+ rock radius) / 2.0 s |
 | Lives | start / respawn delay / invulnerability | 3 / 1.2 s / 1.5 s |
 | Lives | respawn safe radius | 130 |
+| Repair | units per scored rock (large / medium / small) | 3 / 2 / 1, × streak, × 1.5 for diamond |
+| Repair | units per alien shot down | 25 |
+| Repair | first meter / growth per life earned | 200 / ×1.25 |
+| Repair | lost on losing a life | 50% |
+| Repair | lives cap / bonus for a full meter at the cap | 5 / 2,000 (flat) |
 | Streak | window / step / max | 2.0 s / +1 / ×3 |
 | Alien | from wave / first delay / repeat delay | 3 / 6–14 s / 12–24 s |
 | Alien | speed / hit radius / points | small-rock range × wave scale / 14 / 1,000 (flat) |
