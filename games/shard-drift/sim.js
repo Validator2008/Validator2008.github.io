@@ -32,7 +32,7 @@
     },
 
     shots: {
-      rate: 6,              // shots per second while Fire is held
+      rate: 6,              // max shots per second (one shot per Fire press)
       speed: 640,           // units/s, added to the ship's velocity
       inheritVelocity: 1,   // share of ship velocity the shot inherits
       life: 1.0,            // seconds before a shot expires
@@ -110,7 +110,16 @@
       // Default: the large rock's diameter (2 × its radius).
       blastRadius: 92,
       blastDuration: 0.4,
-      warnTime: 5             // final seconds flagged as urgent
+      warnTime: 5,            // final seconds flagged as urgent
+      // What a buoy holds, drawn by weight when the alien is destroyed. The
+      // timer, shot and blast rules are the same for every kind.
+      kinds: { nuke: 1, rapid: 1 }
+    },
+
+    // Rapid fire: an alien device in a buoy that overclocks the ship's gun.
+    rapidFire: {
+      duration: 20,           // seconds; picking up another restarts it
+      rateMultiplier: 5       // × shots.rate while active (6/s → 30/s)
     },
 
     // Shield: artifact dropped the first time a large diamond rock breaks.
@@ -194,6 +203,9 @@
       shots: [],
       rocks: [],
       fireCooldown: 0,
+      fireHeld: false,       // Fire was down last step (to detect new presses)
+      fireQueued: false,     // a press waiting for the cooldown to allow a shot
+      firePressesSeen: null, // last input.firePresses counted (see step)
       streak: { mult: 1, sinceKill: Infinity },
       respawnTimer: 0,
       waitingForClear: false,
@@ -220,7 +232,8 @@
       alive: true,
       invulnerable: 0,
       thrusting: false,
-      shield: false
+      shield: false,
+      rapidFire: 0            // seconds of rapid fire left
     };
   }
 
@@ -380,9 +393,10 @@
     state.alien = null;
     scheduleAlien(state);
     // It leaves a buoy where it was destroyed.
-    var b = { id: state.nextId++, x: wrapCoord(a.x, W), y: wrapCoord(a.y, H), timer: TUNING.buoy.lifetime };
+    var b = { id: state.nextId++, x: wrapCoord(a.x, W), y: wrapCoord(a.y, H), timer: TUNING.buoy.lifetime,
+      kind: pickBuoyKind(state.rng) };
     state.buoys.push(b);
-    state.events.push({ type: 'buoySpawn', id: b.id, x: b.x, y: b.y });
+    state.events.push({ type: 'buoySpawn', id: b.id, x: b.x, y: b.y, kind: b.kind });
   }
 
   // ── Buoys, shockwaves and the nuke ────────────────────────────────────────
@@ -460,6 +474,17 @@
     state.blasts = state.blasts.filter(function (b) { return b.age < bc.blastDuration; });
   }
 
+  function pickBuoyKind(rng) {
+    var kinds = TUNING.buoy.kinds, total = 0, k;
+    for (k in kinds) total += kinds[k];
+    var roll = rng() * total;
+    for (k in kinds) {
+      roll -= kinds[k];
+      if (roll < 0) return k;
+    }
+    return k;
+  }
+
   function pickUpBuoys(state) {
     var s = state.ship;
     if (!s.alive) return;
@@ -469,8 +494,14 @@
       if (b.dead) continue;
       if (wrappedDist2(s.x, s.y, b.x, b.y) <= r * r) {
         b.dead = true;
-        state.nukes += 1;
-        state.events.push({ type: 'buoyPicked', id: b.id, x: b.x, y: b.y, nukes: state.nukes });
+        if (b.kind === 'rapid') {
+          var refresh = s.rapidFire > 0;
+          s.rapidFire = TUNING.rapidFire.duration;
+          state.events.push({ type: 'buoyPicked', kind: 'rapid', id: b.id, x: b.x, y: b.y, refresh: refresh, nukes: state.nukes });
+        } else {
+          state.nukes += 1;
+          state.events.push({ type: 'buoyPicked', kind: 'nuke', id: b.id, x: b.x, y: b.y, nukes: state.nukes });
+        }
       }
     }
   }
@@ -540,10 +571,11 @@
       vx: cos * t.speed + s.vx * t.inheritVelocity,
       vy: sin * t.speed + s.vy * t.inheritVelocity,
       life: t.life,
+      rapid: s.rapidFire > 0,
       dead: false
     };
     state.shots.push(shot);
-    state.events.push({ type: 'shot', x: shot.x, y: shot.y, angle: s.angle });
+    state.events.push({ type: 'shot', x: shot.x, y: shot.y, angle: s.angle, rapid: shot.rapid });
   }
 
   // Destroys a rock, spawns its fragments and (when awarded) scores it.
@@ -632,12 +664,19 @@
   }
 
   // Shields (equipped and uncollected) last only until the wave is completed.
-  function clearShields(state) {
+  // Completing a wave strips the ship's add-ons so every wave starts clean:
+  // the shield (and uncollected shield pickups) and rapid fire. Nukes in the
+  // arsenal are kept.
+  function clearWaveAddOns(state) {
     if (state.ship.shield) {
       state.ship.shield = false;
       state.events.push({ type: 'shieldLost', reason: 'waveClear' });
     }
     state.shieldPickups = [];
+    if (state.ship.rapidFire > 0) {
+      state.ship.rapidFire = 0;
+      state.events.push({ type: 'rapidFireEnd', reason: 'waveClear' });
+    }
   }
 
   // Fills the repair meter; every time it fills the player gains a life
@@ -664,6 +703,10 @@
     var s = state.ship;
     s.alive = false;
     s.thrusting = false;
+    if (s.rapidFire > 0) {
+      s.rapidFire = 0; // the overclocked gun is lost with the ship
+      state.events.push({ type: 'rapidFireEnd', reason: 'shipLost' });
+    }
     state.lives -= 1;
     resetStreak(state);
     var r = state.repair;
@@ -763,19 +806,49 @@
       s.x = wrapCoord(s.x + s.vx * dt, W);
       s.y = wrapCoord(s.y + s.vy * dt, H);
       if (s.invulnerable > 0) s.invulnerable = Math.max(0, s.invulnerable - dt);
+      if (s.rapidFire > 0) {
+        s.rapidFire = Math.max(0, s.rapidFire - dt);
+        if (s.rapidFire === 0) state.events.push({ type: 'rapidFireEnd', reason: 'expired' });
+      }
     }
 
-    // Fire at a fixed cadence while held. The cooldown carries its remainder
-    // so the rate is exact regardless of step size.
-    state.fireCooldown -= dt;
-    if (input.fire && s.alive) {
-      while (state.fireCooldown <= 0) {
-        fireShot(state);
-        state.fireCooldown += 1 / cfg.shots.rate;
-      }
-    } else if (state.fireCooldown < 0) {
-      state.fireCooldown = 0;
+    // Firing. The normal gun fires one shot per press of Fire, at most
+    // shots.rate per second (a press during the cooldown is queued, not lost).
+    // Rapid fire makes it automatic: holding Fire gives a continuous stream at
+    // rateMultiplier × the rate. The cooldown carries its remainder so the
+    // rate is exact regardless of step size.
+    // A new press is either a rise of input.fire between steps, or (when the
+    // caller counts presses in input.firePresses) a higher count than last
+    // seen, which also catches taps that start and end between two steps.
+    var pressed;
+    if (typeof input.firePresses === 'number') {
+      if (state.firePressesSeen === null) state.firePressesSeen = input.firePresses;
+      pressed = input.firePresses > state.firePressesSeen;
+      state.firePressesSeen = input.firePresses;
+    } else {
+      pressed = !!input.fire && !state.fireHeld;
     }
+    state.fireHeld = !!input.fire;
+    state.fireCooldown -= dt;
+    if (!s.alive) {
+      state.fireQueued = false;
+    } else if (s.rapidFire > 0) {
+      state.fireQueued = false;
+      if (input.fire || pressed) {
+        while (state.fireCooldown <= 0) {
+          fireShot(state);
+          state.fireCooldown += 1 / (cfg.shots.rate * cfg.rapidFire.rateMultiplier);
+        }
+      }
+    } else {
+      if (pressed) state.fireQueued = true;
+      if (state.fireQueued && state.fireCooldown <= 0) {
+        fireShot(state);
+        state.fireQueued = false;
+        state.fireCooldown = Math.max(state.fireCooldown, 0) + 1 / cfg.shots.rate;
+      }
+    }
+    if (state.fireCooldown < 0 && !(s.rapidFire > 0 && input.fire)) state.fireCooldown = 0;
 
     // Shots.
     for (var i = 0; i < state.shots.length; i++) {
@@ -897,7 +970,7 @@
       if (state.waveTimer < 0) {
         state.waveTimer = cfg.waves.clearDelay;
         state.events.push({ type: 'waveClear', wave: state.wave });
-        clearShields(state);
+        clearWaveAddOns(state);
       } else {
         state.waveTimer -= dt;
         if (state.waveTimer <= 0) startWave(state);

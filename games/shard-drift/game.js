@@ -60,7 +60,10 @@
     blast: 'rgba(214, 190, 255, 0.9)',
     shield: '#7ab8ff',
     shieldArc: '#e4f3ff',
-    shotGlow: 'rgba(140, 190, 255, 0.55)'
+    shotGlow: 'rgba(140, 190, 255, 0.55)',
+    rapid: '#ff6bd6',
+    rapidCore: '#ffe3f6',
+    rapidGlow: 'rgba(255, 107, 214, 0.5)'
   };
 
   var SHIP_SCALE = 1.35; // ship artwork scale (hitbox is TUNING.ship.hitRadius)
@@ -225,6 +228,26 @@
             tone(t + i * 0.035, 'sine', f, f * 0.98, 0.07, 0.22);
           });
         }
+      },
+      rapidShot: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Lighter, shorter tick so 30 shots a second read as a buzzing stream.
+        tone(t, 'square', 2600, 900, 0.05, 0.035);
+      },
+      rapidUp: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Overclock: a sawtooth whine spinning up, then a bright lock-in.
+        tone(t, 'sawtooth', 180, 1400, 0.09, 0.45);
+        tone(t + 0.02, 'square', 360, 2800, 0.04, 0.45);
+        tone(t + 0.45, 'triangle', 1760, 1760, 0.14, 0.18);
+        tone(t + 0.52, 'triangle', 2349, 2349, 0.12, 0.22);
+      },
+      rapidDown: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'sawtooth', 1400, 160, 0.07, 0.5);
       },
       buoyDrop: function () {
         if (!live()) return;
@@ -485,6 +508,7 @@
         '<span class="sd-streak-bar"><span data-hud="streak-bar"></span></span>' +
       '</div>' +
       '<div class="sd-stat sd-shield-stat"><span class="sd-label">Shield</span><span class="sd-val" data-hud="shield">–</span></div>' +
+      '<div class="sd-stat sd-rapid-stat"><span class="sd-label">Rapid</span><span class="sd-val" data-hud="rapid">–</span></div>' +
       '<div class="sd-stat sd-nukes"><span class="sd-label">Nukes</span><span class="sd-val" data-hud="nukes">0</span></div>' +
       '<div class="sd-hud-actions">' +
         '<button type="button" class="sd-btn sd-btn-small sd-nuke-btn" data-action="nuke" aria-label="Use nuke (key 1)" disabled>Nuke</button>' +
@@ -508,7 +532,7 @@
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
-              '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (hold)</div>' +
+              '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (tap)</div>' +
               '<div><span class="sd-keys"><kbd>1</kbd></span> Nuke</div>' +
               '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
             '</div>' +
@@ -597,7 +621,8 @@
       streak: $('[data-hud="streak"]'),
       streakBar: $('[data-hud="streak-bar"]'),
       nukes: $('[data-hud="nukes"]'),
-      shield: $('[data-hud="shield"]')
+      shield: $('[data-hud="shield"]'),
+      rapid: $('[data-hud="rapid"]')
     };
     var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
     var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
@@ -622,7 +647,9 @@
     var hudCache = {};
     var overlayOpenedAt = 0;
 
-    var held = { left: false, right: false, thrust: false, fire: false };
+    // firePresses counts every new press of Fire (key or touch), so a tap
+    // shorter than one frame still fires a shot. It only ever increases.
+    var held = { left: false, right: false, thrust: false, fire: false, firePresses: 0 };
     var keyHeld = { left: false, right: false, thrust: false, fire: false };
     var touchHeld = { left: new Set(), right: new Set(), thrust: new Set(), fire: new Set() };
 
@@ -690,7 +717,9 @@
     }
 
     function syncHeld() {
-      for (var k in held) held[k] = keyHeld[k] || touchHeld[k].size > 0;
+      var wasFiring = held.fire;
+      for (var k in keyHeld) held[k] = keyHeld[k] || touchHeld[k].size > 0;
+      if (held.fire && !wasFiring && mode === 'playing') held.firePresses++;
     }
 
     function clearInputs() {
@@ -1044,7 +1073,7 @@
         var e = events[i];
         switch (e.type) {
           case 'shot':
-            audio.shot();
+            if (e.rapid) audio.rapidShot(); else audio.shot();
             break;
           case 'rockDamaged':
             audio.chip();
@@ -1115,15 +1144,32 @@
             break;
           case 'buoySpawn':
             audio.buoyDrop();
-            announce('A buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
+            announce(e.kind === 'rapid'
+              ? 'A rapid-fire buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to overclock your gun.'
+              : 'A nuke buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
             break;
           case 'buoyTick':
             audio.buoyTick(e.secondsLeft <= 2);
             break;
           case 'buoyPicked':
-            audio.pickup();
-            popups.push({ x: e.x, y: e.y, t: 0, text: 'NUKE +1', hot: true, big: true });
-            announce('Nuke collected. You have ' + e.nukes + '. Press 1 to use.');
+            if (e.kind === 'rapid') {
+              audio.rapidUp();
+              popups.push({ x: e.x, y: e.y, t: 0, text: e.refresh ? 'RAPID FIRE RESET' : 'RAPID FIRE', hot: true, big: true, color: COLORS.rapid });
+              sparks(e.x, e.y, 18, COLORS.rapid);
+              announce('Rapid fire for ' + T.rapidFire.duration + ' seconds. Hold Fire for a continuous stream.');
+            } else {
+              audio.pickup();
+              popups.push({ x: e.x, y: e.y, t: 0, text: 'NUKE +1', hot: true, big: true });
+              announce('Nuke collected. You have ' + e.nukes + '. Press 1 to use.');
+            }
+            break;
+          case 'rapidFireEnd':
+            if (e.reason === 'expired') {
+              audio.rapidDown();
+              announce('Rapid fire ended.');
+            } else if (e.reason === 'waveClear') {
+              audio.rapidDown();
+            }
             break;
           case 'buoyExploded':
             audio.blast();
@@ -1383,6 +1429,9 @@
       var shielded = !!(run && run.ship.alive && run.ship.shield);
       setHud('shield', hud.shield, shielded ? 'ON' : '–');
       root.classList.toggle('sd-has-shield', shielded);
+      var rapidLeft = run && run.ship.alive ? run.ship.rapidFire : 0;
+      setHud('rapid', hud.rapid, rapidLeft > 0 ? Math.ceil(rapidLeft) + 's' : '–');
+      root.classList.toggle('sd-has-rapid', rapidLeft > 0);
       var mult = run && mode !== 'ready' ? run.streak.mult : 1;
       setHud('streak', hud.streak, '×' + mult);
       root.classList.toggle('sd-streak-on', mult > 1);
@@ -1754,14 +1803,16 @@
       for (var i = 0; i < run.shots.length; i++) {
         var s = run.shots[i];
         var tailX = -s.vx * 0.016, tailY = -s.vy * 0.016;
+        var glow = s.rapid ? COLORS.rapidGlow : COLORS.shotGlow;
+        var core = s.rapid ? COLORS.rapidCore : COLORS.shotCore;
         forWrapped(s.x, s.y, 14, function (x, y) {
-          ctx.strokeStyle = COLORS.shotGlow;
+          ctx.strokeStyle = glow;
           ctx.lineWidth = 4;
           ctx.beginPath();
           ctx.moveTo(x + tailX, y + tailY);
           ctx.lineTo(x, y);
           ctx.stroke();
-          ctx.strokeStyle = COLORS.shotCore;
+          ctx.strokeStyle = core;
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(x + tailX * 0.5, y + tailY * 0.5);
@@ -1831,8 +1882,14 @@
           ctx.fillRect(-15.5, side * 5.5 - 2, 1.8, 4);
         }
 
-        // Salvage claws (forward prongs).
-        ctx.strokeStyle = COLORS.copperLight;
+        // Salvage claws (forward prongs). They glow magenta while the gun is
+        // overclocked by rapid fire.
+        var overclocked = s.rapidFire > 0;
+        ctx.strokeStyle = overclocked ? COLORS.rapid : COLORS.copperLight;
+        if (overclocked) {
+          ctx.shadowColor = COLORS.rapid;
+          ctx.shadowBlur = reducedMotion ? 6 : 5 + 3 * Math.abs(Math.sin(t * Math.PI * 2));
+        }
         ctx.lineWidth = 2;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -1840,6 +1897,7 @@
         ctx.moveTo(9, -4); ctx.lineTo(16, -6.5); ctx.lineTo(18.5, -2.5);
         ctx.moveTo(9, 4); ctx.lineTo(16, 6.5); ctx.lineTo(18.5, 2.5);
         ctx.stroke();
+        ctx.shadowBlur = 0;
 
         // Hull: blunt octagonal salvage body.
         var hull = [[12, -3.5], [12, 3.5], [5, 8], [-8, 8], [-11, 4], [-11, -4], [-8, -8], [5, -8]];
@@ -1926,10 +1984,13 @@
       ctx.restore();
     }
 
-    // Buoy: a violet capsule with a lime beacon and a countdown ring that
-    // drains and turns red in the final seconds.
+    // Buoy: a violet capsule with a countdown ring that drains and turns red in
+    // the final seconds. Its beacon colour and emblem show what it holds: lime
+    // with a trefoil for a nuke, magenta with chevrons for rapid fire.
     function drawBuoy(b) {
       var bc = T.buoy;
+      var rapid = b.kind === 'rapid';
+      var light = rapid ? COLORS.rapid : COLORS.buoyLight;
       var t = performance.now() / 1000;
       var frac = Math.max(0, b.timer / bc.lifetime);
       var urgent = b.timer <= bc.warnTime;
@@ -1937,7 +1998,7 @@
         ctx.save();
         ctx.translate(x, y);
         // Faint blast-radius hint so players can judge a safe distance.
-        ctx.strokeStyle = urgent ? 'rgba(255, 90, 79, 0.22)' : 'rgba(198, 255, 107, 0.1)';
+        ctx.strokeStyle = urgent ? 'rgba(255, 90, 79, 0.22)' : rapid ? 'rgba(255, 107, 214, 0.12)' : 'rgba(198, 255, 107, 0.1)';
         ctx.setLineDash([4, 6]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1951,7 +2012,7 @@
         ctx.beginPath();
         ctx.arc(0, 0, 19, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = urgent ? COLORS.buoyWarn : COLORS.buoyLight;
+        ctx.strokeStyle = urgent ? COLORS.buoyWarn : light;
         ctx.beginPath();
         ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
         ctx.stroke();
@@ -1964,14 +2025,29 @@
         roundRect(-7, -11, 14, 22, 6);
         ctx.fill();
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(220, 196, 255, 0.5)';
-        ctx.beginPath();
-        ctx.moveTo(-7, 4); ctx.lineTo(7, 4);
-        ctx.stroke();
+        // Emblem on the lower half of the capsule.
+        ctx.strokeStyle = light;
+        ctx.fillStyle = light;
+        ctx.lineWidth = 1.3;
+        if (rapid) {
+          ctx.beginPath();
+          ctx.moveTo(-3.5, 2); ctx.lineTo(0, 4.5); ctx.lineTo(3.5, 2);
+          ctx.moveTo(-3.5, 5.5); ctx.lineTo(0, 8); ctx.lineTo(3.5, 5.5);
+          ctx.stroke();
+        } else {
+          for (var k = 0; k < 3; k++) {
+            var a0 = -Math.PI / 2 + k * Math.PI * 2 / 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 5.5);
+            ctx.arc(0, 5.5, 4, a0 - 0.5, a0 + 0.5);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
         // Beacon: steady glow, gentle pulse (under 3 Hz even when urgent).
         var pulse = reducedMotion ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * (urgent ? 2.5 : 1)));
         ctx.globalAlpha = pulse;
-        ctx.fillStyle = urgent ? COLORS.buoyWarn : COLORS.buoyLight;
+        ctx.fillStyle = urgent ? COLORS.buoyWarn : light;
         ctx.beginPath();
         ctx.arc(0, -4, 3.6, 0, Math.PI * 2);
         ctx.fill();
@@ -2166,7 +2242,7 @@
         var rise = reducedMotion ? 0 : p.t * 28;
         ctx.globalAlpha = Math.max(0, a);
         ctx.font = (p.big ? '700 24px' : p.hot ? '700 17px' : '600 14px') + ' "Space Grotesk", system-ui, sans-serif';
-        ctx.fillStyle = p.big ? COLORS.alienCore : p.hot ? COLORS.amber : '#e6ecf8';
+        ctx.fillStyle = p.color || (p.big ? COLORS.alienCore : p.hot ? COLORS.amber : '#e6ecf8');
         ctx.fillText(p.text, p.x, p.y - 18 - rise);
       }
       ctx.globalAlpha = 1;

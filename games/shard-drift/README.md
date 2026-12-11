@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes, picking up shields from broken diamonds, and filling a repair meter to earn back lost ships.
+A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes or overclock your gun, picking up shields from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
@@ -28,7 +28,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 |---|---|---|
 | Rotate left / right | `←` `→` or `A` `D` | **Left** / **Right** (hold) |
 | Thrust | `↑` or `W` | **Thrust** (hold) |
-| Fire | `Space` (hold for automatic fire) | **Fire** (hold) |
+| Fire | `Space`, one shot per press (hold for a stream with rapid fire) | **Fire**, one shot per tap (hold with rapid fire) |
 | Use a nuke | `1` | **Nuke** button (also in the score bar on desktop) |
 | Pause / resume | `Esc` | **Pause** |
 
@@ -39,7 +39,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 - **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**. Sound starts only after you press Play.
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
-- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped) and Nukes.
+- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Rapid (seconds of rapid fire left) and Nukes.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again**.
 
@@ -49,6 +49,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Streaks:** chain your hits. Destroying rocks within two seconds of each other raises the multiplier up to ×3.
 - **Diamonds:** these pale blue rocks are rare, but every wave has at least one. They take two shots but are worth 50% more.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
+- **Rapid fire:** 20 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
 - **Shields:** break a large diamond early in a wave to get a shield that lasts the rest of the wave. It only lasts until the wave is cleared, so a shield picked up just before the last rock breaks won't last long.
@@ -65,7 +66,8 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 ### 2.2 Shooting
 
-- **Fire rate:** holding Fire shoots at a fixed **6 shots per second**.
+- **One shot per press:** each press of Fire shoots once. Holding it down doesn't keep firing, unless rapid fire is active (see 2.13).
+- **Fire rate:** at most **6 shots per second**, however fast you press. A press during the cooldown isn't lost: it fires as soon as the gun is ready.
 - **Shot lifetime:** each shot lasts **1 second** and carries the ship's velocity.
 - **One target per shot:** a shot hits **one target only**, whether that's a rock, the alien or a buoy.
 
@@ -114,6 +116,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Speed:** rocks drift faster each wave, by **+7%** per wave, up to **1.6×** the base speed.
 - **Safe spawning:** new rocks spawn away from the ship (and away from the respawn point if the ship is down), so you have time to react.
 - **Between waves:** when the last fragment is gone, a "Wave N clear" banner and chime play, and the next wave starts **2 seconds** later.
+- **Each wave starts clean:** completing a wave removes your add-ons, both the shield (see 2.12) and rapid fire (see 2.13). Only **nukes** carry over. Buoys already on screen stay, along with their timers.
 
 ### 2.7 Lives and respawn
 
@@ -151,7 +154,11 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Timer:** a buoy stays where it was dropped, with a **20-second** countdown shown above it and as a draining ring.
   - In the last 5 seconds both turn red and it beeps once a second.
   - A faint dashed circle shows how far its blast will reach.
-- **Pick it up:** fly into it before the timer runs out to collect **one nuke**. Invulnerable ships can collect buoys too.
+- **Two kinds:** each buoy holds either a **nuke** or **rapid fire**, chosen at random with equal odds when the alien is destroyed. You can tell them apart by colour:
+  - **Nuke buoy:** lime beacon, countdown ring and a trefoil emblem.
+  - **Rapid-fire buoy:** magenta beacon, countdown ring and double-chevron emblem.
+  - Timer, explosion and blast rules are the same for both.
+- **Pick it up:** fly into it before the timer runs out to collect what it holds: **one nuke** (see 2.11) or **rapid fire** (see 2.13). Invulnerable ships can collect buoys too.
 - **It explodes** if:
   - the timer reaches zero,
   - a shot hits it (whatever time is left), or
@@ -192,7 +199,19 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **End of the wave:** when the wave is completed, an equipped shield disappears, and so do any shield pickups you didn't collect.
 - **Respawn:** a respawned ship always starts without a shield.
 
-### 2.13 Personal best and settings
+### 2.13 Rapid fire
+
+- **Where it comes from:** a rapid-fire buoy, dropped by a destroyed alien (see 2.9).
+- **Effect:** an alien device overclocks your gun for **20 seconds**. The gun becomes automatic: holding Fire shoots a continuous stream at **5× the normal cap**, 30 shots a second instead of at most 6.
+  - When it ends while you're still holding Fire, the stream stops. Press again to shoot normally.
+  - Shots work exactly as usual (same speed, range and damage) but glow magenta, and the ship's claws glow magenta while it lasts.
+  - The score bar shows the seconds left under **Rapid**. An overclock whine plays on pickup and a power-down when it ends.
+- **Picking up another while active:** the timer restarts at 20 seconds. It doesn't stack beyond that.
+- **Works alongside everything else:** you can have rapid fire, a shield and any number of nukes at the same time. A shield absorbing a hit doesn't end it.
+- **End of the wave:** completing a wave ends rapid fire, with a power-down sound, however much time was left.
+- **Losing your ship:** rapid fire ends, and a respawned ship starts without it.
+
+### 2.14 Personal best and settings
 
 - **Saved locally:** the personal best and the mute setting are saved in the browser's local storage.
 - **Without local storage:** the game still works, but the values only last for the session.
@@ -275,7 +294,7 @@ The design rests on a **strict split between rules and presentation**:
 
 1. Streak expiry check.
 2. Ship flight (rotate, thrust, drag, speed cap, move, wrap) and invulnerability countdown.
-3. Fire cadence (the cooldown carries its remainder, so the rate is exact for any step size).
+3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
 4. Move shots (expire after their lifetime) and rocks (wrap, spin).
 5. Alien update (spawn timer, weave, leave) and buoy timers (ticks, detonation).
 6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit.
@@ -283,7 +302,7 @@ The design rests on a **strict split between rules and presentation**:
 8. Buoy and shield pickup, then shockwave growth and its hits.
 9. Remove dead shots, rocks and buoys.
 10. Respawn or game-over handling.
-11. Wave clear (which also removes shields) and next-wave countdown.
+11. Wave clear (which also removes the shield, shield pickups and rapid fire through `clearWaveAddOns()`) and next-wave countdown.
 
 ### 3.5 Simulation events
 
@@ -298,8 +317,9 @@ The design rests on a **strict split between rules and presentation**:
 | `lifeGained` / `repairBonus` | the repair meter fills (below / at the lives cap) | fanfare or bonus jingle, "EXTRA LIFE" or "+2,000" popup, green HUD glow, announcement |
 | `repairLost` | a lost life drains the repair meter | red flash on the meter |
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | scout lifecycle | hum, burst, "+1,000" popup, announcement |
-| `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle | pings, beeps, pickup chime, blast effects |
+| `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke` or `rapid`) | pings, beeps, pickup chime or overclock whine, "NUKE +1" or "RAPID FIRE" popup, blast effects |
 | `nuke` | a nuke is used | flash, ring, sound, announcement |
+| `rapidFireEnd` | rapid fire runs out, the wave is completed or the ship is lost (`reason`) | power-down sound (not when the ship is lost), announcement (when it runs out) |
 | `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle | chime, "SHIELD" or "+1,000" popup, announcement |
 | `shieldAbsorbed` | a shield took a hit | *bzzzzt*, electric sparks, small shake, announcement |
 | `shieldLost` | the wave is completed while shielded | fizzle sound |
@@ -360,6 +380,7 @@ The design rests on a **strict split between rules and presentation**:
   - Each size has its own silhouette: a large rock is a notched boulder, a medium is a wedge and a small is an elongated shard.
   - The faceted body is a triangle fan lit from the upper left. Seams are clipped to the outline, and diamonds add fracture lines (once chipped) and a glint.
 - **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
+- **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's claws glow with a pulse under 3 Hz, held steady under reduced motion.
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
 
@@ -470,7 +491,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Simulation | step | 1/120 s (max frame delta 0.1 s) |
 | Ship | turn speed / thrust / drag / max speed | 4.4 rad/s / 430 u/s² / 0.55 per s / 430 u/s |
 | Ship | hit radius | 13 |
-| Shots | rate / speed / life | 6 per s / 640 u/s + ship velocity / 1.0 s |
+| Shots | max rate / speed / life | 6 per s, one per press / 640 u/s + ship velocity / 1.0 s |
 | Rocks | radius (large / medium / small) | 46 / 26 / 14 |
 | Rocks | base drift speed (u/s) | 30–56 / 50–90 / 78–132 |
 | Rocks | points | 30 / 75 / 150 |
@@ -493,6 +514,8 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s |
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
+| Buoy | kinds (weights) | nuke 1 / rapid fire 1 |
+| Rapid fire | duration / fire-rate multiplier | 20 s / ×5 (30 shots per s) |
 | Blast | radius / growth time | 92 (large rock diameter) / 0.4 s |
 | Shield | dropped by | first break of each large diamond |
 | Shield | pickup distance / grace after absorbing | ship hit radius + 13 / 0.75 s |
