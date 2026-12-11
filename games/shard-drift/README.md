@@ -1,0 +1,452 @@
+# Shard Drift
+
+A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts and collecting the buoys they drop to arm nukes.
+
+- **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
+- **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
+- **Assets:** all artwork is drawn in code and all sound is synthesised at runtime (see [CREDITS.md](CREDITS.md)).
+
+## Contents
+
+1. [How to play](#1-how-to-play)
+2. [Game rules](#2-game-rules)
+3. [Architecture](#3-architecture)
+4. [Technical overview](#4-technical-overview)
+5. [Tuning reference](#5-tuning-reference)
+
+---
+
+## 1. How to play
+
+### Goal
+
+Break every rock fragment in the wave to move on to the next one. Score as many points as you can before you lose your last ship.
+
+### Controls
+
+| Action | Keyboard | Touch |
+|---|---|---|
+| Rotate left / right | `←` `→` or `A` `D` | **Left** / **Right** (hold) |
+| Thrust | `↑` or `W` | **Thrust** (hold) |
+| Fire | `Space` (hold for automatic fire) | **Fire** (hold) |
+| Use a nuke | `1` | **Nuke** button (also in the score bar on desktop) |
+| Pause / resume | `Esc` | **Pause** |
+
+- **Keyboard focus:** the game only reads the keyboard while it has focus. Click the arena if you see the "Click the arena to use the keyboard" hint. Outside the game, Space and the arrow keys scroll the page as usual.
+- **Touch:** the touch buttons appear on touch screens. You can hold Left/Right, Thrust and Fire at the same time.
+
+### Screens
+
+- **Ready:** the title, a short controls guide and **Play**. Sound starts only after you press Play.
+- **In play:** the score bar shows Score, Best, Wave, Lives, the active Streak multiplier (with a bar that drains as the streak window runs out) and Nukes.
+- **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
+- **Run over:** your final score, personal best and the wave you reached, plus **Play again**.
+
+### Tips
+
+- **Drift:** your ship keeps drifting after you release thrust. Plan your turns early.
+- **Streaks:** chain your hits. Destroying rocks within two seconds of each other raises the multiplier up to ×3.
+- **Diamonds:** these pale blue rocks are rare. They take two shots but are worth 50% more.
+- **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
+- **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
+
+---
+
+## 2. Game rules
+
+### 2.1 Arena and flight
+
+- **The arena:** a fixed 960 × 720 logical space, scaled to fit the page.
+- **Wraparound:** the ship, rocks, shots and buoys wrap around both axes and keep their velocity. Objects straddling an edge are drawn on both sides, and collisions are detected across the edges too.
+- **Flight:** the ship rotates, thrusts in the direction it faces and keeps its momentum, with light drag and a top speed.
+
+### 2.2 Shooting
+
+- **Fire rate:** holding Fire shoots at a fixed **6 shots per second**.
+- **Shot lifetime:** each shot lasts **1 second** and carries the ship's velocity.
+- **One target per shot:** a shot hits **one target only**, whether that's a rock, the alien or a buoy.
+
+### 2.3 Rocks: sizes and scoring
+
+A large rock splits into two medium rocks, a medium splits into two small rocks, and a small rock disappears.
+
+| Size | Base points | Diamond points (×1.5) |
+|---|---|---|
+| Large | 30 | 45 |
+| Medium | 75 | 113 |
+| Small | 150 | 225 |
+
+- **One award per rock:** each destruction is scored once.
+- **Rounding:** diamond values are rounded to whole points before the streak multiplier applies.
+
+### 2.4 Rock materials
+
+Each large rock gets a material when its wave spawns. Its fragments inherit that material.
+
+| Material | Chance | Shots to break | Points | Look |
+|---|---|---|---|---|
+| Stone | ≈ 30% | 1 | base | Charcoal with amber seams |
+| Iron | ≈ 30% | 1 | base | Blue-grey steel with rust seams |
+| Copper | ≈ 30% | 1 | base | Reddish copper with verdigris (green) seams |
+| Diamond | ≈ 10% (rarest) | 2 (every size) | base × 1.5 | Pale ice-blue crystal, white seams and a glint |
+
+- **The first hit on a diamond chips it:** you see a flash, sparks and fracture lines, and hear a "tink".
+  - A chip scores nothing, doesn't split the rock and doesn't affect the streak.
+  - The second hit breaks the rock and scores it.
+- **Crashing into a diamond:** if your ship crashes into one, it breaks immediately, whatever its damage.
+
+### 2.5 Streak multiplier
+
+- **Building a streak:** the first destruction scores ×1. Each further destruction within **2 seconds** of the previous one raises the multiplier by 1, up to **×3**. The higher multiplier applies to the hit that raised it.
+- **Losing it:** the streak resets to ×1 when the 2-second window runs out, when you lose a life or when a new wave starts.
+- **What counts:** destructions by shots, buoy blasts and nukes all count toward the streak. The alien bonus doesn't (see 2.8).
+
+### 2.6 Waves
+
+- **Size:** wave 1 has **4 large rocks**. Each later wave adds one more, up to **9**.
+- **Speed:** rocks drift faster each wave, by **+7%** per wave, up to **1.6×** the base speed.
+- **Safe spawning:** new rocks spawn away from the ship (and away from the respawn point if the ship is down), so you have time to react.
+- **Between waves:** when the last fragment is gone, a "Wave N clear" banner and chime play, and the next wave starts **2 seconds** later.
+
+### 2.7 Lives and respawn
+
+- **Lives:** you start with **3 lives**.
+- **Collisions:** hitting a rock costs a life, as does being rammed by the alien or being caught in a buoy blast.
+  - A rock you crash into still breaks, but scores nothing.
+- **Respawn:** about 1.2 seconds after a crash, the ship respawns at a safe point. The centre is tried first, then a grid of points ordered by distance from the centre.
+  - **What counts as safe:** no rock, alien or active blast nearby.
+  - **If nothing is clear:** the game shows *"Holding position — waiting for a clear lane to respawn"* and keeps checking.
+- **After respawning:** momentum is reset and you get **1.5 seconds of invulnerability**, shown by a cyan shield ring that drains.
+- **Game over:** the run ends shortly after your last ship is lost. **Play again** starts a new run and keeps your personal best.
+
+### 2.8 Alien scouts (from wave 3)
+
+- **When they appear:** from wave 3, an alien scout flies through the arena at random intervals.
+  - The first one comes 6–14 seconds into a wave, then again 12–24 seconds after the previous one leaves or is destroyed.
+  - Only one is on screen at a time.
+  - None appear while your ship is down or between waves.
+- **Movement:** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
+  - Its speed matches the smallest rock fragments, including the per-wave speed increase.
+  - It doesn't wrap: once it leaves the arena, it's gone.
+- **Shooting it:** a single shot destroys it for a flat **+1,000** points. The streak doesn't multiply this bonus, and it doesn't extend the streak.
+- **Being rammed:** you lose a life and the alien is destroyed without points.
+- **Buoy drop:** however it's destroyed, the alien leaves a **buoy** where it was.
+
+### 2.9 Buoys
+
+- **Timer:** a buoy stays where it was dropped, with a **20-second** countdown shown above it and as a draining ring.
+  - In the last 5 seconds both turn red and it beeps once a second.
+  - A faint dashed circle shows how far its blast will reach.
+- **Pick it up:** fly into it before the timer runs out to collect **one nuke**. Invulnerable ships can collect buoys too.
+- **It explodes** if:
+  - the timer reaches zero,
+  - a shot hits it (whatever time is left), or
+  - another buoy's blast reaches it, which can set off a chain.
+- **Buoys last:** they stay through wave changes and lost lives.
+
+### 2.10 Blast (shockwave)
+
+- **Size:** a round shockwave grows from the buoy over 0.4 seconds to a radius of **92**, the diameter of a large rock.
+- **Rocks caught in it:** they're hit exactly as if shot. That means they're scored with the streak, split, and diamonds are only chipped.
+  - Each rock is hit once per blast.
+  - Only rocks that existed when it detonated can be hit, so the fragments it creates are safe from that blast.
+- **Your ship:** you lose a life if you're inside it, unless you're invulnerable.
+- **The alien:** an alien caught in it is destroyed for the usual +1,000 and drops its own buoy.
+- **Other buoys:** they explode too.
+
+### 2.11 Nuke
+
+- **Firing it:** press `1` or tap **Nuke**. Your ship must be alive and you must have at least one nuke.
+- **Effect:** every rock and fragment on screen takes **one shot-equivalent hit**, so:
+  - large rocks become mediums, mediums become smalls and smalls disappear,
+  - diamonds are chipped, or broken if already chipped,
+  - points and streak apply as usual.
+- **Not affected:** fragments the nuke creates aren't hit, and the nuke doesn't affect the alien or buoys.
+- **Carrying nukes:** they stack without a limit and last across lives. A new run starts with none.
+
+### 2.12 Personal best and settings
+
+- **Saved locally:** the personal best and the mute setting are saved in the browser's local storage.
+- **Without local storage:** the game still works, but the values only last for the session.
+
+---
+
+## 3. Architecture
+
+### 3.1 Files
+
+```
+games/shard-drift/
+├── index.html   Page: site header/nav, page and game CSS, script tags, mount call
+├── sim.js       Simulation core: all rules and tuning; no DOM, canvas or audio
+├── game.js      Page shell: rendering, audio, input, HUD, overlays, lifecycle
+├── CREDITS.md   Asset provenance and attribution
+└── README.md    This document
+```
+
+- **Integration:** the page follows the site's conventions, with a self-contained HTML file, the nav markup duplicated inline, CSS inline and absolute asset paths. It's served by GitHub Pages as a directory index, so `/games/shard-drift/` resolves to `index.html`.
+- **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html` and `pdf-editor.html`.
+
+### 3.2 Layers
+
+```mermaid
+flowchart LR
+  subgraph Page["index.html"]
+    Nav[Site header + nav]
+    Mount["ShardDrift.mount(#shard-drift)"]
+  end
+  subgraph Shell["game.js (browser only)"]
+    Input[Input: keyboard, pointer]
+    Loop[rAF loop]
+    Events[Event handler]
+    Render[Canvas renderer]
+    Audio[Web Audio synth]
+    UI[HUD + overlays + live region]
+    Life[Lifecycle: visibility, pagehide, destroy]
+  end
+  subgraph Core["sim.js (pure)"]
+    Tuning[TUNING]
+    State[Run state]
+    Step["step() / advance()"]
+  end
+  Mount --> Shell
+  Input -- held flags --> Loop
+  Loop -- "advance(run, held, dt)" --> Step
+  Step --> State
+  State -- "run.events" --> Events
+  Events --> Audio
+  Events --> Render
+  Events --> UI
+  State -- read-only --> Render
+  State -- read-only --> UI
+```
+
+The design rests on a **strict split between rules and presentation**:
+
+- **`sim.js`** owns every gameplay decision.
+  - It takes an input snapshot (`{ left, right, thrust, fire }`) and a time delta, mutates the run state, and appends **events** describing what happened.
+  - It never touches the DOM, so it runs unchanged in Node for headless checks.
+- **`game.js`** never decides gameplay. It:
+  - turns input into the snapshot,
+  - drives the simulation,
+  - reads the state to draw it,
+  - turns events into sound, particles, popups and screen-reader announcements.
+
+### 3.3 Frame flow
+
+1. **`requestAnimationFrame`** calls `frame(now)`. The real delta is capped at 0.1 s.
+2. **`Sim.advance(run, held, dt)`** adds the delta to an accumulator and runs `step()` at a **fixed 1/120 s** as many times as needed.
+3. **`handleEvents(run.events.splice(0))`** drains the event queue and turns each event into sound, effects and announcements.
+4. **Effects** (particles, popups, banners, shake, parallax) advance by the real delta. They're cosmetic only.
+5. **`render()`** draws the frame, and **`updateHud()`** writes only the HUD values that changed.
+6. **Paused or hidden:** when paused, the loop draws one frame and stops. When the tab is hidden it's cancelled. Neither consumes CPU while idle.
+
+### 3.4 Order of operations in one simulation step
+
+1. Streak expiry check.
+2. Ship flight (rotate, thrust, drag, speed cap, move, wrap) and invulnerability countdown.
+3. Fire cadence (the cooldown carries its remainder, so the rate is exact for any step size).
+4. Move shots (expire after their lifetime) and rocks (wrap, spin).
+5. Alien update (spawn timer, weave, leave) and buoy timers (ticks, detonation).
+6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit.
+7. Ship versus rocks, then ship versus alien.
+8. Buoy pickup, then shockwave growth and its hits.
+9. Remove dead shots, rocks and buoys.
+10. Respawn or game-over handling.
+11. Wave clear and next-wave countdown.
+
+### 3.5 Simulation events
+
+| Event | Emitted when | Used by the shell for |
+|---|---|---|
+| `waveStart` / `waveClear` | a wave begins / its last rock is gone | banner, chime, announcement |
+| `shot` | a shot is fired | shot sound |
+| `rockDamaged` | a tough rock is chipped | flash, sparks, "tink" |
+| `rockDestroyed` | a rock breaks | impact sound by size and material, debris, score popup, shake |
+| `streakEnd` | the multiplier drops back to ×1 | (HUD reads state directly) |
+| `shipDestroyed` / `respawn` / `respawnBlocked` | life lost / ship back / no safe point yet | explosion, chime, announcement |
+| `alienSpawn` / `alienDestroyed` / `alienLeft` | scout lifecycle | hum, burst, "+1,000" popup, announcement |
+| `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle | pings, beeps, pickup chime, blast effects |
+| `nuke` | a nuke is used | flash, ring, sound, announcement |
+| `gameOver` | the run ends | Run over screen |
+
+### 3.6 Public interfaces
+
+**`window.ShardDrift`** (game.js):
+
+- `mount(element)` builds the game inside `element` and returns an instance.
+  - Mounting twice on the same element destroys the previous instance first, so there's never a duplicate canvas.
+- `instance.destroy()` stops the loop, removes every listener, closes audio and clears the DOM.
+- Read-only hooks: `instance.mode` (`ready` | `playing` | `paused` | `over`), `instance.run` (the live sim state) and `instance.loopActive`. The instance is also reachable as `element.__shardDrift`, which automated checks use.
+
+**`ShardDriftSim`** (sim.js; `window.ShardDriftSim` in the browser, `module.exports` in Node):
+
+- `TUNING`: every gameplay constant (see [section 5](#5-tuning-reference)).
+- `createRun({ seed?, startWave? })`, `step(state, input, dt)`, `advance(state, input, frameDt)`.
+- `useNuke(state)` returns `false` when it can't fire.
+- Helpers used by the shell and tests: `startWave`, `spawnAlien`, `detonateBuoy`, `addRock`, `pickMaterial`, `destroyRock`, `findSafePoint`, `waveRockCount`, `waveSpeedScale`, `wrapCoord`, `wrapDelta`, `wrappedDist2`, `mulberry32`.
+
+---
+
+## 4. Technical overview
+
+### 4.1 Timing and determinism
+
+- **Fixed step:** the simulation runs at a fixed **120 Hz** through an accumulator, with a small epsilon so float rounding never drops a step.
+  - Flight, fire cadence and all timers are therefore identical at 60, 120 or 144 Hz.
+  - Verified: the same path and exactly 18 shots in 3 s at all three rates, and exactly 6.0 shots/s with even spacing through the real browser loop.
+- **Frame cap:** each frame's delta is capped at 0.1 s, so a stalled tab can't teleport objects or cause a long catch-up.
+- **Seeded randomness:** each run has its own seeded PRNG (`mulberry32`), so `createRun({ seed })` is reproducible. Cosmetic randomness in the renderer (particles, flicker) uses `Math.random` and never affects gameplay.
+
+### 4.2 Wraparound and collisions
+
+- **Shapes:** all collisions are circle tests. Each rock's collision circle is 0.9× its drawn radius, which is slightly forgiving.
+- **Distances across edges:** `wrappedDist2` uses the shortest delta on each axis, `d - size * round(d / size)`, so objects touching across an edge collide.
+- **Drawing across edges:** objects near an edge are drawn up to four times (`forWrapped`), so what you see matches what collides.
+- **The alien doesn't wrap**, so it's drawn once. Its collisions only count while part of it is inside the arena, which prevents hits from an alien that's still off screen.
+
+### 4.3 Rendering
+
+- **Canvas setup:** one `<canvas>`. Its backing store is sized to the arena box × `devicePixelRatio` (capped at 2) and kept in sync by a `ResizeObserver`.
+- **Coordinates:** everything is drawn in the 960 × 720 logical space through a single transform.
+- **Draw order** keeps the important objects readable:
+  1. background gradient and starfield,
+  2. debris,
+  3. rocks,
+  4. buoys and shockwaves,
+  5. alien,
+  6. shots,
+  7. ship,
+  8. exhaust and trails (translucent),
+  9. nuke flash,
+  10. score popups,
+  11. banners.
+- **Rocks** are generated procedurally from each rock's seed, size and material, then cached by rock ID.
+  - Each size has its own silhouette: a large rock is a notched boulder, a medium is a wedge and a small is an elongated shard.
+  - The faceted body is a triangle fan lit from the upper left. Seams are clipped to the outline, and diamonds add fracture lines (once chipped) and a glint.
+- **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
+- **Starfield:** three parallax layers driven by the ship's velocity.
+
+### 4.4 Audio
+
+- **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
+- **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
+- **Continuous sounds:** the thruster rumble and the alien hum are loops that run constantly and are switched on and off with gain nodes.
+- **Pausing and leaving:** pausing or hiding the tab suspends the context. Leaving the page (`pagehide`) or calling `destroy()` closes it.
+- **Mute:** sets the master gain to 0 and is saved.
+
+### 4.5 Input
+
+- **Keyboard:** handled on the game root, so keys are captured only while focus is inside the game.
+  - `preventDefault` is called only for game keys during play, so the rest of the page scrolls normally.
+  - `KeyboardEvent.code` is used, with `key` as a fallback.
+- **Touch:** the touch buttons use Pointer Events with `setPointerCapture`, tracked **per pointer ID**, so several fingers can hold different buttons at once.
+  - Held inputs are released on `pointerup`, `pointercancel` and lost capture.
+- **Clearing inputs:** all held inputs are cleared on pause, window blur, tab hide and focus leaving the game.
+- **Overlay safety:**
+  - Auto-repeat keypresses are ignored on the overlays.
+  - Play/Play again ignores activation for 450 ms after the overlay opens, so a held Space meant as Fire can't instantly restart a run.
+- **Touch mode** is switched on by `(pointer: coarse)` or by the first touch.
+
+### 4.6 Layout and responsiveness
+
+- **Arena size:** the arena keeps a 4:3 aspect ratio. Its width is `min(100%, (100svh − chrome) × 4/3)`, so on most screens the whole arena and its controls fit in one viewport.
+- **Touch layouts:**
+  - Portrait puts the arena on top and a single row of controls below: Left, Right | Pause/Nuke | Thrust, Fire.
+  - Short landscape screens put the controls in columns either side of the arena.
+- **Overlay text:** overlays use container queries to shorten their text in small arenas.
+- **Scrolling:** when a run starts, the game block scrolls into view if any of it is cut off.
+
+### 4.7 Page lifecycle
+
+- **Listeners:** every listener, including those on `window`, `document` and media queries, is registered with one `AbortController` signal, so `destroy()` removes them all in one call.
+- **Hidden tab:** a hidden tab (`visibilitychange`) pauses the run, suspends audio and cancels the rAF loop. Coming back shows the Paused screen and waits for Resume.
+- **Leaving the page:**
+  - `pagehide` pauses the run, saves the best score, stops the loop and closes audio.
+  - If the browser restores the page from the back/forward cache (`pageshow` with `persisted`), it comes back paused.
+- **No timers:** gameplay has no `setTimeout`/`setInterval`, since all game timing lives in the simulation state. The only timeout is a 30 ms delay that re-triggers screen-reader announcements.
+
+### 4.8 Accessibility
+
+- **Buttons and focus:** menus and overlays use real `<button>` elements with a visible focus outline, and focus moves to the main button when an overlay opens.
+- **Announcements:** a polite `aria-live` region announces wave changes, lives lost, alien and buoy events, nukes and the final score.
+- **Reduced motion:** `prefers-reduced-motion` makes these changes:
+  - turns off starfield parallax and twinkle, screen shake and smooth scrolling,
+  - cuts exhaust, trails and debris to 30%,
+  - halves the nuke flash,
+  - keeps score popups from floating,
+  - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint) and the thruster flicker.
+
+  The invulnerability pulse stays, because it's a gameplay signal.
+- **No fast flashing:** blinking effects stay at or below 3 Hz. The shield shows its remaining time with a draining ring rather than flashing.
+
+### 4.9 Storage
+
+- **Keys:** `shardDrift.best` and `shardDrift.muted`.
+- **Fallback:** a small wrapper probes `localStorage` once and falls back to an in-memory store when it's blocked or throws.
+
+### 4.10 Running and checking locally
+
+There's no build. Serve the **repository root**, because the page uses absolute paths such as `/games/shard-drift/sim.js`:
+
+```sh
+python3 -m http.server 8000
+# open http://localhost:8000/games/shard-drift/
+```
+
+- **No test suite in the repo:** the repo has no test framework. During development the rules were checked with throwaway scripts kept outside the repo:
+  - Node scripts that load `sim.js` directly,
+  - headless Chrome driven by `puppeteer-core`.
+- **Quick check:** because `sim.js` is pure, you can exercise it from Node, for example:
+
+```sh
+node -e "
+const S = require('./games/shard-drift/sim.js');
+const run = S.createRun({ seed: 1 });
+S.advance(run, { left: false, right: false, thrust: true, fire: true }, 0.1);
+console.log(run.wave, run.rocks.length, run.shots.length, run.score);
+"
+```
+
+### 4.11 Extending the game
+
+- **Retune gameplay:** edit `TUNING` in `sim.js`. Visual-only constants are in `FX` and `COLORS` in `game.js`.
+- **Add a rock material:**
+  1. Add an entry to `TUNING.rocks.materials` (`weight`, `hits`, `pointsScale`).
+  2. Add a palette to `MATERIALS` in `game.js`.
+  3. Optionally add a sound branch in `audio.impact`.
+- **Add a new mechanic:**
+  1. Implement the rule in `sim.js` and push an event for anything the player should see or hear.
+  2. Handle that event in `handleEvents` in `game.js`.
+  3. If it needs drawing, add a draw function to `render()`.
+  4. Keep all randomness that affects gameplay on `state.rng`.
+
+---
+
+## 5. Tuning reference
+
+The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 720), times in seconds.
+
+| Area | Setting | Value |
+|---|---|---|
+| Simulation | step | 1/120 s (max frame delta 0.1 s) |
+| Ship | turn speed / thrust / drag / max speed | 4.4 rad/s / 430 u/s² / 0.55 per s / 430 u/s |
+| Ship | hit radius | 13 |
+| Shots | rate / speed / life | 6 per s / 640 u/s + ship velocity / 1.0 s |
+| Rocks | radius (large / medium / small) | 46 / 26 / 14 |
+| Rocks | base drift speed (u/s) | 30–56 / 50–90 / 78–132 |
+| Rocks | points | 30 / 75 / 150 |
+| Materials | weights (stone / iron / copper / diamond) | 1 / 1 / 1 / 0.35 |
+| Materials | diamond hits / points scale | 2 / ×1.5 |
+| Waves | rocks | 4 + 1 per wave, max 9 |
+| Waves | speed scaling | +7% per wave, cap ×1.6 |
+| Waves | spawn clearance / clear delay | 260 (+ rock radius) / 2.0 s |
+| Lives | start / respawn delay / invulnerability | 3 / 1.2 s / 1.5 s |
+| Lives | respawn safe radius | 130 |
+| Streak | window / step / max | 2.0 s / +1 / ×3 |
+| Alien | from wave / first delay / repeat delay | 3 / 6–14 s / 12–24 s |
+| Alien | speed / hit radius / points | small-rock range × wave scale / 14 / 1,000 (flat) |
+| Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s |
+| Buoy | lifetime / warning | 20 s / last 5 s |
+| Buoy | pickup distance | ship hit radius + 13 |
+| Blast | radius / growth time | 92 (large rock diameter) / 0.4 s |
