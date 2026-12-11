@@ -25,7 +25,8 @@
     exhaustRate: 70,          // particles per second per thruster
     maxParticles: 450,
     reducedParticleScale: 0.3,
-    debris: { large: 16, medium: 11, small: 7, ship: 30, alien: 26 },
+    debris: { large: 16, medium: 11, small: 7, ship: 30, alien: 26, shield: 22 },
+    shieldRadius: 27,         // drawn radius of the equipped shield
     alienTrailRate: 30,       // trail particles per second
     chipFlash: 0.14,          // seconds a chipped rock flashes
     nukeFlash: 0.45,          // seconds of the nuke's arena flash
@@ -52,6 +53,8 @@
     buoyLight: '#c6ff6b',
     buoyWarn: '#ff5a4f',
     blast: 'rgba(214, 190, 255, 0.9)',
+    shield: '#7ab8ff',
+    shieldArc: '#e4f3ff',
     shotGlow: 'rgba(140, 190, 255, 0.55)'
   };
 
@@ -83,7 +86,7 @@
 
   // ── Audio: all sounds synthesised, started only after Play ───────────────
   function createAudio(initiallyMuted) {
-    var ctx = null, master = null, noiseBuf = null, thrustGain = null, alienGain = null;
+    var ctx = null, master = null, noiseBuf = null, thrustGain = null, alienGain = null, shieldGain = null;
     var muted = initiallyMuted;
     var VOLUME = 0.5;
 
@@ -132,6 +135,28 @@
       alienGain.gain.value = 0;
       hum.connect(alienGain); hum2.connect(alienGain); alienGain.connect(master);
       hum.start(); hum2.start(); lfo.start();
+
+      // Shield: low electric buzz (sawtooth through a bandpass, chopped by a
+      // fast tremolo), gated like the thruster.
+      var buzz = ctx.createOscillator();
+      buzz.type = 'sawtooth';
+      buzz.frequency.value = 96;
+      var bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 900;
+      bp.Q.value = 1.4;
+      var trem = ctx.createGain();
+      trem.gain.value = 0.6;
+      var tremLfo = ctx.createOscillator();
+      tremLfo.type = 'square';
+      tremLfo.frequency.value = 23;
+      var tremDepth = ctx.createGain();
+      tremDepth.gain.value = 0.4;
+      tremLfo.connect(tremDepth); tremDepth.connect(trem.gain);
+      shieldGain = ctx.createGain();
+      shieldGain.gain.value = 0;
+      buzz.connect(bp); bp.connect(trem); trem.connect(shieldGain); shieldGain.connect(master);
+      buzz.start(); tremLfo.start();
       return true;
     }
 
@@ -229,6 +254,56 @@
         tone(t, 'sawtooth', 220, 30, 0.3, 1.2);
         tone(t, 'sine', 90, 28, 0.5, 1.3);
       },
+      bzzzt: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Harsh crackling discharge: square + sawtooth chopped at ~45 Hz.
+        var g = ctx.createGain();
+        env(g, t, 0.32, 0.005, 0.45);
+        var chop = ctx.createGain();
+        chop.gain.value = 0.5;
+        var lfo = ctx.createOscillator();
+        lfo.type = 'square';
+        lfo.frequency.value = 45;
+        var depth = ctx.createGain();
+        depth.gain.value = 0.5;
+        lfo.connect(depth); depth.connect(chop.gain);
+        var o1 = ctx.createOscillator(); o1.type = 'sawtooth';
+        o1.frequency.setValueAtTime(180, t); o1.frequency.exponentialRampToValueAtTime(70, t + 0.45);
+        var o2 = ctx.createOscillator(); o2.type = 'square';
+        o2.frequency.setValueAtTime(187, t); o2.frequency.exponentialRampToValueAtTime(74, t + 0.45);
+        o1.connect(chop); o2.connect(chop); chop.connect(g); g.connect(master);
+        [o1, o2, lfo].forEach(function (o) { o.start(t); o.stop(t + 0.5); });
+        noiseBurst(t, 'highpass', 2500, 0.8, 0.25, 0.3);
+      },
+      shieldUp: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'sawtooth', 220, 880, 0.1, 0.25);
+        tone(t + 0.05, 'sine', 660, 1320, 0.12, 0.25);
+      },
+      shieldDrop: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'sine', 1568, 1568, 0.08, 0.14);
+        tone(t + 0.1, 'sine', 2093, 2093, 0.08, 0.2);
+      },
+      shieldFade: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'sawtooth', 300, 60, 0.07, 0.4);
+      },
+      bonus: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        [1046.5, 1318.5, 1568, 2093].forEach(function (f, i) {
+          tone(t + i * 0.05, 'square', f, f, 0.06, 0.12);
+        });
+      },
+      setShield: function (on) {
+        if (!ctx || !shieldGain) return;
+        shieldGain.gain.setTargetAtTime(on ? 0.05 : 0, ctx.currentTime, 0.05);
+      },
       chip: function () {
         if (!live()) return;
         var t = ctx.currentTime;
@@ -285,7 +360,7 @@
         if (ctx) {
           try { ctx.close(); } catch (e) { /* already closed */ }
         }
-        ctx = null; master = null; thrustGain = null; alienGain = null;
+        ctx = null; master = null; thrustGain = null; alienGain = null; shieldGain = null;
       }
     };
   }
@@ -394,6 +469,7 @@
         '<span class="sd-label">Streak</span><span class="sd-val" data-hud="streak">×1</span>' +
         '<span class="sd-streak-bar"><span data-hud="streak-bar"></span></span>' +
       '</div>' +
+      '<div class="sd-stat sd-shield-stat"><span class="sd-label">Shield</span><span class="sd-val" data-hud="shield">–</span></div>' +
       '<div class="sd-stat sd-nukes"><span class="sd-label">Nukes</span><span class="sd-val" data-hud="nukes">0</span></div>' +
       '<div class="sd-hud-actions">' +
         '<button type="button" class="sd-btn sd-btn-small sd-nuke-btn" data-action="nuke" aria-label="Use nuke (key 1)" disabled>Nuke</button>' +
@@ -413,7 +489,7 @@
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. It drops a buoy: fly into it within 20 seconds to collect a nuke that hits every rock at once, or keep clear when it blows. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break (so does every diamond shard) but is worth 50% more.</p>' +
+            '<p class="sd-sub">Pilot a salvage ship through an endless mineral belt. Break every rock to clear the wave, and chain hits within two seconds to build a streak of up to ×3. From wave 3, alien scouts weave through: shoot one for 1,000 points, but don\'t let it ram you. It drops a buoy: fly into it within 20 seconds to collect a nuke that hits every rock at once, or keep clear when it blows. Breaking a large diamond drops a shield that absorbs one hit until the wave is cleared. Rocks come in stone, iron, copper and rare diamond, which takes two hits to break (so does every diamond shard) but is worth 50% more.</p>' +
             '<div class="sd-guide">' +
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
@@ -494,7 +570,8 @@
       streakWrap: $('[data-hud="streak-wrap"]'),
       streak: $('[data-hud="streak"]'),
       streakBar: $('[data-hud="streak-bar"]'),
-      nukes: $('[data-hud="nukes"]')
+      nukes: $('[data-hud="nukes"]'),
+      shield: $('[data-hud="shield"]')
     };
     var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
     var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
@@ -599,6 +676,7 @@
       syncHeld();
       audio.setThrust(false);
       audio.setAlien(false);
+      audio.setShield(false);
     }
 
     // Keys are only captured while focus is inside the game, so the rest of
@@ -892,6 +970,30 @@
           case 'respawn':
             audio.respawn();
             break;
+          case 'shieldDrop':
+            audio.shieldDrop();
+            announce('A shield dropped. Fly into it to equip it.');
+            break;
+          case 'shieldEquipped':
+            audio.shieldUp();
+            popups.push({ x: e.x, y: e.y, t: 0, text: 'SHIELD', hot: true });
+            announce('Shield equipped. It absorbs one hit.');
+            break;
+          case 'shieldBonus':
+            audio.bonus();
+            popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
+            announce('Shield already equipped. ' + e.points + ' bonus points.');
+            break;
+          case 'shieldAbsorbed':
+            audio.bzzzt();
+            sparks(e.x, e.y, FX.debris.shield, COLORS.shieldArc);
+            sparks(e.x, e.y, Math.round(FX.debris.shield / 2), COLORS.shield);
+            addShake(FX.shake.rock * 1.5);
+            announce('Shield absorbed the hit.');
+            break;
+          case 'shieldLost':
+            audio.shieldFade();
+            break;
           case 'buoySpawn':
             audio.buoyDrop();
             announce('A buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
@@ -1099,6 +1201,7 @@
         emitAlienTrail(dt);
         audio.setThrust(run.ship.alive && run.ship.thrusting);
         audio.setAlien(!!run.alien);
+        audio.setShield(run.ship.alive && run.ship.shield);
         updateEffects(dt);
         if (run.phase === 'over') gameOver();
       } else if (mode === 'over' || mode === 'ready') {
@@ -1141,6 +1244,9 @@
         });
       }
       root.classList.toggle('sd-has-nukes', nukes > 0);
+      var shielded = !!(run && run.ship.alive && run.ship.shield);
+      setHud('shield', hud.shield, shielded ? 'ON' : '–');
+      root.classList.toggle('sd-has-shield', shielded);
       var mult = run && mode !== 'ready' ? run.streak.mult : 1;
       setHud('streak', hud.streak, '×' + mult);
       root.classList.toggle('sd-streak-on', mult > 1);
@@ -1183,6 +1289,7 @@
       if (run) {
         for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
         for (i = 0; i < run.buoys.length; i++) drawBuoy(run.buoys[i]);
+        for (i = 0; i < run.shieldPickups.length; i++) drawShieldPickup(run.shieldPickups[i]);
         drawBlasts();
         if (run.alien) drawAlien(run.alien);
         drawShots();
@@ -1379,6 +1486,8 @@
           ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(t * Math.PI * 2.5));
         }
 
+        if (s.shield) drawShieldAura(t);
+
         ctx.rotate(s.angle);
         ctx.scale(SHIP_SCALE, SHIP_SCALE);
 
@@ -1563,6 +1672,80 @@
         ctx.textBaseline = 'middle';
         ctx.fillStyle = urgent ? COLORS.buoyWarn : '#e6ecf8';
         ctx.fillText(String(Math.ceil(b.timer)), x, y - 31);
+      });
+    }
+
+    // Jagged ring of electric arcs: redrawn with fresh jitter each frame so it
+    // crackles (steadier, lower jitter under reduced motion).
+    function electricRing(radius, jitter, segments, seed) {
+      ctx.beginPath();
+      for (var i = 0; i <= segments; i++) {
+        var a = (i / segments) * Math.PI * 2;
+        var j = reducedMotion
+          ? Math.sin(a * 7 + seed) * jitter * 0.4
+          : (Math.random() - 0.5) * 2 * jitter;
+        var r = radius + j;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+    }
+
+    function drawShieldAura(t) {
+      var R = FX.shieldRadius;
+      var glow = ctx.createRadialGradient(0, 0, R * 0.55, 0, 0, R + 6);
+      glow.addColorStop(0, 'rgba(122, 184, 255, 0)');
+      glow.addColorStop(0.8, 'rgba(122, 184, 255, 0.16)');
+      glow.addColorStop(1, 'rgba(122, 184, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, R + 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(122, 184, 255, 0.55)';
+      ctx.lineWidth = 3;
+      electricRing(R, 2.5, 28, t);
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.shieldArc;
+      ctx.lineWidth = 1.2;
+      electricRing(R, 3.5, 36, t * 1.7);
+      ctx.stroke();
+    }
+
+    function drawShieldPickup(p) {
+      var t = performance.now() / 1000;
+      var bob = reducedMotion ? 0 : Math.sin(t * 2.4) * 2;
+      forWrapped(p.x, p.y, 24, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y + bob);
+        var g = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+        g.addColorStop(0, 'rgba(228, 243, 255, 0.55)');
+        g.addColorStop(1, 'rgba(122, 184, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = COLORS.shield;
+        ctx.lineWidth = 1.5;
+        electricRing(13, 1.8, 18, t);
+        ctx.stroke();
+        // Shield emblem.
+        ctx.beginPath();
+        ctx.moveTo(0, -7.5);
+        ctx.lineTo(6, -5);
+        ctx.quadraticCurveTo(6, 4, 0, 8);
+        ctx.quadraticCurveTo(-6, 4, -6, -5);
+        ctx.closePath();
+        ctx.fillStyle = '#1b3a66';
+        ctx.fill();
+        ctx.strokeStyle = COLORS.shieldArc;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.strokeStyle = COLORS.shield;
+        ctx.beginPath();
+        ctx.moveTo(-1.5, -4); ctx.lineTo(1.5, -0.5); ctx.lineTo(-1, 0.5); ctx.lineTo(1.5, 4.5);
+        ctx.stroke();
+        ctx.restore();
       });
     }
 

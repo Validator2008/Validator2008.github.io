@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts and collecting the buoys they drop to arm nukes.
+A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes, and picking up shields from broken diamonds.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
@@ -38,7 +38,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 ### Screens
 
 - **Ready:** the title, a short controls guide and **Play**. Sound starts only after you press Play.
-- **In play:** the score bar shows Score, Best, Wave, Lives, the active Streak multiplier (with a bar that drains as the streak window runs out) and Nukes.
+- **In play:** the score bar shows Score, Best, Wave, Lives, the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped) and Nukes.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again**.
 
@@ -49,6 +49,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Diamonds:** these pale blue rocks are rare. They take two shots but are worth 50% more.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
+- **Shields:** break a large diamond early in a wave to get a shield that lasts the rest of the wave. It only lasts until the wave is cleared, so a shield picked up just before the last rock breaks won't last long.
 
 ---
 
@@ -111,7 +112,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 ### 2.7 Lives and respawn
 
 - **Lives:** you start with **3 lives**.
-- **Collisions:** hitting a rock costs a life, as does being rammed by the alien or being caught in a buoy blast.
+- **Collisions:** hitting a rock costs a life, as does being rammed by the alien or being caught in a buoy blast, unless a shield absorbs the hit (see 2.12).
   - A rock you crash into still breaks, but scores nothing.
 - **Respawn:** about 1.2 seconds after a crash, the ship respawns at a safe point. The centre is tried first, then a grid of points ordered by distance from the centre.
   - **What counts as safe:** no rock, alien or active blast nearby.
@@ -164,7 +165,21 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Not affected:** fragments the nuke creates aren't hit, and the nuke doesn't affect the alien or buoys.
 - **Carrying nukes:** they stack without a limit and last across lives. A new run starts with none.
 
-### 2.12 Personal best and settings
+### 2.12 Shields
+
+- **Where they come from:** each large diamond drops one **Shield** when it breaks for the first time, however it breaks (shot, crash, blast or nuke).
+  - The shield drops where the rock was.
+  - Chipping a diamond doesn't drop one, and neither do its diamond shards when they break. That makes one shield per large diamond.
+  - Shots pass through shield pickups. They can only be collected.
+- **Pick it up:** fly into it. Your ship becomes surrounded by crackling electric energy, a quiet buzz plays, and the score bar shows **Shield ON**.
+- **What it does:** the shield absorbs **one** hit from a rock, an alien ram or a buoy blast, then disappears with a loud *bzzzzt*.
+  - Whatever hit you behaves as it would without a shield, but you keep your life: a rock still breaks with no points, and an alien is destroyed with no points and drops its buoy.
+  - You get **0.75 seconds** of invulnerability straight after, so the fragments of the rock you just hit can't kill you on the next frame.
+- **Picking up another while shielded:** you get **+1,000** points and nothing else. You still have only one shield, and the bonus isn't multiplied by the streak.
+- **End of the wave:** when the wave is completed, an equipped shield disappears, and so do any shield pickups you didn't collect.
+- **Respawn:** a respawned ship always starts without a shield.
+
+### 2.13 Personal best and settings
 
 - **Saved locally:** the personal best and the mute setting are saved in the browser's local storage.
 - **Without local storage:** the game still works, but the values only last for the session.
@@ -249,11 +264,11 @@ The design rests on a **strict split between rules and presentation**:
 4. Move shots (expire after their lifetime) and rocks (wrap, spin).
 5. Alien update (spawn timer, weave, leave) and buoy timers (ticks, detonation).
 6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit.
-7. Ship versus rocks, then ship versus alien.
-8. Buoy pickup, then shockwave growth and its hits.
+7. Ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
+8. Buoy and shield pickup, then shockwave growth and its hits.
 9. Remove dead shots, rocks and buoys.
 10. Respawn or game-over handling.
-11. Wave clear and next-wave countdown.
+11. Wave clear (which also removes shields) and next-wave countdown.
 
 ### 3.5 Simulation events
 
@@ -268,6 +283,9 @@ The design rests on a **strict split between rules and presentation**:
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | scout lifecycle | hum, burst, "+1,000" popup, announcement |
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle | pings, beeps, pickup chime, blast effects |
 | `nuke` | a nuke is used | flash, ring, sound, announcement |
+| `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle | chime, "SHIELD" or "+1,000" popup, announcement |
+| `shieldAbsorbed` | a shield took a hit | *bzzzzt*, electric sparks, small shake, announcement |
+| `shieldLost` | the wave is completed while shielded | fizzle sound |
 | `gameOver` | the run ends | Run over screen |
 
 ### 3.6 Public interfaces
@@ -313,7 +331,7 @@ The design rests on a **strict split between rules and presentation**:
   1. background gradient and starfield,
   2. debris,
   3. rocks,
-  4. buoys and shockwaves,
+  4. buoys, shield pickups and shockwaves,
   5. alien,
   6. shots,
   7. ship,
@@ -325,13 +343,14 @@ The design rests on a **strict split between rules and presentation**:
   - Each size has its own silhouette: a large rock is a notched boulder, a medium is a wedge and a small is an elongated shard.
   - The faceted body is a triangle fan lit from the upper left. Seams are clipped to the outline, and diamonds add fracture lines (once chipped) and a glint.
 - **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
+- **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
 
 ### 4.4 Audio
 
 - **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
-- **Continuous sounds:** the thruster rumble and the alien hum are loops that run constantly and are switched on and off with gain nodes.
+- **Continuous sounds:** the thruster rumble, the alien hum and the shield buzz are loops that run constantly and are switched on and off with gain nodes. The shield buzz is a sawtooth through a bandpass filter, chopped by a fast tremolo.
 - **Pausing and leaving:** pausing or hiding the tab suspends the context. Leaving the page (`pagehide`) or calling `destroy()` closes it.
 - **Mute:** sets the master gain to 0 and is saved.
 
@@ -375,7 +394,7 @@ The design rests on a **strict split between rules and presentation**:
   - cuts exhaust, trails and debris to 30%,
   - halves the nuke flash,
   - keeps score popups from floating,
-  - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint) and the thruster flicker.
+  - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle.
 
   The invulnerability pulse stays, because it's a gameplay signal.
 - **No fast flashing:** blinking effects stay at or below 3 Hz. The shield shows its remaining time with a draining ring rather than flashing.
@@ -450,3 +469,6 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
 | Blast | radius / growth time | 92 (large rock diameter) / 0.4 s |
+| Shield | dropped by | first break of each large diamond |
+| Shield | pickup distance / grace after absorbing | ship hit radius + 13 / 0.75 s |
+| Shield | duplicate pickup bonus | 1,000 (flat) |

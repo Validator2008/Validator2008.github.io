@@ -112,6 +112,16 @@
       warnTime: 5             // final seconds flagged as urgent
     },
 
+    // Shield: artifact dropped the first time a large diamond rock breaks.
+    shield: {
+      dropMaterial: 'diamond',
+      dropSize: 'large',      // only the original rock drops it, not its shards
+      radius: 10,             // pickup visual radius
+      pickupRadius: 13,       // added to the ship's hitRadius for pickup
+      graceAfterAbsorb: 0.75, // brief invulnerability after the shield pops
+      duplicateBonus: 1000    // picking one up while already shielded
+    },
+
     streak: {
       window: 2.0,          // seconds between destructions to keep a streak
       step: 1,              // multiplier increase per chained destruction
@@ -180,6 +190,7 @@
       buoys: [],
       blasts: [],
       nukes: 0,
+      shieldPickups: [],
       gameOverTimer: -1,
       events: []
     };
@@ -194,7 +205,8 @@
       angle: TUNING.ship.startAngle,
       alive: true,
       invulnerable: 0,
-      thrusting: false
+      thrusting: false,
+      shield: false
     };
   }
 
@@ -409,7 +421,7 @@
       var s = state.ship;
       if (s.alive && s.invulnerable <= 0) {
         r2 = bl.radius + TUNING.ship.hitRadius;
-        if (wrappedDist2(bl.x, bl.y, s.x, s.y) <= r2 * r2) killShip(state);
+        if (wrappedDist2(bl.x, bl.y, s.x, s.y) <= r2 * r2) hurtShip(state, 'blast');
       }
       // Alien (counts as shot down) and other buoys (chain reaction).
       if (alienHits(state, bl.x, bl.y, bl.radius)) destroyAlien(state, true);
@@ -531,6 +543,12 @@
       x: rock.x, y: rock.y, vx: rock.vx, vy: rock.vy,
       points: points, mult: mult, byShip: !awardPoints
     });
+    var sc = TUNING.shield;
+    if (rock.material === sc.dropMaterial && rock.size === sc.dropSize) {
+      var sp = { id: state.nextId++, x: rock.x, y: rock.y };
+      state.shieldPickups.push(sp);
+      state.events.push({ type: 'shieldDrop', id: sp.id, x: sp.x, y: sp.y });
+    }
 
     var children = [];
     if (def.splitInto) {
@@ -547,6 +565,48 @@
       }
     }
     return children;
+  }
+
+  // Something lethal touched the ship: a shield absorbs it, otherwise a life
+  // is lost. Returns true if the ship was destroyed.
+  function hurtShip(state, cause) {
+    var s = state.ship;
+    if (s.shield) {
+      s.shield = false;
+      s.invulnerable = Math.max(s.invulnerable, TUNING.shield.graceAfterAbsorb);
+      state.events.push({ type: 'shieldAbsorbed', cause: cause, x: s.x, y: s.y });
+      return false;
+    }
+    killShip(state);
+    return true;
+  }
+
+  function pickUpShields(state) {
+    var s = state.ship;
+    if (!s.alive) return;
+    var r = TUNING.ship.hitRadius + TUNING.shield.pickupRadius;
+    for (var i = 0; i < state.shieldPickups.length; i++) {
+      var p = state.shieldPickups[i];
+      if (p.dead || wrappedDist2(s.x, s.y, p.x, p.y) > r * r) continue;
+      p.dead = true;
+      if (s.shield) {
+        state.score += TUNING.shield.duplicateBonus;
+        state.events.push({ type: 'shieldBonus', x: p.x, y: p.y, points: TUNING.shield.duplicateBonus });
+      } else {
+        s.shield = true;
+        state.events.push({ type: 'shieldEquipped', x: p.x, y: p.y });
+      }
+    }
+    state.shieldPickups = state.shieldPickups.filter(function (o) { return !o.dead; });
+  }
+
+  // Shields (equipped and uncollected) last only until the wave is completed.
+  function clearShields(state) {
+    if (state.ship.shield) {
+      state.ship.shield = false;
+      state.events.push({ type: 'shieldLost', reason: 'waveClear' });
+    }
+    state.shieldPickups = [];
   }
 
   function killShip(state) {
@@ -726,18 +786,19 @@
         var sr = rock.radius * cfg.rocks.hitScale + cfg.ship.hitRadius;
         if (wrappedDist2(s.x, s.y, rock.x, rock.y) <= sr * sr) {
           destroyRock(state, rock, Math.atan2(rock.y - s.y, rock.x - s.x), false);
-          killShip(state);
+          hurtShip(state, 'rock');
           break;
         }
       }
     }
     if (s.alive && s.invulnerable <= 0 && alienHits(state, s.x, s.y, cfg.ship.hitRadius)) {
       destroyAlien(state, false);
-      killShip(state);
+      hurtShip(state, 'alien');
     }
 
     // Buoy pickup, then shockwaves.
     pickUpBuoys(state);
+    pickUpShields(state);
     updateBlasts(state, dt);
     state.buoys = state.buoys.filter(function (o) { return !o.dead; });
 
@@ -779,6 +840,7 @@
       if (state.waveTimer < 0) {
         state.waveTimer = cfg.waves.clearDelay;
         state.events.push({ type: 'waveClear', wave: state.wave });
+        clearShields(state);
       } else {
         state.waveTimer -= dt;
         if (state.waveTimer <= 0) startWave(state);
