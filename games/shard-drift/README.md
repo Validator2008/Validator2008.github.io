@@ -47,7 +47,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 - **Drift:** your ship keeps drifting after you release thrust. Plan your turns early.
 - **Streaks:** chain your hits. Destroying rocks within two seconds of each other raises the multiplier up to ×3.
-- **Diamonds:** these pale blue rocks are rare. They take two shots but are worth 50% more.
+- **Diamonds:** these pale blue rocks are rare, but every wave has at least one. They take two shots but are worth 50% more.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
@@ -86,12 +86,15 @@ A large rock splits into two medium rocks, a medium splits into two small rocks,
 
 Each large rock gets a material when its wave spawns. Its fragments inherit that material.
 
-| Material | Chance | Shots to break | Points | Look |
+| Material | Drawn chance | Shots to break | Points | Look |
 |---|---|---|---|---|
 | Stone | ≈ 30% | 1 | base | Charcoal with amber seams |
 | Iron | ≈ 30% | 1 | base | Blue-grey steel with rust seams |
 | Copper | ≈ 30% | 1 | base | Reddish copper with verdigris (green) seams |
 | Diamond | ≈ 10% (rarest) | 2 (every size) | base × 1.5 | Pale ice-blue crystal, white seams and a glint |
+
+- **At least one diamond per wave:** if the draw gives a wave no diamond, one of its large rocks, chosen at random, becomes a diamond instead. So every wave has a shield to win (see 2.12).
+  - Counting the guaranteed one, about 17% of large rocks over a run are diamonds (more in the small early waves). Diamond is still the rarest, and the other three stay equally likely.
 
 - **The first hit on a diamond chips it:** you see a flash, sparks and fracture lines, and hear a "tink".
   - A chip scores nothing, doesn't split the rock and doesn't affect the streak.
@@ -107,6 +110,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 ### 2.6 Waves
 
 - **Size:** wave 1 has **4 large rocks**. Each later wave adds one more, up to **9**.
+- **Diamond guarantee:** every wave has at least **one diamond** among its large rocks (see 2.4).
 - **Speed:** rocks drift faster each wave, by **+7%** per wave, up to **1.6×** the base speed.
 - **Safe spawning:** new rocks spawn away from the ship (and away from the respawn point if the ship is down), so you have time to react.
 - **Between waves:** when the last fragment is gone, a "Wave N clear" banner and chime play, and the next wave starts **2 seconds** later.
@@ -471,6 +475,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Rocks | base drift speed (u/s) | 30–56 / 50–90 / 78–132 |
 | Rocks | points | 30 / 75 / 150 |
 | Materials | weights (stone / iron / copper / diamond) | 1 / 1 / 1 / 0.35 |
+| Waves | guaranteed diamonds per wave (`minDiamonds`) | 1 |
 | Materials | diamond hits / points scale | 2 / ×1.5 |
 | Waves | rocks | 4 + 1 per wave, max 9 |
 | Waves | speed scaling | +7% per wave, cap ×1.6 |

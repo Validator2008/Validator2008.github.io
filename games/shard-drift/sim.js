@@ -53,7 +53,7 @@
         stone:   { weight: 1,    hits: 1, pointsScale: 1 },
         iron:    { weight: 1,    hits: 1, pointsScale: 1 },
         copper:  { weight: 1,    hits: 1, pointsScale: 1 },
-        diamond: { weight: 0.35, hits: 2, pointsScale: 1.5 }  // rarest: ≈ 10% of large rocks
+        diamond: { weight: 0.35, hits: 2, pointsScale: 1.5 }  // rarest: ≈ 10% of draws (waves.minDiamonds tops it up)
       },
       splitCount: 2,
       hitScale: 0.9,        // collision circle relative to drawn radius
@@ -68,7 +68,8 @@
       speedStepPerWave: 0.07, // drift speed multiplier added each wave
       speedCap: 1.6,          // drift speed multiplier ceiling
       spawnClearance: 260,    // min distance from the ship for new large rocks
-      clearDelay: 2.0         // pause between a wave clear and the next wave
+      clearDelay: 2.0,        // pause between a wave clear and the next wave
+      minDiamonds: 1          // guaranteed diamond rocks per wave, if the draw gives fewer
     },
 
     lives: {
@@ -290,6 +291,16 @@
     var avoid = state.ship.alive
       ? [{ x: state.ship.x, y: state.ship.y }]
       : [{ x: state.ship.x, y: state.ship.y }, { x: W / 2, y: H / 2 }];
+    // Materials are drawn first; if the draw gives too few diamonds, random
+    // non-diamond rocks are upgraded so every wave has its guaranteed share.
+    var materials = [];
+    for (var m = 0; m < count; m++) materials.push(pickMaterial(state.rng));
+    var need = Math.min(count, TUNING.waves.minDiamonds) -
+      materials.filter(function (k) { return k === 'diamond'; }).length;
+    while (need > 0) {
+      var pick = Math.floor(state.rng() * count);
+      if (materials[pick] !== 'diamond') { materials[pick] = 'diamond'; need--; }
+    }
     for (var i = 0; i < count; i++) {
       var x = 0, y = 0, best = null, bestD = -1;
       for (var tries = 0; tries < 60; tries++) {
@@ -302,7 +313,7 @@
         if (minD > bestD) { bestD = minD; best = { x: x, y: y }; }
         if (minD >= clearance * clearance) break;
       }
-      addRock(state, 'large', best.x, best.y, state.rng() * Math.PI * 2, scale);
+      addRock(state, 'large', best.x, best.y, state.rng() * Math.PI * 2, scale, materials[i]);
     }
     state.events.push({ type: 'waveStart', wave: state.wave, rocks: count });
   }
