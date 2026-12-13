@@ -129,7 +129,20 @@
       radius: 10,             // pickup visual radius
       pickupRadius: 13,       // added to the ship's hitRadius for pickup
       graceAfterAbsorb: 0.75, // brief invulnerability after the shield pops
-      duplicateBonus: 1000    // picking one up while already shielded
+      duplicateBonus: 1000,   // picking one up while already shielded
+      // Which shield the diamond drops, by weight: the electric shield or the
+      // kinetic halo.
+      kinds: { electric: 1, halo: 1 }
+    },
+
+    // Kinetic halo: small diamonds orbiting the ship. Each one delivers a
+    // shot-equivalent hit to the first rock it touches, then is used up.
+    halo: {
+      count: 3,               // diamonds, spaced evenly around the orbit
+      orbitRadius: 36,        // close orbit, just outside the electric shield
+      period: 2,              // seconds per revolution
+      hitRadius: 6,           // each diamond's collision radius
+      duplicateBonus: 1000    // picking one up while the halo is full
     },
 
     // Repair meter: kills fill it; when full the player gains a life.
@@ -233,7 +246,8 @@
       invulnerable: 0,
       thrusting: false,
       shield: false,
-      rapidFire: 0            // seconds of rapid fire left
+      rapidFire: 0,           // seconds of rapid fire left
+      halo: null              // { angle, slots: [true, …] } while equipped
     };
   }
 
@@ -475,15 +489,9 @@
   }
 
   function pickBuoyKind(rng) {
-    var kinds = TUNING.buoy.kinds, total = 0, k;
-    for (k in kinds) total += kinds[k];
-    var roll = rng() * total;
-    for (k in kinds) {
-      roll -= kinds[k];
-      if (roll < 0) return k;
-    }
-    return k;
+    return pickWeighted(rng, TUNING.buoy.kinds);
   }
+
 
   function pickUpBuoys(state) {
     var s = state.ship;
@@ -608,9 +616,9 @@
     if (rockUnits) addRepair(state, rockUnits, rock.x, rock.y);
     var sc = TUNING.shield;
     if (rock.material === sc.dropMaterial && rock.size === sc.dropSize) {
-      var sp = { id: state.nextId++, x: rock.x, y: rock.y };
+      var sp = { id: state.nextId++, x: rock.x, y: rock.y, kind: pickWeighted(state.rng, sc.kinds) };
       state.shieldPickups.push(sp);
-      state.events.push({ type: 'shieldDrop', id: sp.id, x: sp.x, y: sp.y });
+      state.events.push({ type: 'shieldDrop', id: sp.id, x: sp.x, y: sp.y, kind: sp.kind });
     }
 
     var children = [];
@@ -644,6 +652,60 @@
     return true;
   }
 
+  function pickWeighted(rng, weights) {
+    var total = 0, k;
+    for (k in weights) total += weights[k];
+    var roll = rng() * total;
+    for (k in weights) {
+      roll -= weights[k];
+      if (roll < 0) return k;
+    }
+    return k;
+  }
+
+  // World positions of the halo's remaining diamonds (slot index kept, so
+  // the survivors stay where they were on the orbit).
+  function haloPositions(ship) {
+    var hc = TUNING.halo, out = [];
+    if (!ship.halo) return out;
+    for (var k = 0; k < ship.halo.slots.length; k++) {
+      if (!ship.halo.slots[k]) continue;
+      var a = ship.halo.angle + k * Math.PI * 2 / ship.halo.slots.length;
+      out.push({ slot: k, angle: a,
+        x: wrapCoord(ship.x + Math.cos(a) * hc.orbitRadius, W),
+        y: wrapCoord(ship.y + Math.sin(a) * hc.orbitRadius, H) });
+    }
+    return out;
+  }
+
+  // Each halo diamond that touches a rock hits it once, like a shot (scored,
+  // splits it or chips a diamond), and is used up. One diamond per rock per
+  // step; only rocks that existed at the start of the step are hit.
+  function haloHits(state, rockCount) {
+    var s = state.ship, hc = TUNING.halo;
+    var pos = haloPositions(s);
+    var struck = {};
+    for (var i = 0; i < pos.length; i++) {
+      var d = pos[i];
+      for (var j = 0; j < rockCount; j++) {
+        var rock = state.rocks[j];
+        if (rock.dead || struck[rock.id]) continue;
+        var rr = rock.radius * TUNING.rocks.hitScale + hc.hitRadius;
+        if (wrappedDist2(d.x, d.y, rock.x, rock.y) > rr * rr) continue;
+        struck[rock.id] = true;
+        s.halo.slots[d.slot] = false;
+        var left = s.halo.slots.filter(Boolean).length;
+        state.events.push({ type: 'haloHit', x: d.x, y: d.y, rockId: rock.id, left: left });
+        hitRock(state, rock, d.angle, d.x, d.y);
+        break;
+      }
+    }
+    if (s.halo && !s.halo.slots.some(Boolean)) {
+      s.halo = null;
+      state.events.push({ type: 'haloLost', reason: 'spent' });
+    }
+  }
+
   function pickUpShields(state) {
     var s = state.ship;
     if (!s.alive) return;
@@ -652,9 +714,22 @@
       var p = state.shieldPickups[i];
       if (p.dead || wrappedDist2(s.x, s.y, p.x, p.y) > r * r) continue;
       p.dead = true;
-      if (s.shield) {
+      if (p.kind === 'halo') {
+        var hc = TUNING.halo;
+        var left = s.halo ? s.halo.slots.filter(Boolean).length : 0;
+        if (left >= hc.count) {
+          state.score += hc.duplicateBonus;
+          state.events.push({ type: 'shieldBonus', kind: 'halo', x: p.x, y: p.y, points: hc.duplicateBonus });
+        } else {
+          // New halo, or a worn one restored to full (keeping its rotation).
+          var slots = [];
+          for (var k = 0; k < hc.count; k++) slots.push(true);
+          s.halo = { angle: s.halo ? s.halo.angle : 0, slots: slots };
+          state.events.push({ type: 'haloEquipped', x: p.x, y: p.y, refill: left > 0 });
+        }
+      } else if (s.shield) {
         state.score += TUNING.shield.duplicateBonus;
-        state.events.push({ type: 'shieldBonus', x: p.x, y: p.y, points: TUNING.shield.duplicateBonus });
+        state.events.push({ type: 'shieldBonus', kind: 'electric', x: p.x, y: p.y, points: TUNING.shield.duplicateBonus });
       } else {
         s.shield = true;
         state.events.push({ type: 'shieldEquipped', x: p.x, y: p.y });
@@ -673,6 +748,10 @@
       state.events.push({ type: 'shieldLost', reason: 'waveClear' });
     }
     state.shieldPickups = [];
+    if (state.ship.halo) {
+      state.ship.halo = null;
+      state.events.push({ type: 'haloLost', reason: 'waveClear' });
+    }
     if (state.ship.rapidFire > 0) {
       state.ship.rapidFire = 0;
       state.events.push({ type: 'rapidFireEnd', reason: 'waveClear' });
@@ -703,6 +782,10 @@
     var s = state.ship;
     s.alive = false;
     s.thrusting = false;
+    if (s.halo) {
+      s.halo = null;
+      state.events.push({ type: 'haloLost', reason: 'shipLost' });
+    }
     if (s.rapidFire > 0) {
       s.rapidFire = 0; // the overclocked gun is lost with the ship
       state.events.push({ type: 'rapidFireEnd', reason: 'shipLost' });
@@ -806,6 +889,7 @@
       s.x = wrapCoord(s.x + s.vx * dt, W);
       s.y = wrapCoord(s.y + s.vy * dt, H);
       if (s.invulnerable > 0) s.invulnerable = Math.max(0, s.invulnerable - dt);
+      if (s.halo) s.halo.angle = (s.halo.angle + dt * Math.PI * 2 / cfg.halo.period) % (Math.PI * 2);
       if (s.rapidFire > 0) {
         s.rapidFire = Math.max(0, s.rapidFire - dt);
         if (s.rapidFire === 0) state.events.push({ type: 'rapidFireEnd', reason: 'expired' });
@@ -908,6 +992,9 @@
       }
     }
 
+    // Kinetic halo vs rocks (before the ship, so it can protect it).
+    if (s.alive && s.halo) haloHits(state, rockCount);
+
     // Ship vs rocks.
     if (s.alive && s.invulnerable <= 0) {
       for (j = 0; j < rockCount; j++) {
@@ -1005,6 +1092,7 @@
     destroyRock: destroyRock,
     addRepair: addRepair,
     findSafePoint: findSafePoint,
+    haloPositions: haloPositions,
     waveRockCount: waveRockCount,
     waveSpeedScale: waveSpeedScale,
     wrapCoord: wrapCoord,

@@ -61,6 +61,8 @@
     shield: '#7ab8ff',
     shieldArc: '#e4f3ff',
     shotGlow: 'rgba(140, 190, 255, 0.55)',
+    halo: '#9fe8ff',
+    haloRim: '#ffffff',
     rapid: '#ff6bd6',
     rapidCore: '#ffe3f6',
     rapidGlow: 'rgba(255, 107, 214, 0.5)'
@@ -304,6 +306,23 @@
         [o1, o2, lfo].forEach(function (o) { o.start(t); o.stop(t + 0.5); });
         noiseBurst(t, 'highpass', 2500, 0.8, 0.25, 0.3);
       },
+      haloUp: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Three crystalline pings spinning up, one per diamond.
+        [1318.5, 1760, 2349].forEach(function (f, i) {
+          tone(t + i * 0.08, 'sine', f, f * 1.01, 0.12, 0.3);
+          tone(t + i * 0.08, 'triangle', f * 2, f * 2, 0.03, 0.12);
+        });
+      },
+      haloHit: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Bright glassy "clink" on top of the rock impact.
+        tone(t, 'triangle', 3200, 2400, 0.12, 0.12);
+        tone(t, 'sine', 4800, 4100, 0.05, 0.08);
+        noiseBurst(t, 'highpass', 4000, 1, 0.12, 0.08);
+      },
       shieldUp: function () {
         if (!live()) return;
         var t = ctx.currentTime;
@@ -508,6 +527,7 @@
         '<span class="sd-streak-bar"><span data-hud="streak-bar"></span></span>' +
       '</div>' +
       '<div class="sd-stat sd-shield-stat"><span class="sd-label">Shield</span><span class="sd-val" data-hud="shield">–</span></div>' +
+      '<div class="sd-stat sd-halo-stat"><span class="sd-label">Halo</span><span class="sd-val" data-hud="halo">–</span></div>' +
       '<div class="sd-stat sd-rapid-stat"><span class="sd-label">Rapid</span><span class="sd-val" data-hud="rapid">–</span></div>' +
       '<div class="sd-stat sd-nukes"><span class="sd-label">Nukes</span><span class="sd-val" data-hud="nukes">0</span></div>' +
       '<div class="sd-hud-actions">' +
@@ -622,7 +642,8 @@
       streakBar: $('[data-hud="streak-bar"]'),
       nukes: $('[data-hud="nukes"]'),
       shield: $('[data-hud="shield"]'),
-      rapid: $('[data-hud="rapid"]')
+      rapid: $('[data-hud="rapid"]'),
+      halo: $('[data-hud="halo"]')
     };
     var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
     var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
@@ -1120,7 +1141,24 @@
             break;
           case 'shieldDrop':
             audio.shieldDrop();
-            announce('A shield dropped. Fly into it to equip it.');
+            announce(e.kind === 'halo'
+              ? 'A kinetic halo dropped. Fly into it to equip it.'
+              : 'A shield dropped. Fly into it to equip it.');
+            break;
+          case 'haloEquipped':
+            audio.haloUp();
+            popups.push({ x: e.x, y: e.y, t: 0, text: e.refill ? 'HALO RESTORED' : 'KINETIC HALO', hot: true, color: COLORS.halo });
+            announce(e.refill ? 'Kinetic halo restored to ' + T.halo.count + ' diamonds.'
+              : 'Kinetic halo equipped. ' + T.halo.count + ' orbiting diamonds each hit one rock.');
+            break;
+          case 'haloHit':
+            audio.haloHit();
+            sparks(e.x, e.y, 12, COLORS.haloRim);
+            sparks(e.x, e.y, 8, COLORS.halo);
+            if (e.left === 0) announce('Kinetic halo spent.');
+            break;
+          case 'haloLost':
+            if (e.reason === 'waveClear') audio.shieldFade();
             break;
           case 'shieldEquipped':
             audio.shieldUp();
@@ -1130,7 +1168,7 @@
           case 'shieldBonus':
             audio.bonus();
             popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
-            announce('Shield already equipped. ' + e.points + ' bonus points.');
+            announce((e.kind === 'halo' ? 'Kinetic halo already full. ' : 'Shield already equipped. ') + e.points + ' bonus points.');
             break;
           case 'shieldAbsorbed':
             audio.bzzzt();
@@ -1429,6 +1467,10 @@
       var shielded = !!(run && run.ship.alive && run.ship.shield);
       setHud('shield', hud.shield, shielded ? 'ON' : '–');
       root.classList.toggle('sd-has-shield', shielded);
+      var haloLeft = run && run.ship.alive && run.ship.halo ? run.ship.halo.slots.filter(Boolean).length : 0;
+      setHud('halo', hud.halo, haloLeft ? new Array(haloLeft + 1).join('◆') : '–');
+      setHud('haloLabel', hud.halo, haloLeft ? 'Kinetic halo, ' + haloLeft + ' left' : 'No kinetic halo', 'aria-label');
+      root.classList.toggle('sd-has-halo', haloLeft > 0);
       var rapidLeft = run && run.ship.alive ? run.ship.rapidFire : 0;
       setHud('rapid', hud.rapid, rapidLeft > 0 ? Math.ceil(rapidLeft) + 's' : '–');
       root.classList.toggle('sd-has-rapid', rapidLeft > 0);
@@ -1654,7 +1696,10 @@
         drawBlasts();
         if (run.alien) drawAlien(run.alien);
         drawShots();
-        if (run.ship.alive) drawShip(run.ship);
+        if (run.ship.alive) {
+          drawShip(run.ship);
+          if (run.ship.halo) drawHalo(run.ship);
+        }
       } else {
         for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
       }
@@ -2100,7 +2145,97 @@
       ctx.stroke();
     }
 
+    // A small faceted diamond, pointing along +x, drawn at the origin.
+    function haloGem(size) {
+      ctx.beginPath();
+      ctx.moveTo(size, 0);
+      ctx.lineTo(0, size * 0.62);
+      ctx.lineTo(-size * 0.75, 0);
+      ctx.lineTo(0, -size * 0.62);
+      ctx.closePath();
+      var g = ctx.createLinearGradient(-size, -size, size, size);
+      g.addColorStop(0, '#e8fbff');
+      g.addColorStop(0.5, COLORS.halo);
+      g.addColorStop(1, '#4fb6dc');
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.haloRim;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.75, 0); ctx.lineTo(size, 0);
+      ctx.stroke();
+    }
+
+    // Kinetic halo: the remaining diamonds on their orbit, with a faint orbit
+    // line and a short motion trail. Positions come from the simulation.
+    function drawHalo(ship) {
+      var hc = T.halo;
+      forWrapped(ship.x, ship.y, hc.orbitRadius + 12, function (x, y) {
+        ctx.strokeStyle = 'rgba(159, 232, 255, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 7]);
+        ctx.beginPath();
+        ctx.arc(x, y, hc.orbitRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      });
+      Sim.haloPositions(ship).forEach(function (d) {
+        forWrapped(d.x, d.y, 14, function (x, y) {
+          var cx = x - Math.cos(d.angle) * hc.orbitRadius, cy = y - Math.sin(d.angle) * hc.orbitRadius;
+          if (!reducedMotion) {
+            ctx.strokeStyle = 'rgba(159, 232, 255, 0.35)';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(cx, cy, hc.orbitRadius, d.angle - 0.45, d.angle - 0.08);
+            ctx.stroke();
+          }
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(d.angle + Math.PI / 2); // nose along the direction of travel
+          ctx.shadowColor = COLORS.halo;
+          ctx.shadowBlur = 10;
+          haloGem(9);
+          ctx.restore();
+        });
+      });
+    }
+
+    function drawHaloPickup(p) {
+      var t = performance.now() / 1000;
+      var bob = reducedMotion ? 0 : Math.sin(t * 2.4) * 2;
+      var spin = reducedMotion ? 0 : t * Math.PI; // same pace as the real halo
+      forWrapped(p.x, p.y, 24, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y + bob);
+        var g = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+        g.addColorStop(0, 'rgba(232, 251, 255, 0.5)');
+        g.addColorStop(1, 'rgba(159, 232, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(159, 232, 255, 0.4)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        for (var k = 0; k < 3; k++) {
+          var a = spin + k * Math.PI * 2 / 3;
+          ctx.save();
+          ctx.translate(Math.cos(a) * 12, Math.sin(a) * 12);
+          ctx.rotate(a + Math.PI / 2);
+          haloGem(5.5);
+          ctx.restore();
+        }
+        ctx.restore();
+      });
+    }
+
     function drawShieldPickup(p) {
+      if (p.kind === 'halo') { drawHaloPickup(p); return; }
       var t = performance.now() / 1000;
       var bob = reducedMotion ? 0 : Math.sin(t * 2.4) * 2;
       forWrapped(p.x, p.y, 24, function (x, y) {

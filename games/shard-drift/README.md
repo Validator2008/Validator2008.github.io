@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes or overclock your gun, picking up shields from broken diamonds, and filling a repair meter to earn back lost ships.
+A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
@@ -39,7 +39,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 - **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**. Sound starts only after you press Play.
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
-- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Rapid (seconds of rapid fire left) and Nukes.
+- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again**.
 
@@ -52,6 +52,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Rapid fire:** 20 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
+- **Kinetic halo:** its diamonds sweep round you once every 2 seconds. Drift close to a rock to let a diamond smash it, but don't count on it as armour, because rocks can slip between the diamonds.
 - **Shields:** break a large diamond early in a wave to get a shield that lasts the rest of the wave. It only lasts until the wave is cleared, so a shield picked up just before the last rock breaks won't last long.
 
 ---
@@ -116,12 +117,12 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Speed:** rocks drift faster each wave, by **+7%** per wave, up to **1.6×** the base speed.
 - **Safe spawning:** new rocks spawn away from the ship (and away from the respawn point if the ship is down), so you have time to react.
 - **Between waves:** when the last fragment is gone, a "Wave N clear" banner and chime play, and the next wave starts **2 seconds** later.
-- **Each wave starts clean:** completing a wave removes your add-ons, both the shield (see 2.12) and rapid fire (see 2.13). Only **nukes** carry over. Buoys already on screen stay, along with their timers.
+- **Each wave starts clean:** completing a wave removes your add-ons: the electric shield and kinetic halo (see 2.12) and rapid fire (see 2.13). Only **nukes** carry over. Buoys already on screen stay, along with their timers.
 
 ### 2.7 Lives and respawn
 
 - **Lives:** you start with **3 lives** and can hold up to **5**.
-- **Collisions:** hitting a rock costs a life, as does being rammed by the alien or being caught in a buoy blast, unless a shield absorbs the hit (see 2.12).
+- **Collisions:** hitting a rock costs a life, as does being rammed by the alien or being caught in a buoy blast, unless an electric shield absorbs the hit (see 2.12).
   - A rock you crash into still breaks, but scores nothing.
 - **Respawn:** about 1.2 seconds after a crash, the ship respawns at a safe point. The centre is tried first, then a grid of points ordered by distance from the centre.
   - **What counts as safe:** no rock, alien or active blast nearby.
@@ -185,12 +186,18 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Not affected:** fragments the nuke creates aren't hit, and the nuke doesn't affect the alien or buoys.
 - **Carrying nukes:** they stack without a limit and last across lives. A new run starts with none.
 
-### 2.12 Shields
+### 2.12 Shields: electric shield and kinetic halo
 
-- **Where they come from:** each large diamond drops one **Shield** when it breaks for the first time, however it breaks (shot, crash, blast or nuke).
-  - The shield drops where the rock was.
-  - Chipping a diamond doesn't drop one, and neither do its diamond shards when they break. That makes one shield per large diamond.
+- **Where they come from:** each large diamond drops one shield pickup when it breaks for the first time, however it breaks (shot, crash, blast or nuke).
+  - It's an **electric shield** or a **kinetic halo**, 50/50.
+  - The pickup drops where the rock was.
+  - Chipping a diamond doesn't drop one, and neither do its diamond shards when they break. That makes one pickup per large diamond.
   - Shots pass through shield pickups. They can only be collected.
+- **Telling them apart:** the electric shield pickup is a blue crackling orb with a shield emblem. The halo pickup is a pale ring with three little diamonds circling it.
+- **Combining them:** you can have both at once, and both work alongside rapid fire and nukes.
+
+#### Electric shield
+
 - **Pick it up:** fly into it. Your ship becomes surrounded by crackling electric energy, a quiet buzz plays, and the score bar shows **Shield ON**.
 - **What it does:** the shield absorbs **one** hit from a rock, an alien ram or a buoy blast, then disappears with a loud *bzzzzt*.
   - Whatever hit you behaves as it would without a shield, but you keep your life: a rock still breaks with no points, and an alien is destroyed with no points and drops its buoy.
@@ -198,6 +205,17 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Picking up another while shielded:** you get **+1,000** points and nothing else. You still have only one shield, and the bonus isn't multiplied by the streak.
 - **End of the wave:** when the wave is completed, an equipped shield disappears, and so do any shield pickups you didn't collect.
 - **Respawn:** a respawned ship always starts without a shield.
+
+#### Kinetic halo
+
+- **Pick it up:** fly into it. **Three small diamonds** start orbiting your ship, evenly spaced on a close orbit (radius 36, just outside the electric shield), at **one revolution every 2 seconds**. A crystalline chime plays, and the score bar shows **Halo ◆◆◆**.
+- **What it does:** when a diamond touches a rock, it delivers **one hit** to that rock, exactly like a shot, and disappears with a glassy clink.
+  - The hit scores with the streak and fills the repair meter. It splits the rock, or only chips a diamond rock.
+  - The other diamonds keep orbiting in their places, so a halo can hit up to three rocks in total. Each diamond hits one rock, and a rock is hit by at most one diamond at a time.
+  - It only hits rocks. It ignores the alien, buoys and pickups.
+- **It isn't armour:** the diamonds only hit what they touch. A rock that slips between them and reaches the hull still costs a life, or the electric shield if you have one.
+- **Picking up another halo:** if diamonds are missing, the halo is restored to three. If it's already full, you get **+1,000** points instead (not multiplied by the streak).
+- **Ends when:** all three diamonds are used, the wave is completed, or your ship is lost.
 
 ### 2.13 Rapid fire
 
@@ -302,7 +320,7 @@ The design rests on a **strict split between rules and presentation**:
 8. Buoy and shield pickup, then shockwave growth and its hits.
 9. Remove dead shots, rocks and buoys.
 10. Respawn or game-over handling.
-11. Wave clear (which also removes the shield, shield pickups and rapid fire through `clearWaveAddOns()`) and next-wave countdown.
+11. Wave clear (which also removes the shield, kinetic halo, shield pickups and rapid fire through `clearWaveAddOns()`) and next-wave countdown.
 
 ### 3.5 Simulation events
 
@@ -320,7 +338,8 @@ The design rests on a **strict split between rules and presentation**:
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke` or `rapid`) | pings, beeps, pickup chime or overclock whine, "NUKE +1" or "RAPID FIRE" popup, blast effects |
 | `nuke` | a nuke is used | flash, ring, sound, announcement |
 | `rapidFireEnd` | rapid fire runs out, the wave is completed or the ship is lost (`reason`) | power-down sound (not when the ship is lost), announcement (when it runs out) |
-| `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle | chime, "SHIELD" or "+1,000" popup, announcement |
+| `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle (`kind` is `electric` or `halo`) | chime, "SHIELD" or "+1,000" popup, announcement |
+| `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent, wave cleared or ship lost | crystal chime and "KINETIC HALO" popup, clink and sparks, fade |
 | `shieldAbsorbed` | a shield took a hit | *bzzzzt*, electric sparks, small shake, announcement |
 | `shieldLost` | the wave is completed while shielded | fizzle sound |
 | `gameOver` | the run ends | Run over screen |
@@ -381,6 +400,7 @@ The design rests on a **strict split between rules and presentation**:
   - The faceted body is a triangle fan lit from the upper left. Seams are clipped to the outline, and diamonds add fracture lines (once chipped) and a glint.
 - **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
 - **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's claws glow with a pulse under 3 Hz, held steady under reduced motion.
+- **Kinetic halo:** a faint dashed orbit, plus each remaining diamond drawn as a small faceted gem pointing along its direction of travel, with a short motion trail (no trail under reduced motion). Positions come from `Sim.haloPositions()`, so what you see is exactly what collides.
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
 
@@ -520,3 +540,6 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Shield | dropped by | first break of each large diamond |
 | Shield | pickup distance / grace after absorbing | ship hit radius + 13 / 0.75 s |
 | Shield | duplicate pickup bonus | 1,000 (flat) |
+| Shield | pickup kinds (weights) | electric 1 / kinetic halo 1 |
+| Halo | diamonds / orbit radius / period | 3 / 36 / 2 s per revolution |
+| Halo | diamond hit radius / full-halo pickup bonus | 6 / 1,000 (flat) |
