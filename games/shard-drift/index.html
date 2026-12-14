@@ -391,6 +391,19 @@
       -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
       mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
     }
+    .sd-music-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 1;
+      min-height: 32px;
+      padding: 4px 12px;
+      background: rgba(5, 7, 13, 0.55);
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .sd-touch-mode .sd-music-btn { min-height: 36px; padding: 4px 12px; }
+    .sd-music-btn[aria-pressed="true"] { color: #c6ff6b; border-color: rgba(198, 255, 107, 0.45); }
     .sd-rules-btn span { display: inline-block; margin-left: 6px; font-size: 0.75em; transition: transform 0.2s; }
     .sd-rules-btn[aria-expanded="true"] span { transform: rotate(180deg); }
 

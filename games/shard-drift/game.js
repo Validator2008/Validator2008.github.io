@@ -70,7 +70,7 @@
 
   var SHIP_SCALE = 1.35; // ship artwork scale (hitbox is TUNING.ship.hitRadius)
 
-  var STORAGE_KEYS = { best: 'shardDrift.best', muted: 'shardDrift.muted' };
+  var STORAGE_KEYS = { best: 'shardDrift.best', muted: 'shardDrift.muted', music: 'shardDrift.titleMusic' };
 
   // ── Storage (survives being unavailable, e.g. blocked or private mode) ──
   var storage = (function () {
@@ -193,6 +193,176 @@
       return f;
     }
 
+    // ── Title music ─────────────────────────────────────────────────────
+    // An original looping "alien action" track, synthesised like everything
+    // else. Notes are scheduled a little ahead of the audio clock from the
+    // page's animation loop (musicTick), so it needs no timers and stops
+    // with the loop. 132 BPM, 16th-note grid, 8 bars in E Phrygian/minor.
+    var M = {
+      bpm: 132,
+      volume: 0.42,           // relative to the master volume
+      lookahead: 0.3,         // seconds scheduled ahead of the audio clock
+      steps: 128,             // 8 bars × 16
+      // Per bar: bass root and arpeggio chord (MIDI notes).
+      roots: [40, 40, 41, 38, 36, 36, 33, 35],            // E E F D C C A B
+      chords: [[64, 67, 71, 76], [64, 67, 71, 76], [65, 69, 72, 77], [62, 65, 69, 74],
+               [60, 64, 67, 72], [60, 64, 67, 72], [57, 60, 64, 69], [59, 63, 66, 71]],
+      // Theremin lead: [step in bar, MIDI note, length in steps].
+      lead: [
+        [[0, 71, 6], [6, 72, 2], [8, 71, 4], [12, 67, 4]],
+        [[0, 64, 10], [12, 65, 4]],
+        [[0, 69, 6], [6, 72, 2], [8, 77, 8]],
+        [[0, 74, 4], [4, 72, 4], [8, 69, 8]],
+        [[0, 67, 6], [6, 71, 2], [8, 72, 8]],
+        [[0, 76, 4], [4, 74, 4], [8, 72, 4], [12, 71, 4]],
+        [[0, 69, 12], [12, 72, 4]],
+        [[0, 71, 8], [8, 75, 4], [12, 78, 4]]
+      ],
+      kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0],
+      snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+      bassOct: [0, 0, 12, 0, 0, 12, 0, 12, 0, 0, 12, 0, 0, 12, 7, 12]
+    };
+    var music = null; // { gain, arpFilter, leadOsc, leadGain, vibDepth, step, time, loop }
+
+    function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+    function mVoice(t0, type, freq, peak, decay, dest, glideTo) {
+      var o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t0);
+      if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t0 + decay);
+      var g = ctx.createGain();
+      env(g, t0, peak, 0.004, decay);
+      o.connect(g); g.connect(dest);
+      o.start(t0);
+      o.stop(t0 + decay + 0.05);
+      return o;
+    }
+
+    function mNoise(t0, type, freq, q, peak, decay, dest) {
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      var f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = q;
+      var g = ctx.createGain();
+      env(g, t0, peak, 0.002, decay);
+      src.connect(f); f.connect(g); g.connect(dest);
+      src.start(t0, Math.random() * 0.5);
+      src.stop(t0 + decay + 0.05);
+    }
+
+    function scheduleStep(n, t) {
+      var stepDur = 60 / M.bpm / 4;
+      var bar = Math.floor(n / 16), s = n % 16, out = music.gain;
+      var intro = music.loop === 0 && bar < 2; // first two bars: bass and hats only
+
+      // Drums.
+      if (M.kick[s] && !intro) {
+        mVoice(t, 'sine', 150, 0.9, 0.22, out, 42);
+        mNoise(t, 'lowpass', 900, 0.7, 0.12, 0.02, out);
+      }
+      if (M.snare[s] && !intro) {
+        mNoise(t, 'bandpass', 1900, 0.8, s === 15 ? 0.18 : 0.42, 0.15, out);
+        mVoice(t, 'triangle', 230, 0.16, 0.08, out, 160);
+      }
+      if (s % 2 === 0 || s === 15) mNoise(t, 'highpass', 7500, 0.8, s === 14 ? 0.12 : 0.06, s === 14 ? 0.16 : 0.035, out);
+
+      // Bass: pulsing 16ths with octave jumps, through a resonant lowpass.
+      var bf = mtof(M.roots[bar] + M.bassOct[s]);
+      var bo = ctx.createOscillator();
+      bo.type = 'sawtooth';
+      bo.frequency.value = bf;
+      var lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.Q.value = 7;
+      lp.frequency.setValueAtTime(1400, t);
+      lp.frequency.exponentialRampToValueAtTime(220, t + stepDur * 0.9);
+      var bg = ctx.createGain();
+      env(bg, t, s % 4 === 0 ? 0.3 : 0.2, 0.003, stepDur * 0.95);
+      bo.connect(lp); lp.connect(bg); bg.connect(out);
+      bo.start(t); bo.stop(t + stepDur + 0.05);
+
+      // Arpeggio: up-down through the bar's chord, swept by a slow filter.
+      var chord = M.chords[bar];
+      var order = [0, 1, 2, 3, 2, 1, 2, 3];
+      var sweep = 1500 + 1300 * Math.sin(n / M.steps * Math.PI * 2);
+      music.arpFilter.frequency.setValueAtTime(sweep, t);
+      if (!intro) mVoice(t, 'square', mtof(chord[order[s % 8]] + (s >= 8 ? 12 : 0)), 0.045, stepDur * 0.8, music.arpFilter);
+
+      // Theremin lead: one oscillator gliding between notes, with vibrato.
+      if (!intro) {
+        var notes = M.lead[bar];
+        for (var i = 0; i < notes.length; i++) {
+          if (notes[i][0] !== s) continue;
+          var f = mtof(notes[i][1]);
+          music.leadOsc.frequency.setTargetAtTime(f, t, 0.035);
+          music.vibDepth.gain.setTargetAtTime(f * 0.014, t, 0.1);
+          music.leadGain.gain.setTargetAtTime(0.16, t, 0.03);
+          music.leadGain.gain.setTargetAtTime(0.05, t + notes[i][2] * stepDur - 0.06, 0.05);
+        }
+      }
+
+      // Alien warble every four bars.
+      if (s === 0 && bar % 4 === 0 && !intro) {
+        var w = mVoice(t, 'sine', 2600, 0.05, 1.3, out, 260);
+        var wl = ctx.createOscillator(); wl.frequency.value = 11;
+        var wd = ctx.createGain(); wd.gain.value = 140;
+        wl.connect(wd); wd.connect(w.frequency);
+        wl.start(t); wl.stop(t + 1.4);
+      }
+    }
+
+    function musicStart() {
+      if (!ctx || music) return;
+      var t = ctx.currentTime;
+      var gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(M.volume, t + 1.2);
+      gain.connect(master);
+      var arpFilter = ctx.createBiquadFilter();
+      arpFilter.type = 'lowpass'; arpFilter.Q.value = 4; arpFilter.frequency.value = 1500;
+      arpFilter.connect(gain);
+      var leadOsc = ctx.createOscillator();
+      leadOsc.type = 'sine';
+      leadOsc.frequency.value = mtof(71);
+      var vib = ctx.createOscillator(); vib.frequency.value = 5.6;
+      var vibDepth = ctx.createGain(); vibDepth.gain.value = 6;
+      vib.connect(vibDepth); vibDepth.connect(leadOsc.frequency);
+      var leadTone = ctx.createBiquadFilter();
+      leadTone.type = 'lowpass'; leadTone.frequency.value = 2600;
+      var leadGain = ctx.createGain(); leadGain.gain.value = 0;
+      leadOsc.connect(leadTone); leadTone.connect(leadGain); leadGain.connect(gain);
+      leadOsc.start(t); vib.start(t);
+      music = { gain: gain, arpFilter: arpFilter, leadOsc: leadOsc, vib: vib, leadGain: leadGain,
+        vibDepth: vibDepth, step: 0, time: t + 0.06, loop: 0 };
+    }
+
+    function musicStop(fade) {
+      if (!music) return;
+      fade = fade == null ? 0.8 : fade;
+      if (ctx) {
+        var t = ctx.currentTime;
+        music.gain.gain.cancelScheduledValues(t);
+        music.gain.gain.setValueAtTime(Math.max(music.gain.gain.value, 0.0001), t);
+        music.gain.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+        try { music.leadOsc.stop(t + fade + 0.05); music.vib.stop(t + fade + 0.05); } catch (e) { /* stopped */ }
+      }
+      music = null;
+    }
+
+    function musicTick() {
+      if (!music || !ctx || ctx.state !== 'running') return;
+      var stepDur = 60 / M.bpm / 4;
+      var now = ctx.currentTime;
+      // After a long stall, skip ahead rather than play a burst of late notes.
+      if (music.time < now - 0.1) music.time = now + 0.05;
+      while (music.time < now + M.lookahead) {
+        scheduleStep(music.step, music.time);
+        music.time += stepDur;
+        music.step = (music.step + 1) % M.steps;
+        if (music.step === 0) music.loop++;
+      }
+    }
+
     function tone(t0, type, f0, f1, peak, decay) {
       var o = ctx.createOscillator();
       o.type = type;
@@ -207,6 +377,11 @@
 
     return {
       ensure: ensure,
+      musicStart: musicStart,
+      musicStop: musicStop,
+      musicTick: musicTick,
+      get musicPlaying() { return !!music; },
+      get running() { return !!ctx && ctx.state === 'running'; },
       shot: function () {
         if (!live()) return;
         var t = ctx.currentTime;
@@ -416,6 +591,7 @@
           try { ctx.close(); } catch (e) { /* already closed */ }
         }
         ctx = null; master = null; thrustGain = null; alienGain = null; shieldGain = null;
+        music = null;
       }
     };
   }
@@ -546,6 +722,8 @@
         '<div class="sd-focus-hint" aria-hidden="true">Click the arena to use the keyboard</div>' +
 
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
+          '<button type="button" class="sd-btn sd-btn-small sd-music-btn" data-action="music" aria-pressed="false">' +
+            '<span aria-hidden="true">♪</span> <span data-text="music">Play music</span></button>' +
           '<div class="sd-card">' +
             '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
             '<canvas class="sd-hero" aria-hidden="true"></canvas>' +
@@ -561,6 +739,7 @@
               '<button type="button" class="sd-btn sd-primary" data-action="play">Play</button>' +
               '<button type="button" class="sd-btn sd-rules-btn" data-action="rules" aria-haspopup="dialog" aria-expanded="false">Rules &amp; guide <span aria-hidden="true">▾</span></button>' +
             '</div>' +
+
           '</div>' +
         '</div>' +
 
@@ -658,6 +837,10 @@
     var best = parseInt(storage.get(STORAGE_KEYS.best), 10) || 0;
     var muted = storage.get(STORAGE_KEYS.muted) === '1';
     var audio = createAudio(muted);
+    // Title music preference (on unless the player turned it off). Browsers
+    // only allow sound after a user gesture, so it starts on the first click,
+    // tap or key press on the page while the title screen is showing.
+    var musicOn = storage.get(STORAGE_KEYS.music) !== '0';
     var mode = 'ready';          // 'ready' | 'playing' | 'paused' | 'over'
     var run = null;
     var rafId = 0;
@@ -852,6 +1035,7 @@
             startRun();
             break;
           case 'rules': openRules(); break;
+          case 'music': toggleTitleMusic(); break;
           case 'rules-close': closeRules(); break;
           case 'resume': resume(); break;
           case 'pause':
@@ -953,6 +1137,7 @@
         stopLoop();
       } else {
         pageHidden = false;
+        if (mode === 'ready' && audio.musicPlaying) audio.ensure(); // title music carries on
         startLoop(); // paused runs render one frame and wait for Resume
       }
     });
@@ -964,6 +1149,7 @@
       clearInputs();
       stopLoop();
       audio.close();
+      updateMusicButton();
     });
     on(window, 'pageshow', function (e) {
       if (e.persisted) {
@@ -991,6 +1177,7 @@
 
     function startRun() {
       audio.ensure(); // inside the click gesture
+      audio.musicStop(0.8); // title music fades out as the run begins
       run = Sim.createRun();
       particles.length = 0;
       popups.length = 0;
@@ -1077,11 +1264,56 @@
       }
     }
 
+    // ── Title music ────────────────────────────────────────────────────────
+    var musicBtn = $('[data-action="music"]');
+    var musicLabel = $('[data-text="music"]');
+
+    function startTitleMusic() {
+      if (mode !== 'ready' || !musicOn || muted || destroyed || pageHidden) return;
+      if (!audio.ensure()) return;
+      audio.musicStart();
+      updateMusicButton();
+    }
+    function toggleTitleMusic() {
+      if (audio.musicPlaying) {
+        musicOn = false;
+        audio.musicStop(0.4);
+      } else {
+        musicOn = true;
+        if (muted) setMuted(false);
+        startTitleMusic();
+      }
+      storage.set(STORAGE_KEYS.music, musicOn ? '1' : '0');
+      updateMusicButton();
+    }
+    function updateMusicButton() {
+      var playing = audio.musicPlaying;
+      musicBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      musicLabel.textContent = playing ? 'Music on' : musicOn && !muted ? 'Play music' : 'Music off';
+      musicBtn.setAttribute('aria-label', playing ? 'Title music on. Turn off' : 'Title music off. Turn on');
+    }
+    // First interaction anywhere on the page starts the music, except a press
+    // of Play itself (that starts the game, which has no music).
+    function onFirstGesture(e) {
+      if (mode !== 'ready' || audio.musicPlaying || !musicOn || muted) return;
+      var t = e.target;
+      if (t && t.closest && t.closest('[data-action="play"], [data-action="music"]')) return;
+      if (e.type === 'keydown') {
+        if (e.key === 'Escape' || e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+        var a = document.activeElement;
+        if (a && a.closest && a.closest('[data-action="play"]') && (e.key === 'Enter' || e.key === ' ')) return;
+      }
+      startTitleMusic();
+    }
+    on(window, 'pointerdown', onFirstGesture, { capture: true });
+    on(window, 'keydown', onFirstGesture, { capture: true });
+
     function setMuted(m) {
       muted = m;
       storage.set(STORAGE_KEYS.muted, m ? '1' : '0');
       audio.setMuted(m);
       updateMuteButton();
+      updateMusicButton();
     }
     function updateMuteButton() {
       muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
@@ -1410,7 +1642,10 @@
       } else if (mode === 'over' || mode === 'ready') {
         updateEffects(dt); // let the last debris settle
       }
-      if (mode === 'ready') drawHero(dt);
+      if (mode === 'ready') {
+        drawHero(dt);
+        audio.musicTick();
+      }
 
       render();
       updateHud();
@@ -2429,6 +2664,7 @@
 
     // ── Boot ───────────────────────────────────────────────────────────────
     updateMuteButton();
+    updateMusicButton();
     showOverlay('ready');
     resize();
     updateHud();

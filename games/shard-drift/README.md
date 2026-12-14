@@ -37,7 +37,9 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 ### Screens
 
-- **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**. Sound starts only after you press Play.
+- **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**.
+  - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
+  - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
 - **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
@@ -231,7 +233,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 ### 2.14 Personal best and settings
 
-- **Saved locally:** the personal best and the mute setting are saved in the browser's local storage.
+- **Saved locally:** the personal best, the mute setting and the title-music setting are saved in the browser's local storage.
 - **Without local storage:** the game still works, but the values only last for the session.
 
 ---
@@ -409,6 +411,11 @@ The design rests on a **strict split between rules and presentation**:
 - **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
 - **Continuous sounds:** the thruster rumble, the alien hum and the shield buzz are loops that run constantly and are switched on and off with gain nodes. The shield buzz is a sawtooth through a bandpass filter, chopped by a fast tremolo.
+- **Title music:** an original looping track synthesised in code: 132 BPM, eight bars in E Phrygian/minor, about 14.5 seconds per loop.
+  - **Parts:** kick, snare and hi-hats from tones and filtered noise; a pulsing 16th-note sawtooth bass through a resonant lowpass; a square-wave arpeggio through a slowly sweeping filter; a theremin-style sine lead that glides between notes with vibrato; and an "alien warble" sweep every four bars. The first two bars play bass and hats only, as an intro.
+  - **Scheduling:** notes are queued 0.3 s ahead of the audio clock from the animation loop (`audio.musicTick()`), so it uses no timers. If the loop stalls, it skips ahead instead of playing a burst of late notes.
+  - **Routing:** it goes through its own gain node into the master gain, so **Mute** silences it too. Turning the music on with the title button also unmutes.
+  - **When it plays:** it starts on the first page interaction while the title screen is showing (a capture-phase `pointerdown`/`keydown` listener that ignores **Play**), fades over 0.8 s when a run starts, keeps playing while the Rules & guide panel is open, and stops with the context when the tab is hidden or the page is left.
 - **Pausing and leaving:** pausing or hiding the tab suspends the context. Leaving the page (`pagehide`) or calling `destroy()` closes it.
 - **Mute:** sets the master gain to 0 and is saved.
 
