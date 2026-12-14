@@ -65,7 +65,15 @@
     haloRim: '#ffffff',
     rapid: '#ff6bd6',
     rapidCore: '#ffe3f6',
-    rapidGlow: 'rgba(255, 107, 214, 0.5)'
+    rapidGlow: 'rgba(255, 107, 214, 0.5)',
+    missile: '#ff8a2a',
+    crate: '#4b5a2e',
+    crateDark: '#2c3519',
+    crateEdge: '#9aa86a',
+    missileBody: '#e9edf5',
+    missileNose: '#ff4a3d',
+    crosshair: '#ff4a3d',
+    smoke: '#b9c0cc'
   };
 
   var SHIP_SCALE = 1.35; // ship artwork scale (hitbox is TUNING.ship.hitRadius)
@@ -480,6 +488,44 @@
         o1.connect(chop); o2.connect(chop); chop.connect(g); g.connect(master);
         [o1, o2, lfo].forEach(function (o) { o.start(t); o.stop(t + 0.5); });
         noiseBurst(t, 'highpass', 2500, 0.8, 0.25, 0.3);
+      },
+      missileHiss: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Compressed-air push: a bright noise hiss sweeping down.
+        var f = noiseBurst(t, 'bandpass', 7000, 1.2, 0.32, 0.42);
+        f.frequency.exponentialRampToValueAtTime(2200, t + 0.4);
+        noiseBurst(t, 'highpass', 5000, 0.7, 0.1, 0.25);
+      },
+      missileBoost: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Rocket ignition: a thump, then a rising roar and whoosh.
+        tone(t, 'sine', 110, 50, 0.35, 0.25);
+        var f = noiseBurst(t, 'lowpass', 400, 0.9, 0.42, 0.75);
+        f.frequency.exponentialRampToValueAtTime(3200, t + 0.55);
+        tone(t + 0.02, 'sawtooth', 90, 260, 0.08, 0.6);
+      },
+      missileLock: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        tone(t, 'square', 1760, 1760, 0.05, 0.06);
+        tone(t + 0.08, 'square', 2350, 2350, 0.05, 0.08);
+      },
+      missileUp: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        // Two mechanical "clunks" locking the missiles onto the hull.
+        [0, 0.12].forEach(function (d) {
+          tone(t + d, 'square', 320, 160, 0.09, 0.08);
+          noiseBurst(t + d, 'bandpass', 1800, 2, 0.12, 0.05);
+        });
+        tone(t + 0.26, 'triangle', 880, 1320, 0.1, 0.18);
+      },
+      missileFizzle: function () {
+        if (!live()) return;
+        var t = ctx.currentTime;
+        noiseBurst(t, 'lowpass', 900, 0.7, 0.12, 0.3);
       },
       haloUp: function () {
         if (!live()) return;
@@ -917,6 +963,7 @@
       '<div class="sd-stat sd-nukes"><span class="sd-label">Nukes</span><span class="sd-val" data-hud="nukes">0</span></div>' +
       '<div class="sd-hud-actions">' +
         '<button type="button" class="sd-btn sd-btn-small sd-nuke-btn" data-action="nuke" aria-label="Use nuke (key 1)" disabled>Nuke</button>' +
+        '<button type="button" class="sd-btn sd-btn-small sd-missile-btn" data-action="missile" aria-label="Launch homing missile (key 2)" disabled>Missile</button>' +
         '<button type="button" class="sd-btn sd-btn-small sd-pause-btn" data-action="pause" aria-label="Pause">Pause</button>' +
       '</div>' +
     '</div>' +
@@ -940,7 +987,7 @@
               '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
               '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
               '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (tap)</div>' +
-              '<div><span class="sd-keys"><kbd>1</kbd></span> Nuke</div>' +
+              '<div><span class="sd-keys"><kbd>1</kbd> / <kbd>2</kbd></span> Nuke / Missile</div>' +
               '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
             '</div>' +
             '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
@@ -979,6 +1026,7 @@
       '<div class="sd-touch sd-touch-mid">' +
         '<button type="button" class="sd-touch-btn sd-touch-pause" data-action="pause" aria-label="Pause">Pause</button>' +
         '<button type="button" class="sd-touch-btn sd-touch-nuke" data-action="nuke" aria-label="Use nuke" disabled>Nuke</button>' +
+        '<button type="button" class="sd-touch-btn sd-touch-missile" data-action="missile" aria-label="Launch homing missile" disabled>Missile</button>' +
       '</div>' +
     '<div class="sd-touch sd-touch-right">' +
         '<button type="button" class="sd-touch-btn" data-hold="thrust" tabindex="-1" aria-label="Thrust">Thrust</button>' +
@@ -1034,6 +1082,7 @@
       halo: $('[data-hud="halo"]')
     };
     var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
+    var missileBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="missile"]'));
     var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
     var pauseBtn = {
       set textContent(v) { pauseBtns.forEach(function (b) { b.textContent = v; }); },
@@ -1076,6 +1125,9 @@
     var cam = { x: 0, y: 0 };
     var rockShapes = new Map();
     var rockFlash = new Map(); // rock id → remaining flash time
+    var missileBooms = [];     // short fireballs where missiles hit
+    var lockFx = [];           // crosshair "lock-on" zoom per missile
+    var missileTrailCarry = {};
     var blastFx = [];          // fading after-glow of buoy shockwaves
     var nukeFx = null;
     var exhaustCarry = 0;
@@ -1160,6 +1212,11 @@
       if (mode === 'playing' && (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1')) {
         e.preventDefault();
         if (!e.repeat) triggerNuke();
+        return;
+      }
+      if (mode === 'playing' && (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2')) {
+        e.preventDefault();
+        if (!e.repeat) triggerMissile();
         return;
       }
       if (mode !== 'playing') {
@@ -1254,6 +1311,10 @@
           case 'mute': setMuted(!muted); break;
           case 'nuke':
             triggerNuke();
+            if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
+            break;
+          case 'missile':
+            triggerMissile();
             if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
             break;
         }
@@ -1393,6 +1454,9 @@
       rockShapes.clear();
       rockFlash.clear();
       blastFx.length = 0;
+      missileBooms.length = 0;
+      lockFx.length = 0;
+      missileTrailCarry = {};
       nukeFx = null;
       shake = 0;
       banner = null;
@@ -1418,9 +1482,23 @@
       }
     }
 
+    // Flat points for collecting a drop, shown under the item's own popup.
+    function pickupPointsPopup(e) {
+      if (!e.points) return;
+      popups.push({ x: e.x, y: e.y + 54, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
+    }
+    function pointsNote(e) {
+      return e.points ? e.points + ' points. ' : '';
+    }
+
     function triggerNuke() {
       if (mode !== 'playing' || !run) return;
       if (Sim.useNuke(run)) handleEvents(run.events.splice(0));
+    }
+
+    function triggerMissile() {
+      if (mode !== 'playing' || !run) return;
+      if (Sim.launchMissile && Sim.launchMissile(run)) handleEvents(run.events.splice(0));
     }
 
     function pause(reason) {
@@ -1589,8 +1667,9 @@
           case 'haloEquipped':
             audio.haloUp();
             popups.push({ x: e.x, y: e.y, t: 0, text: e.refill ? 'HALO RESTORED' : 'KINETIC HALO', hot: true, color: COLORS.halo });
-            announce(e.refill ? 'Kinetic halo restored to ' + T.halo.count + ' diamonds.'
-              : 'Kinetic halo equipped. ' + T.halo.count + ' orbiting diamonds each hit one rock.');
+            pickupPointsPopup(e);
+            announce(pointsNote(e) + (e.refill ? 'Kinetic halo restored to ' + T.halo.count + ' diamonds.'
+              : 'Kinetic halo equipped. ' + T.halo.count + ' orbiting diamonds each hit one rock.'));
             break;
           case 'haloHit':
             audio.haloHit();
@@ -1604,12 +1683,13 @@
           case 'shieldEquipped':
             audio.shieldUp();
             popups.push({ x: e.x, y: e.y, t: 0, text: 'SHIELD', hot: true });
-            announce('Shield equipped. It absorbs one hit.');
+            pickupPointsPopup(e);
+            announce(pointsNote(e) + 'Shield equipped. It absorbs one hit.');
             break;
           case 'shieldBonus':
             audio.bonus();
             popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
-            announce((e.kind === 'halo' ? 'Kinetic halo already full. ' : 'Shield already equipped. ') + e.points + ' bonus points.');
+            announce((e.kind === 'halo' ? 'Kinetic halo already full. ' : 'Shield already equipped. ') + e.points + ' points.');
             break;
           case 'shieldAbsorbed':
             audio.bzzzt();
@@ -1625,22 +1705,66 @@
             audio.buoyDrop();
             announce(e.kind === 'rapid'
               ? 'A rapid-fire buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to overclock your gun.'
-              : 'A nuke buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
+              : e.kind === 'missiles'
+                ? 'A missile buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to arm two homing missiles.'
+                : 'A nuke buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
             break;
           case 'buoyTick':
             audio.buoyTick(e.secondsLeft <= 2);
             break;
           case 'buoyPicked':
-            if (e.kind === 'rapid') {
+            if (e.kind === 'missiles') {
+              if (e.full) {
+                audio.bonus();
+                popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
+                announce('Missiles already full. ' + e.points + ' points.');
+              } else {
+                audio.missileUp();
+                popups.push({ x: e.x, y: e.y, t: 0, text: e.refill ? 'MISSILES REFILLED' : 'HOMING MISSILES', hot: true, big: true, color: COLORS.missile });
+                sparks(e.x, e.y, 16, COLORS.missile);
+                pickupPointsPopup(e);
+                announce(pointsNote(e) + (e.refill ? 'Missiles refilled to ' : 'Homing missiles armed: ') + e.missiles + '. Press 2 to launch.');
+              }
+            } else if (e.kind === 'rapid') {
               audio.rapidUp();
               popups.push({ x: e.x, y: e.y, t: 0, text: e.refresh ? 'RAPID FIRE RESET' : 'RAPID FIRE', hot: true, big: true, color: COLORS.rapid });
               sparks(e.x, e.y, 18, COLORS.rapid);
-              announce('Rapid fire for ' + T.rapidFire.duration + ' seconds. Hold Fire for a continuous stream.');
+              pickupPointsPopup(e);
+              announce(pointsNote(e) + 'Rapid fire for ' + T.rapidFire.duration + ' seconds. Hold Fire for a continuous stream.');
             } else {
               audio.pickup();
               popups.push({ x: e.x, y: e.y, t: 0, text: 'NUKE +1', hot: true, big: true });
-              announce('Nuke collected. You have ' + e.nukes + '. Press 1 to use.');
+              pickupPointsPopup(e);
+              announce(pointsNote(e) + 'Nuke collected. You have ' + e.nukes + '. Press 1 to use.');
             }
+            break;
+          case 'missileLaunch':
+            audio.missileHiss();
+            missilePuff(e.x, e.y, 8);
+            announce('Missile away. ' + e.missiles + ' left.');
+            break;
+          case 'missileBoost':
+            audio.missileBoost();
+            missilePuff(e.x, e.y, 10);
+            break;
+          case 'missileLock':
+            audio.missileLock();
+            lockFx.push({ id: e.id, t: 0 });
+            if (e.retarget) announce('Missile retargeting.');
+            break;
+          case 'missileHit':
+            audio.blast();
+            addShake(e.target === 'alien' ? FX.shake.ship * 0.6 : FX.shake.rock * 1.6);
+            sparks(e.x, e.y, 22, COLORS.missile);
+            sparks(e.x, e.y, 12, COLORS.missileNose);
+            missilePuff(e.x, e.y, 12);
+            missileBooms.push({ x: e.x, y: e.y, t: 0 });
+            break;
+          case 'missileFizzle':
+            audio.missileFizzle();
+            missilePuff(e.x, e.y, 10);
+            break;
+          case 'missilesLost':
             break;
           case 'rapidFireEnd':
             if (e.reason === 'expired') {
@@ -1764,6 +1888,46 @@
       }
     }
 
+    function missilePuff(x, y, count) {
+      var n = Math.max(1, Math.round(count * (reducedMotion ? FX.reducedParticleScale : 1)));
+      for (var i = 0; i < n; i++) {
+        var a = Math.random() * Math.PI * 2, sp = 15 + Math.random() * 45;
+        addParticle({
+          x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life: 0.5 + Math.random() * 0.3, max: 0.8, size: 2.6 + Math.random() * 2,
+          shard: false, exhaust: true, smoke: true, rot: 0, spin: 0, color: COLORS.smoke, drag: 2.5
+        });
+      }
+    }
+
+    // Flame and smoke behind boosting missiles.
+    function emitMissileTrails(dt) {
+      var live = {}, list = run.missiles || [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        live[m.id] = true;
+        if (m.phase !== 'boost') continue;
+        var c = (missileTrailCarry[m.id] || 0) + 90 * (reducedMotion ? FX.reducedParticleScale : 1) * dt;
+        var bx = m.x - Math.cos(m.angle) * 9, by = m.y - Math.sin(m.angle) * 9;
+        while (c >= 1) {
+          c -= 1;
+          var flame = Math.random() < 0.45;
+          var j = (Math.random() - 0.5) * 0.5;
+          var sp = 40 + Math.random() * 60;
+          addParticle({
+            x: bx + (Math.random() - 0.5) * 3, y: by + (Math.random() - 0.5) * 3,
+            vx: -Math.cos(m.angle + j) * sp * (flame ? 1.6 : 0.4),
+            vy: -Math.sin(m.angle + j) * sp * (flame ? 1.6 : 0.4),
+            life: flame ? 0.16 : 0.55, max: flame ? 0.16 : 0.55,
+            size: flame ? 2 : 2.4 + Math.random() * 1.6, shard: false, exhaust: true, smoke: !flame,
+            rot: 0, spin: 0, color: flame ? COLORS.amber : COLORS.smoke, drag: flame ? 3 : 2
+          });
+        }
+        missileTrailCarry[m.id] = c;
+      }
+      for (var k in missileTrailCarry) if (!live[k]) delete missileTrailCarry[k];
+    }
+
     var alienTrailCarry = 0;
     function emitAlienTrail(dt) {
       var a = run.alien;
@@ -1795,6 +1959,14 @@
       for (i = popups.length - 1; i >= 0; i--) {
         popups[i].t += dt;
         if (popups[i].t >= FX.popupTime) popups.splice(i, 1);
+      }
+      for (i = missileBooms.length - 1; i >= 0; i--) {
+        missileBooms[i].t += dt;
+        if (missileBooms[i].t > 0.45) missileBooms.splice(i, 1);
+      }
+      for (i = lockFx.length - 1; i >= 0; i--) {
+        lockFx[i].t += dt;
+        if (lockFx[i].t > 0.35) lockFx.splice(i, 1);
       }
       for (i = blastFx.length - 1; i >= 0; i--) {
         blastFx[i].t += dt;
@@ -1843,6 +2015,7 @@
         if (steps) handleEvents(run.events.splice(0));
         emitExhaust(dt);
         emitAlienTrail(dt);
+        emitMissileTrails(dt);
         audio.setThrust(run.ship.alive && run.ship.thrusting);
         audio.setAlien(!!run.alien);
         audio.setShield(run.ship.alive && run.ship.shield);
@@ -1908,6 +2081,17 @@
         });
       }
       root.classList.toggle('sd-has-nukes', nukes > 0);
+      var missiles = run && run.ship.alive ? run.ship.missiles : 0;
+      var canMissile = mode === 'playing' && missiles > 0;
+      if (hudCache.canMissile !== canMissile || hudCache.missileLabel !== missiles) {
+        hudCache.canMissile = canMissile;
+        hudCache.missileLabel = missiles;
+        missileBtns.forEach(function (b) {
+          b.disabled = !canMissile;
+          b.textContent = missiles > 0 ? 'Missile ×' + missiles : 'Missile';
+        });
+      }
+      root.classList.toggle('sd-has-missiles', missiles > 0);
       var shielded = !!(run && run.ship.alive && run.ship.shield);
       setHud('shield', hud.shield, shielded ? 'ON' : '–');
       root.classList.toggle('sd-has-shield', shielded);
@@ -2142,10 +2326,13 @@
         drawBlasts();
         if (run.alien) drawAlien(run.alien);
         drawShots();
+        drawMissiles();
         if (run.ship.alive) {
           drawShip(run.ship);
           if (run.ship.halo) drawHalo(run.ship);
         }
+        drawMissileBooms();
+        drawCrosshairs();
       } else {
         for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
       }
@@ -2444,6 +2631,11 @@
           ctx.fillRect(-15.5, side * 5.5 - 2, 1.8, 4);
         }
 
+        // Homing missiles slung on the flanks: left (port) launches first.
+        var armed = s.missiles || 0;
+        if (armed >= 2) drawMissileBody(-1, -10.4, 0.62, false);
+        if (armed >= 1) drawMissileBody(-1, 10.4, 0.62, false);
+
         // Salvage claws (forward prongs). They glow magenta while the gun is
         // overclocked by rapid fire.
         var overclocked = s.rapidFire > 0;
@@ -2495,6 +2687,181 @@
 
         ctx.restore();
       });
+    }
+
+    // A homing missile in the current frame, pointing along +x, centred at
+    // (cx, cy). Length is about 22 × k.
+    function drawMissileBody(cx, cy, k, flame) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(k, k);
+      if (flame) {
+        var fl = reducedMotion ? 1 : 0.75 + Math.random() * 0.5;
+        ctx.fillStyle = 'rgba(255, 179, 71, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(-10, -3); ctx.lineTo(-10 - 18 * fl, 0); ctx.lineTo(-10, 3);
+        ctx.fill();
+        ctx.fillStyle = '#fff4d6';
+        ctx.beginPath();
+        ctx.moveTo(-10, -1.6); ctx.lineTo(-10 - 9 * fl, 0); ctx.lineTo(-10, 1.6);
+        ctx.fill();
+      }
+      // Tail fins.
+      ctx.fillStyle = COLORS.missileNose;
+      ctx.beginPath();
+      ctx.moveTo(-6, -2.4); ctx.lineTo(-11, -5.5); ctx.lineTo(-10, -2.4);
+      ctx.moveTo(-6, 2.4); ctx.lineTo(-11, 5.5); ctx.lineTo(-10, 2.4);
+      ctx.fill();
+      // Body.
+      ctx.fillStyle = COLORS.missileBody;
+      ctx.strokeStyle = '#4a5160';
+      ctx.lineWidth = 0.9;
+      roundRect(-10, -2.4, 16, 4.8, 1.2);
+      ctx.fill();
+      ctx.stroke();
+      // Gold band and red nose cone.
+      ctx.fillStyle = COLORS.missile;
+      ctx.fillRect(-3, -2.4, 2.2, 4.8);
+      ctx.fillStyle = COLORS.missileNose;
+      ctx.beginPath();
+      ctx.moveTo(6, -2.4); ctx.quadraticCurveTo(11.5, -1.2, 12, 0); ctx.quadraticCurveTo(11.5, 1.2, 6, 2.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Missile buoy: an open olive ammo crate with two missiles standing in
+    // it, noses up, and an orange status lamp on the lid hinge.
+    function drawMissileCrate(urgent, t) {
+      // Back wall and the open lid behind it.
+      ctx.fillStyle = COLORS.crateDark;
+      ctx.strokeStyle = COLORS.crateEdge;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-11, -2); ctx.lineTo(-9, -8); ctx.lineTo(9, -8); ctx.lineTo(11, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Two missiles, noses up, sitting in the crate.
+      ctx.save();
+      ctx.rotate(-Math.PI / 2);
+      drawMissileBody(1.5, -4.5, 0.86, false);
+      drawMissileBody(1.5, 4.5, 0.86, false);
+      ctx.restore();
+      // Front wall: planks, corner brackets and a stencilled band.
+      ctx.fillStyle = COLORS.crate;
+      ctx.strokeStyle = COLORS.crateEdge;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.rect(-12, 0, 24, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.crateDark;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(-12, 4); ctx.lineTo(12, 4);
+      ctx.moveTo(-12, 8); ctx.lineTo(12, 8);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.crateEdge;
+      [[-12, 0], [9, 0], [-12, 9], [9, 9]].forEach(function (c) { ctx.fillRect(c[0], c[1], 3, 3); });
+      ctx.fillStyle = COLORS.missile;
+      ctx.fillRect(-5, 4.6, 10, 2.8);
+      // Status lamp: steady glow, gentle pulse (under 3 Hz even when urgent).
+      var pulse = reducedMotion ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * (urgent ? 2.5 : 1)));
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = urgent ? COLORS.buoyWarn : COLORS.missile;
+      ctx.beginPath();
+      ctx.arc(10.5, -8.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    function drawMissiles() {
+      var list = run.missiles || [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        forWrapped(m.x, m.y, 30, function (x, y) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(m.angle);
+          drawMissileBody(0, 0, SHIP_SCALE * 0.62, m.phase === 'boost');
+          ctx.restore();
+        });
+      }
+    }
+
+    // Red crosshair on every locked target (once per target).
+    function missileTargetInfo(tgt) {
+      if (!tgt) return null;
+      if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: T.alien.radius } : null;
+      for (var i = 0; i < run.rocks.length; i++) {
+        var r = run.rocks[i];
+        if (r.id === tgt.id) return r.dead ? null : { x: r.x, y: r.y, r: r.radius };
+      }
+      return null;
+    }
+
+    function drawCrosshairs() {
+      var seen = {};
+      var t = performance.now() / 1000, list = run.missiles || [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        if (!m.target || m.phase !== 'boost') continue;
+        var key = m.target.kind === 'alien' ? 'alien' : 'r' + m.target.id;
+        if (seen[key]) continue;
+        seen[key] = true;
+        var info = missileTargetInfo(m.target);
+        if (!info) continue;
+        // Fresh locks zoom in from wide.
+        var zoom = 0;
+        for (var j = 0; j < lockFx.length; j++) if (lockFx[j].id === m.id) zoom = Math.max(zoom, 1 - lockFx[j].t / 0.35);
+        var R = info.r + 9 + zoom * 26;
+        var spin = reducedMotion ? 0 : t * 1.4;
+        forWrapped(info.x, info.y, R + 12, function (x, y) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.strokeStyle = COLORS.crosshair;
+          ctx.globalAlpha = 0.9;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, R, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.rotate(spin);
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (var q = 0; q < 4; q++) {
+            var a = q * Math.PI / 2;
+            ctx.moveTo(Math.cos(a) * (R - 6), Math.sin(a) * (R - 6));
+            ctx.lineTo(Math.cos(a) * (R + 8), Math.sin(a) * (R + 8));
+          }
+          ctx.stroke();
+          ctx.rotate(-spin);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = COLORS.crosshair;
+          ctx.beginPath();
+          ctx.arc(0, 0, 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+    }
+
+    function drawMissileBooms() {
+      for (var i = 0; i < missileBooms.length; i++) {
+        var b = missileBooms[i];
+        var u = b.t / 0.45;
+        forWrapped(b.x, b.y, 50, function (x, y) {
+          var r = 8 + u * 34;
+          var g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, 'rgba(255, 244, 214, ' + (0.9 * (1 - u)) + ')');
+          g.addColorStop(0.4, 'rgba(255, 179, 71, ' + (0.7 * (1 - u)) + ')');
+          g.addColorStop(1, 'rgba(255, 74, 61, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
     }
 
     // Alien scout: three violet petals turning round a lime core. It never
@@ -2551,8 +2918,8 @@
     // with a trefoil for a nuke, magenta with chevrons for rapid fire.
     function drawBuoy(b) {
       var bc = T.buoy;
-      var rapid = b.kind === 'rapid';
-      var light = rapid ? COLORS.rapid : COLORS.buoyLight;
+      var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles';
+      var light = rapid ? COLORS.rapid : missiles ? COLORS.missile : COLORS.buoyLight;
       var t = performance.now() / 1000;
       var frac = Math.max(0, b.timer / bc.lifetime);
       var urgent = b.timer <= bc.warnTime;
@@ -2560,7 +2927,8 @@
         ctx.save();
         ctx.translate(x, y);
         // Faint blast-radius hint so players can judge a safe distance.
-        ctx.strokeStyle = urgent ? 'rgba(255, 90, 79, 0.22)' : rapid ? 'rgba(255, 107, 214, 0.12)' : 'rgba(198, 255, 107, 0.1)';
+        ctx.strokeStyle = urgent ? 'rgba(255, 90, 79, 0.22)' : rapid ? 'rgba(255, 107, 214, 0.12)'
+          : missiles ? 'rgba(255, 138, 42, 0.14)' : 'rgba(198, 255, 107, 0.1)';
         ctx.setLineDash([4, 6]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -2579,8 +2947,18 @@
         ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
         ctx.stroke();
 
-        // Capsule body.
         ctx.rotate(reducedMotion ? 0 : Math.sin(t * 1.5) * 0.25);
+        if (missiles) {
+          drawMissileCrate(urgent, t);
+          ctx.restore();
+          ctx.font = '700 13px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = urgent ? COLORS.buoyWarn : '#e6ecf8';
+          ctx.fillText(String(Math.ceil(b.timer)), x, y - 31);
+          return;
+        }
+        // Capsule body.
         ctx.fillStyle = COLORS.buoyShell;
         ctx.strokeStyle = COLORS.alienLight;
         ctx.lineWidth = 1.4;
@@ -2876,6 +3254,12 @@
           ctx.closePath();
           ctx.fill();
           ctx.restore();
+        } else if (p.smoke) {
+          // Smoke puffs swell and thin out as they age.
+          ctx.globalAlpha = 0.35 * a;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (1.6 - a), 0, Math.PI * 2);
+          ctx.fill();
         } else {
           var sz = p.size * (isExhaust ? 0.6 + a * 0.6 : 1);
           ctx.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);

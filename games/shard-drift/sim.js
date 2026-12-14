@@ -100,6 +100,15 @@
       maxLifetime: 25         // safety net if it lingers
     },
 
+    // Points for collecting a drop, flat (not multiplied by the streak).
+    // Drops without a timer (shield and halo pickups) are worth less than
+    // buoys, which must be reached before their timer runs out. Every
+    // pickup scores, including one that adds nothing (already full).
+    pickupPoints: {
+      untimed: 1000,          // electric shield and kinetic halo pickups
+      timed: 2000             // buoys: nuke, rapid fire, homing missiles
+    },
+
     // Buoy: artifact dropped where an alien is destroyed.
     buoy: {
       lifetime: 20,           // seconds to pick it up before it detonates
@@ -113,7 +122,21 @@
       warnTime: 5,            // final seconds flagged as urgent
       // What a buoy holds, drawn by weight when the alien is destroyed. The
       // timer, shot and blast rules are the same for every kind.
-      kinds: { nuke: 1, rapid: 1 }
+      kinds: { nuke: 1, rapid: 1, missiles: 1 }
+    },
+
+    // Homing missiles: an alien device in a buoy. Each launch pushes a missile
+    // out to the side, then it locks on and boosts towards its target.
+    missiles: {
+      perPickup: 2,           // missiles equipped by a pickup (also the max)
+      ejectDistance: 76,      // sideways push: two ship sizes (2 × 2 × ship.radius)
+      ejectTime: 0.45,        // seconds of the sideways push before ignition
+      boostStart: 140,        // u/s at ignition, along the ship's heading
+      speed: 560,             // top speed, u/s
+      accel: 1300,            // u/s²
+      turnRate: 5.5,          // rad/s, doubled when close to the target
+      lifetime: 5,            // seconds of boosted flight before it fizzles out
+      hitRadius: 5            // added to the target's radius
     },
 
     // Rapid fire: an alien device in a buoy that overclocks the ship's gun.
@@ -129,7 +152,6 @@
       radius: 10,             // pickup visual radius
       pickupRadius: 13,       // added to the ship's hitRadius for pickup
       graceAfterAbsorb: 0.75, // brief invulnerability after the shield pops
-      duplicateBonus: 1000,   // picking one up while already shielded
       // Which shield the diamond drops, by weight: the electric shield or the
       // kinetic halo.
       kinds: { electric: 1, halo: 1 }
@@ -141,8 +163,7 @@
       count: 3,               // diamonds, spaced evenly around the orbit
       orbitRadius: 36,        // close orbit, just outside the electric shield
       period: 2,              // seconds per revolution
-      hitRadius: 6,           // each diamond's collision radius
-      duplicateBonus: 1000    // picking one up while the halo is full
+      hitRadius: 6            // each diamond's collision radius
     },
 
     // Repair meter: kills fill it; when full the player gains a life.
@@ -229,6 +250,7 @@
       blasts: [],
       nukes: 0,
       shieldPickups: [],
+      missiles: [],          // homing missiles in flight
       repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
       events: []
@@ -247,7 +269,8 @@
       thrusting: false,
       shield: false,
       rapidFire: 0,           // seconds of rapid fire left
-      halo: null              // { angle, slots: [true, …] } while equipped
+      halo: null,             // { angle, slots: [true, …] } while equipped
+      missiles: 0             // homing missiles ready to launch (0–2)
     };
   }
 
@@ -502,13 +525,25 @@
       if (b.dead) continue;
       if (wrappedDist2(s.x, s.y, b.x, b.y) <= r * r) {
         b.dead = true;
-        if (b.kind === 'rapid') {
+        // Reached before its timer ran out: every buoy pickup scores.
+        var pts = TUNING.pickupPoints.timed;
+        state.score += pts;
+        if (b.kind === 'missiles') {
+          var mc = TUNING.missiles;
+          if (s.missiles >= mc.perPickup) {
+            state.events.push({ type: 'buoyPicked', kind: 'missiles', id: b.id, x: b.x, y: b.y, full: true, points: pts, missiles: s.missiles });
+          } else {
+            var refill = s.missiles > 0;
+            s.missiles = mc.perPickup;
+            state.events.push({ type: 'buoyPicked', kind: 'missiles', id: b.id, x: b.x, y: b.y, refill: refill, points: pts, missiles: s.missiles });
+          }
+        } else if (b.kind === 'rapid') {
           var refresh = s.rapidFire > 0;
           s.rapidFire = TUNING.rapidFire.duration;
-          state.events.push({ type: 'buoyPicked', kind: 'rapid', id: b.id, x: b.x, y: b.y, refresh: refresh, nukes: state.nukes });
+          state.events.push({ type: 'buoyPicked', kind: 'rapid', id: b.id, x: b.x, y: b.y, refresh: refresh, points: pts, nukes: state.nukes });
         } else {
           state.nukes += 1;
-          state.events.push({ type: 'buoyPicked', kind: 'nuke', id: b.id, x: b.x, y: b.y, nukes: state.nukes });
+          state.events.push({ type: 'buoyPicked', kind: 'nuke', id: b.id, x: b.x, y: b.y, points: pts, nukes: state.nukes });
         }
       }
     }
@@ -528,6 +563,138 @@
     }
     state.rocks = state.rocks.filter(function (o) { return !o.dead; });
     return true;
+  }
+
+  // ── Homing missiles ───────────────────────────────────────────────────────
+  // Launches one equipped missile: the first from the left side of the ship,
+  // the second from the right. Returns false if none can be launched.
+  function launchMissile(state) {
+    var s = state.ship, mc = TUNING.missiles;
+    if (state.phase !== 'playing' || !s.alive || s.missiles <= 0) return false;
+    var side = s.missiles >= 2 ? -1 : 1; // -1 = left (port), 1 = right
+    s.missiles -= 1;
+    var px = Math.cos(s.angle + side * Math.PI / 2), py = Math.sin(s.angle + side * Math.PI / 2);
+    var off = TUNING.ship.hitRadius;
+    var m = {
+      id: state.nextId++, phase: 'eject', t: 0, side: side,
+      ox: s.x + px * off, oy: s.y + py * off,     // start, beside the hull
+      dx: px, dy: py,                                // push direction
+      svx: s.vx, svy: s.vy,                          // carries the ship's drift
+      x: wrapCoord(s.x + px * off, W), y: wrapCoord(s.y + py * off, H),
+      angle: s.angle, speed: 0, vx: s.vx, vy: s.vy,
+      target: null, dead: false
+    };
+    state.missiles.push(m);
+    state.events.push({ type: 'missileLaunch', id: m.id, x: m.x, y: m.y, side: side, missiles: s.missiles });
+    return true;
+  }
+
+  // Target choice: the alien while it is on screen, otherwise the largest
+  // rock, the closest one among rocks of that size.
+  var SIZE_RANK = { large: 3, medium: 2, small: 1 };
+  function pickMissileTarget(state, x, y) {
+    var a = state.alien;
+    if (a && alienOnScreen(a, 0)) return { kind: 'alien' };
+    var best = null, bestRank = 0, bestD = Infinity;
+    for (var i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (r.dead) continue;
+      var rank = SIZE_RANK[r.size], d = wrappedDist2(x, y, r.x, r.y);
+      if (rank > bestRank || (rank === bestRank && d < bestD)) { best = r; bestRank = rank; bestD = d; }
+    }
+    return best ? { kind: 'rock', id: best.id } : null;
+  }
+
+  function missileTargetPos(state, tgt) {
+    if (!tgt) return null;
+    if (tgt.kind === 'alien') {
+      var a = state.alien;
+      return a && alienOnScreen(a, 0) ? { x: a.x, y: a.y, r: TUNING.alien.hitRadius } : null;
+    }
+    for (var i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (r.id === tgt.id) return r.dead ? null : { x: r.x, y: r.y, r: r.radius * TUNING.rocks.hitScale, rock: r };
+    }
+    return null;
+  }
+
+  function sameTarget(a, b) {
+    return !!a && !!b && a.kind === b.kind && (a.kind === 'alien' || a.id === b.id);
+  }
+
+  function lockMissile(state, m, retarget) {
+    // The alien takes priority whenever it is on screen.
+    var tgt = pickMissileTarget(state, m.x, m.y);
+    if (sameTarget(tgt, m.target)) return;
+    m.target = tgt;
+    if (tgt) {
+      var p = missileTargetPos(state, tgt);
+      state.events.push({ type: 'missileLock', id: m.id, target: tgt.kind, x: p.x, y: p.y, retarget: !!retarget });
+    }
+  }
+
+  function explodeMissile(state, m, hitKind, rock) {
+    m.dead = true;
+    state.events.push({ type: 'missileHit', id: m.id, x: m.x, y: m.y, target: hitKind });
+    if (hitKind === 'alien') destroyAlien(state, true);
+    else if (rock) hitRock(state, rock, m.angle, m.x, m.y);
+  }
+
+  function updateMissiles(state, dt) {
+    var mc = TUNING.missiles;
+    for (var i = 0; i < state.missiles.length; i++) {
+      var m = state.missiles[i];
+      if (m.dead) continue;
+      m.t += dt;
+      if (m.phase === 'eject') {
+        // Pushed out sideways, easing to a stop, while drifting with the ship.
+        var u = Math.min(1, m.t / mc.ejectTime);
+        var push = mc.ejectDistance * (1 - (1 - u) * (1 - u));
+        m.x = wrapCoord(m.ox + m.svx * m.t + m.dx * push, W);
+        m.y = wrapCoord(m.oy + m.svy * m.t + m.dy * push, H);
+        if (u >= 1) {
+          m.phase = 'boost';
+          m.t = 0;
+          m.speed = mc.boostStart;
+          lockMissile(state, m, false);
+          state.events.push({ type: 'missileBoost', id: m.id, x: m.x, y: m.y });
+        }
+        continue;
+      }
+      // Boost: re-check the target (alien first; lost targets are replaced).
+      var alienUp = state.alien && alienOnScreen(state.alien, 0);
+      var pos = missileTargetPos(state, m.target);
+      if (!pos || (alienUp && (!m.target || m.target.kind !== 'alien'))) {
+        lockMissile(state, m, true);
+        pos = missileTargetPos(state, m.target);
+      }
+      m.speed = Math.min(mc.speed, m.speed + mc.accel * dt);
+      if (pos) {
+        var dx = wrapDelta(pos.x - m.x, W), dy = wrapDelta(pos.y - m.y, H);
+        var want = Math.atan2(dy, dx);
+        var diff = Math.atan2(Math.sin(want - m.angle), Math.cos(want - m.angle));
+        var close = dx * dx + dy * dy < 160 * 160;
+        var turn = mc.turnRate * (close ? 2 : 1) * dt;
+        m.angle += Math.max(-turn, Math.min(turn, diff));
+      }
+      m.vx = Math.cos(m.angle) * m.speed;
+      m.vy = Math.sin(m.angle) * m.speed;
+      m.x = wrapCoord(m.x + m.vx * dt, W);
+      m.y = wrapCoord(m.y + m.vy * dt, H);
+      // Hits: only the locked target. Missiles fly over everything else, so
+      // a rock in the way never steals a shot meant for the alien.
+      if (m.target && m.target.kind === 'alien') {
+        if (alienHits(state, m.x, m.y, mc.hitRadius)) { explodeMissile(state, m, 'alien'); continue; }
+      } else if (pos && pos.rock) {
+        var rr = pos.r + mc.hitRadius;
+        if (wrappedDist2(m.x, m.y, pos.x, pos.y) <= rr * rr) explodeMissile(state, m, 'rock', pos.rock);
+      }
+      if (!m.dead && m.t >= mc.lifetime) {
+        m.dead = true;
+        state.events.push({ type: 'missileFizzle', id: m.id, x: m.x, y: m.y });
+      }
+    }
+    state.missiles = state.missiles.filter(function (o) { return !o.dead; });
   }
 
   function updateAlien(state, dt) {
@@ -714,25 +881,26 @@
       var p = state.shieldPickups[i];
       if (p.dead || wrappedDist2(s.x, s.y, p.x, p.y) > r * r) continue;
       p.dead = true;
+      // No timer on these: every pickup scores the untimed award.
+      var pts = TUNING.pickupPoints.untimed;
+      state.score += pts;
       if (p.kind === 'halo') {
         var hc = TUNING.halo;
         var left = s.halo ? s.halo.slots.filter(Boolean).length : 0;
         if (left >= hc.count) {
-          state.score += hc.duplicateBonus;
-          state.events.push({ type: 'shieldBonus', kind: 'halo', x: p.x, y: p.y, points: hc.duplicateBonus });
+          state.events.push({ type: 'shieldBonus', kind: 'halo', x: p.x, y: p.y, points: pts });
         } else {
           // New halo, or a worn one restored to full (keeping its rotation).
           var slots = [];
           for (var k = 0; k < hc.count; k++) slots.push(true);
           s.halo = { angle: s.halo ? s.halo.angle : 0, slots: slots };
-          state.events.push({ type: 'haloEquipped', x: p.x, y: p.y, refill: left > 0 });
+          state.events.push({ type: 'haloEquipped', x: p.x, y: p.y, refill: left > 0, points: pts });
         }
       } else if (s.shield) {
-        state.score += TUNING.shield.duplicateBonus;
-        state.events.push({ type: 'shieldBonus', kind: 'electric', x: p.x, y: p.y, points: TUNING.shield.duplicateBonus });
+        state.events.push({ type: 'shieldBonus', kind: 'electric', x: p.x, y: p.y, points: pts });
       } else {
         s.shield = true;
-        state.events.push({ type: 'shieldEquipped', x: p.x, y: p.y });
+        state.events.push({ type: 'shieldEquipped', x: p.x, y: p.y, points: pts });
       }
     }
     state.shieldPickups = state.shieldPickups.filter(function (o) { return !o.dead; });
@@ -751,6 +919,10 @@
     if (state.ship.halo) {
       state.ship.halo = null;
       state.events.push({ type: 'haloLost', reason: 'waveClear' });
+    }
+    if (state.ship.missiles > 0) {
+      state.ship.missiles = 0;
+      state.events.push({ type: 'missilesLost', reason: 'waveClear' });
     }
     if (state.ship.rapidFire > 0) {
       state.ship.rapidFire = 0;
@@ -785,6 +957,10 @@
     if (s.halo) {
       s.halo = null;
       state.events.push({ type: 'haloLost', reason: 'shipLost' });
+    }
+    if (s.missiles > 0) {
+      s.missiles = 0;
+      state.events.push({ type: 'missilesLost', reason: 'shipLost' });
     }
     if (s.rapidFire > 0) {
       s.rapidFire = 0; // the overclocked gun is lost with the ship
@@ -992,6 +1168,9 @@
       }
     }
 
+    // Homing missiles (push, lock, boost, hit).
+    updateMissiles(state, dt);
+
     // Kinetic halo vs rocks (before the ship, so it can protect it).
     if (s.alive && s.halo) haloHits(state, rockCount);
 
@@ -1086,6 +1265,7 @@
     startWave: startWave,
     spawnAlien: spawnAlien,
     useNuke: useNuke,
+    launchMissile: launchMissile,
     detonateBuoy: detonateBuoy,
     addRock: addRock,
     pickMaterial: pickMaterial,
