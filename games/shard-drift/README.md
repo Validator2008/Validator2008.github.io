@@ -287,18 +287,28 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 ```
 games/shard-drift/
-├── index.html   Page: site header/nav, page and game CSS, script tags, mount call
-├── sim.js       Simulation core: all rules and tuning; no DOM, canvas or audio
-├── game.js      Page shell: rendering, audio, input, HUD, overlays, lifecycle
-├── markdown.js  Small Markdown renderer for the in-game Rules & guide panel
-├── leaderboard.js  Global leaderboard client (Supabase REST via fetch)
+├── index.html         Page: site header/nav, CSS, import map, mount call
+├── sim.js             Simulation core: all rules and tuning; no DOM, canvas or audio
+├── game.js            Entry module: mount, input, modes, events, loop, rendering
+├── config.js          Shared constants: FX, COLORS, MATERIALS, SURFACES, storage keys
+├── storage.js         localStorage wrapper with an in-memory fallback
+├── audio.js           Every sound effect and the title music (Web Audio)
+├── rocks.js           Rock outlines and procedural surface textures
+├── template.js        The game's markup (score bar, arena, overlays, panels)
+├── hud.js             Score bar and its action buttons
+├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
+├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
+├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
 ├── supabase/leaderboard.sql  Leaderboard backend: access rules and submit_score()
 ├── CREDITS.md   Asset provenance and attribution
 └── README.md    This document (also loaded into the Rules & guide panel)
 ```
 
+- **Modules:** the shell is split into native ES modules, loaded by the browser with no bundler. `index.html` has one entry, `import { mount } from '/games/shard-drift/game.js'`, and `game.js` imports the rest.
+  - `sim.js`, `markdown.js` and `leaderboard.js` stay plain scripts with no `import`/`export`, so Node can still `require()` them. The modules import them for their side effect (they set `window.ShardDriftSim`, `window.ShardDriftMarkdown` and `window.ShardDriftLeaderboard`) and read them from there; `config.js` exports the simulation as `Sim`.
+  - **Version stamps:** an **import map** in `index.html` maps every module to its URL with a shared `?v=` stamp. The modules import each other with plain relative paths (`./audio.js`), and the map turns those into the stamped URLs. That way a browser never pairs a fresh file with a cached old one.
 - **Integration:** the page follows the site's conventions, with a self-contained HTML file, the nav markup duplicated inline, CSS inline and absolute asset paths. It's served by GitHub Pages as a directory index, so `/games/shard-drift/` resolves to `index.html`.
-- **Rules panel:** the start screen's **Rules & guide** button opens a modal `<dialog>`. On first open it fetches `README.md` from next to `game.js` and renders it with `markdown.js`, which escapes all text and keeps only http(s), relative and `#` links. If the fetch fails, the panel shows a link to the file instead. GitHub Pages serves `README.md` as plain text, so no build step is involved: edit this file and the panel follows.
+- **Rules panel:** the start screen's **Rules & guide** button opens a modal `<dialog>`. On first open it fetches `README.md` from next to the modules (`README_URL` in `config.js`) and renders it with `markdown.js`, which escapes all text and keeps only http(s), relative and `#` links. If the fetch fails, the panel shows a link to the file instead. GitHub Pages serves `README.md` as plain text, so no build step is involved: edit this file and the panel follows.
 - **Leaderboard:** `leaderboard.js` talks to the project's Supabase REST API with `fetch`, using the publishable key, which is designed to be public. What that key can do is set on the server by `supabase/leaderboard.sql`:
   - **Reads:** anyone can read `display_name`, `score` and `updated_at` from `global_leaderboard`. `player_id` isn't readable; it's the secret that identifies a player's row.
   - **Writes:** nobody can write to the table directly. `submit_score(p_player_id, p_score)` (security definer) checks the score (0 to 100,000,000), inserts the player with a server-picked random name or keeps the higher of the two scores, and returns `pilot`, `best` and `place`.
@@ -314,7 +324,7 @@ flowchart LR
     Nav[Site header + nav]
     Mount["ShardDrift.mount(#shard-drift)"]
   end
-  subgraph Shell["game.js (browser only)"]
+  subgraph Shell["game.js + modules (browser only)"]
     Input[Input: keyboard, pointer]
     Loop[rAF loop]
     Events[Event handler]
@@ -345,7 +355,7 @@ The design rests on a **strict split between rules and presentation**:
 - **`sim.js`** owns every gameplay decision.
   - It takes an input snapshot (`{ left, right, thrust, fire }`) and a time delta, mutates the run state, and appends **events** describing what happened.
   - It never touches the DOM, so it runs unchanged in Node for headless checks.
-- **`game.js`** never decides gameplay. It:
+- **`game.js`** and its modules never decide gameplay. They:
   - turns input into the snapshot,
   - drives the simulation,
   - reads the state to draw it,
@@ -403,7 +413,7 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 3.6 Public interfaces
 
-**`window.ShardDrift`** (game.js):
+**`mount`** (exported by game.js, also `window.ShardDrift.mount`):
 
 - `mount(element)` builds the game inside `element` and returns an instance.
   - Mounting twice on the same element destroys the previous instance first, so there's never a duplicate canvas.
@@ -537,7 +547,7 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 4.10 Running and checking locally
 
-There's no build. Serve the **repository root**, because the page uses absolute paths such as `/games/shard-drift/sim.js`:
+There's no build. Serve the **repository root**, because the page uses absolute paths such as `/games/shard-drift/sim.js`. Opening `index.html` straight from disk (`file://`) won't work: browsers only load ES modules over HTTP.
 
 ```sh
 python3 -m http.server 8000
@@ -560,17 +570,18 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
 
 ### 4.11 Extending the game
 
-- **Retune gameplay:** edit `TUNING` in `sim.js`. Visual-only constants are in `FX` and `COLORS` in `game.js`.
+- **Retune gameplay:** edit `TUNING` in `sim.js`. Visual-only constants are in `FX` and `COLORS` in `config.js`.
 - **Add a rock material:**
   1. Add an entry to `TUNING.rocks.materials` (`weight`, `hits`, `pointsScale`).
-  2. Add a palette to `MATERIALS` in `game.js`.
-  3. Optionally add a sound branch in `audio.impact`.
+  2. Add a palette to `MATERIALS` (and a surface to `SURFACES`) in `config.js`.
+  3. Optionally add a sound branch in `impact` in `audio.js`.
 - **Add a new mechanic:**
   1. Implement the rule in `sim.js` and push an event for anything the player should see or hear.
   2. Handle that event in `handleEvents` in `game.js`.
   3. If it needs drawing, add a draw function to `render()`.
   4. Keep all randomness that affects gameplay on `state.rng`.
-- **Publishing a change:** bump the `?v=` stamp on the three `<script>` tags in `index.html`. `game.js` and `sim.js` must always come from the same version, and the stamp stops a browser from pairing a freshly downloaded file with a cached old one.
+- **Add a module:** create the file next to the others, `import` it where it's needed, and add a line for it to the import map in `index.html`. Without that line it still loads, but without the version stamp.
+- **Publishing a change:** change the `?v=` value in the import map in `index.html`, replacing it on every line at once. The modules must always come from the same version, and the stamp stops a browser from pairing a freshly downloaded file with a cached old one.
 
 ---
 

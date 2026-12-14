@@ -1,0 +1,543 @@
+/*
+ * Shard Drift — every sound effect and the title music, synthesised with
+ * the Web Audio API. createAudio(muted) returns the controller game.js uses.
+ */
+// ── Audio: all sounds synthesised, started only after Play ───────────────
+export function createAudio(initiallyMuted) {
+  var ctx = null, master = null, noiseBuf = null, thrustGain = null, alienGain = null, shieldGain = null;
+  var muted = initiallyMuted;
+  var VOLUME = 0.5;
+
+  function ensure() {
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume().catch(function () {});
+      return true;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try { ctx = new AC(); } catch (e) { ctx = null; return false; }
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : VOLUME;
+    master.connect(ctx.destination);
+
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    var data = noiseBuf.getChannelData(0);
+    for (var i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    // Continuous thruster rumble, gated by a gain node.
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    thrustGain = ctx.createGain();
+    thrustGain.gain.value = 0;
+    src.connect(lp); lp.connect(thrustGain); thrustGain.connect(master);
+    src.start();
+
+    // Alien presence: a warbling two-tone hum, gated like the thruster.
+    var hum = ctx.createOscillator();
+    hum.type = 'triangle';
+    hum.frequency.value = 330;
+    var lfo = ctx.createOscillator();
+    lfo.frequency.value = 6;
+    var lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 45;
+    lfo.connect(lfoDepth); lfoDepth.connect(hum.frequency);
+    var hum2 = ctx.createOscillator();
+    hum2.type = 'sine';
+    hum2.frequency.value = 497;
+    lfoDepth.connect(hum2.frequency);
+    alienGain = ctx.createGain();
+    alienGain.gain.value = 0;
+    hum.connect(alienGain); hum2.connect(alienGain); alienGain.connect(master);
+    hum.start(); hum2.start(); lfo.start();
+
+    // Shield: low electric buzz (sawtooth through a bandpass, chopped by a
+    // fast tremolo), gated like the thruster.
+    var buzz = ctx.createOscillator();
+    buzz.type = 'sawtooth';
+    buzz.frequency.value = 96;
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 900;
+    bp.Q.value = 1.4;
+    var trem = ctx.createGain();
+    trem.gain.value = 0.6;
+    var tremLfo = ctx.createOscillator();
+    tremLfo.type = 'square';
+    tremLfo.frequency.value = 23;
+    var tremDepth = ctx.createGain();
+    tremDepth.gain.value = 0.4;
+    tremLfo.connect(tremDepth); tremDepth.connect(trem.gain);
+    shieldGain = ctx.createGain();
+    shieldGain.gain.value = 0;
+    buzz.connect(bp); bp.connect(trem); trem.connect(shieldGain); shieldGain.connect(master);
+    buzz.start(); tremLfo.start();
+    return true;
+  }
+
+  function live() { return ctx && ctx.state === 'running' && !muted; }
+
+  function env(g, t0, peak, attack, decay) {
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
+  }
+
+  function noiseBurst(t0, filterType, freq, q, peak, decay) {
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    var f = ctx.createBiquadFilter();
+    f.type = filterType;
+    f.frequency.setValueAtTime(freq, t0);
+    f.Q.value = q;
+    var g = ctx.createGain();
+    env(g, t0, peak, 0.004, decay);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t0, Math.random() * 0.5);
+    src.stop(t0 + decay + 0.05);
+    return f;
+  }
+
+  // ── Title music ─────────────────────────────────────────────────────
+  // An original looping "alien action" track, synthesised like everything
+  // else. Notes are scheduled a little ahead of the audio clock from the
+  // page's animation loop (musicTick), so it needs no timers and stops
+  // with the loop. 132 BPM, 16th-note grid, 8 bars in E Phrygian/minor.
+  var M = {
+    bpm: 132,
+    volume: 0.42,           // relative to the master volume
+    lookahead: 0.3,         // seconds scheduled ahead of the audio clock
+    steps: 128,             // 8 bars × 16
+    // Per bar: bass root and arpeggio chord (MIDI notes).
+    roots: [40, 40, 41, 38, 36, 36, 33, 35],            // E E F D C C A B
+    chords: [[64, 67, 71, 76], [64, 67, 71, 76], [65, 69, 72, 77], [62, 65, 69, 74],
+             [60, 64, 67, 72], [60, 64, 67, 72], [57, 60, 64, 69], [59, 63, 66, 71]],
+    // Theremin lead: [step in bar, MIDI note, length in steps].
+    lead: [
+      [[0, 71, 6], [6, 72, 2], [8, 71, 4], [12, 67, 4]],
+      [[0, 64, 10], [12, 65, 4]],
+      [[0, 69, 6], [6, 72, 2], [8, 77, 8]],
+      [[0, 74, 4], [4, 72, 4], [8, 69, 8]],
+      [[0, 67, 6], [6, 71, 2], [8, 72, 8]],
+      [[0, 76, 4], [4, 74, 4], [8, 72, 4], [12, 71, 4]],
+      [[0, 69, 12], [12, 72, 4]],
+      [[0, 71, 8], [8, 75, 4], [12, 78, 4]]
+    ],
+    kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0],
+    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+    bassOct: [0, 0, 12, 0, 0, 12, 0, 12, 0, 0, 12, 0, 0, 12, 7, 12]
+  };
+  var music = null; // { gain, arpFilter, leadOsc, leadGain, vibDepth, step, time, loop }
+
+  function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  function mVoice(t0, type, freq, peak, decay, dest, glideTo) {
+    var o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t0);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t0 + decay);
+    var g = ctx.createGain();
+    env(g, t0, peak, 0.004, decay);
+    o.connect(g); g.connect(dest);
+    o.start(t0);
+    o.stop(t0 + decay + 0.05);
+    return o;
+  }
+
+  function mNoise(t0, type, freq, q, peak, decay, dest) {
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    var f = ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    var g = ctx.createGain();
+    env(g, t0, peak, 0.002, decay);
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(t0, Math.random() * 0.5);
+    src.stop(t0 + decay + 0.05);
+  }
+
+  function scheduleStep(n, t) {
+    var stepDur = 60 / M.bpm / 4;
+    var bar = Math.floor(n / 16), s = n % 16, out = music.gain;
+    var intro = music.loop === 0 && bar < 2; // first two bars: bass and hats only
+
+    // Drums.
+    if (M.kick[s] && !intro) {
+      mVoice(t, 'sine', 150, 0.9, 0.22, out, 42);
+      mNoise(t, 'lowpass', 900, 0.7, 0.12, 0.02, out);
+    }
+    if (M.snare[s] && !intro) {
+      mNoise(t, 'bandpass', 1900, 0.8, s === 15 ? 0.18 : 0.42, 0.15, out);
+      mVoice(t, 'triangle', 230, 0.16, 0.08, out, 160);
+    }
+    if (s % 2 === 0 || s === 15) mNoise(t, 'highpass', 7500, 0.8, s === 14 ? 0.12 : 0.06, s === 14 ? 0.16 : 0.035, out);
+
+    // Bass: pulsing 16ths with octave jumps, through a resonant lowpass.
+    var bf = mtof(M.roots[bar] + M.bassOct[s]);
+    var bo = ctx.createOscillator();
+    bo.type = 'sawtooth';
+    bo.frequency.value = bf;
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 7;
+    lp.frequency.setValueAtTime(1400, t);
+    lp.frequency.exponentialRampToValueAtTime(220, t + stepDur * 0.9);
+    var bg = ctx.createGain();
+    env(bg, t, s % 4 === 0 ? 0.3 : 0.2, 0.003, stepDur * 0.95);
+    bo.connect(lp); lp.connect(bg); bg.connect(out);
+    bo.start(t); bo.stop(t + stepDur + 0.05);
+
+    // Arpeggio: up-down through the bar's chord, swept by a slow filter.
+    var chord = M.chords[bar];
+    var order = [0, 1, 2, 3, 2, 1, 2, 3];
+    var sweep = 1500 + 1300 * Math.sin(n / M.steps * Math.PI * 2);
+    music.arpFilter.frequency.setValueAtTime(sweep, t);
+    if (!intro) mVoice(t, 'square', mtof(chord[order[s % 8]] + (s >= 8 ? 12 : 0)), 0.045, stepDur * 0.8, music.arpFilter);
+
+    // Theremin lead: one oscillator gliding between notes, with vibrato.
+    if (!intro) {
+      var notes = M.lead[bar];
+      for (var i = 0; i < notes.length; i++) {
+        if (notes[i][0] !== s) continue;
+        var f = mtof(notes[i][1]);
+        music.leadOsc.frequency.setTargetAtTime(f, t, 0.035);
+        music.vibDepth.gain.setTargetAtTime(f * 0.014, t, 0.1);
+        music.leadGain.gain.setTargetAtTime(0.16, t, 0.03);
+        music.leadGain.gain.setTargetAtTime(0.05, t + notes[i][2] * stepDur - 0.06, 0.05);
+      }
+    }
+
+    // Alien warble every four bars.
+    if (s === 0 && bar % 4 === 0 && !intro) {
+      var w = mVoice(t, 'sine', 2600, 0.05, 1.3, out, 260);
+      var wl = ctx.createOscillator(); wl.frequency.value = 11;
+      var wd = ctx.createGain(); wd.gain.value = 140;
+      wl.connect(wd); wd.connect(w.frequency);
+      wl.start(t); wl.stop(t + 1.4);
+    }
+  }
+
+  function musicStart() {
+    if (!ctx || music) return;
+    var t = ctx.currentTime;
+    var gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(M.volume, t + 1.2);
+    gain.connect(master);
+    var arpFilter = ctx.createBiquadFilter();
+    arpFilter.type = 'lowpass'; arpFilter.Q.value = 4; arpFilter.frequency.value = 1500;
+    arpFilter.connect(gain);
+    var leadOsc = ctx.createOscillator();
+    leadOsc.type = 'sine';
+    leadOsc.frequency.value = mtof(71);
+    var vib = ctx.createOscillator(); vib.frequency.value = 5.6;
+    var vibDepth = ctx.createGain(); vibDepth.gain.value = 6;
+    vib.connect(vibDepth); vibDepth.connect(leadOsc.frequency);
+    var leadTone = ctx.createBiquadFilter();
+    leadTone.type = 'lowpass'; leadTone.frequency.value = 2600;
+    var leadGain = ctx.createGain(); leadGain.gain.value = 0;
+    leadOsc.connect(leadTone); leadTone.connect(leadGain); leadGain.connect(gain);
+    leadOsc.start(t); vib.start(t);
+    music = { gain: gain, arpFilter: arpFilter, leadOsc: leadOsc, vib: vib, leadGain: leadGain,
+      vibDepth: vibDepth, step: 0, time: t + 0.06, loop: 0 };
+  }
+
+  function musicStop(fade) {
+    if (!music) return;
+    fade = fade == null ? 0.8 : fade;
+    if (ctx) {
+      var t = ctx.currentTime;
+      music.gain.gain.cancelScheduledValues(t);
+      music.gain.gain.setValueAtTime(Math.max(music.gain.gain.value, 0.0001), t);
+      music.gain.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+      try { music.leadOsc.stop(t + fade + 0.05); music.vib.stop(t + fade + 0.05); } catch (e) { /* stopped */ }
+    }
+    music = null;
+  }
+
+  function musicTick() {
+    if (!music || !ctx || ctx.state !== 'running') return;
+    var stepDur = 60 / M.bpm / 4;
+    var now = ctx.currentTime;
+    // After a long stall, skip ahead rather than play a burst of late notes.
+    if (music.time < now - 0.1) music.time = now + 0.05;
+    while (music.time < now + M.lookahead) {
+      scheduleStep(music.step, music.time);
+      music.time += stepDur;
+      music.step = (music.step + 1) % M.steps;
+      if (music.step === 0) music.loop++;
+    }
+  }
+
+  function tone(t0, type, f0, f1, peak, decay) {
+    var o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + decay);
+    var g = ctx.createGain();
+    env(g, t0, peak, 0.005, decay);
+    o.connect(g); g.connect(master);
+    o.start(t0);
+    o.stop(t0 + decay + 0.05);
+  }
+
+  return {
+    ensure: ensure,
+    musicStart: musicStart,
+    musicStop: musicStop,
+    musicTick: musicTick,
+    get musicPlaying() { return !!music; },
+    get running() { return !!ctx && ctx.state === 'running'; },
+    shot: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Crisp descending "tick": distinct from the noisy impacts.
+      tone(t, 'triangle', 1900, 520, 0.16, 0.075);
+      tone(t, 'sine', 3800, 2400, 0.04, 0.03);
+    },
+    impact: function (size, material) {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      var p = { large: [240, 0.42, 110], medium: [520, 0.3, 160], small: [1100, 0.2, 240] }[size];
+      noiseBurst(t, 'bandpass', p[0], 1.1, 0.55, p[1]);
+      tone(t, 'sine', p[2], p[2] * 0.5, 0.35, p[1] * 0.8);
+      // Material colour on top of the base crunch.
+      if (material === 'iron') {
+        tone(t, 'square', p[2] * 1.6, p[2] * 1.1, 0.07, 0.18);      // dull clank
+      } else if (material === 'copper') {
+        tone(t, 'triangle', p[2] * 4, p[2] * 3.8, 0.1, 0.35);       // soft bell
+      } else if (material === 'diamond') {
+        [2093, 2637, 3136].forEach(function (f, i) {                 // glassy shimmer
+          tone(t + i * 0.035, 'sine', f, f * 0.98, 0.07, 0.22);
+        });
+      }
+    },
+    rapidShot: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Lighter, shorter tick so 30 shots a second read as a buzzing stream.
+      tone(t, 'square', 2600, 900, 0.05, 0.035);
+    },
+    rapidUp: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Overclock: a sawtooth whine spinning up, then a bright lock-in.
+      tone(t, 'sawtooth', 180, 1400, 0.09, 0.45);
+      tone(t + 0.02, 'square', 360, 2800, 0.04, 0.45);
+      tone(t + 0.45, 'triangle', 1760, 1760, 0.14, 0.18);
+      tone(t + 0.52, 'triangle', 2349, 2349, 0.12, 0.22);
+    },
+    rapidDown: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sawtooth', 1400, 160, 0.07, 0.5);
+    },
+    buoyDrop: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t + 0.35, 'sine', 1200, 1200, 0.1, 0.18);
+      tone(t + 0.55, 'sine', 1200, 1200, 0.08, 0.18);
+    },
+    buoyTick: function (urgent) {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'square', urgent ? 1400 : 1000, urgent ? 1400 : 1000, 0.06, 0.06);
+    },
+    pickup: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      [660, 880, 1175, 1568].forEach(function (f, i) {
+        tone(t + i * 0.06, 'triangle', f, f, 0.15, 0.2);
+      });
+    },
+    blast: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      var f = noiseBurst(t, 'lowpass', 2200, 0.8, 0.75, 0.7);
+      f.frequency.exponentialRampToValueAtTime(160, t + 0.6);
+      tone(t, 'sine', 160, 45, 0.45, 0.6);
+    },
+    nuke: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      var f = noiseBurst(t, 'lowpass', 5000, 0.6, 0.9, 1.4);
+      f.frequency.exponentialRampToValueAtTime(90, t + 1.3);
+      tone(t, 'sawtooth', 220, 30, 0.3, 1.2);
+      tone(t, 'sine', 90, 28, 0.5, 1.3);
+    },
+    bzzzt: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Harsh crackling discharge: square + sawtooth chopped at ~45 Hz.
+      var g = ctx.createGain();
+      env(g, t, 0.32, 0.005, 0.45);
+      var chop = ctx.createGain();
+      chop.gain.value = 0.5;
+      var lfo = ctx.createOscillator();
+      lfo.type = 'square';
+      lfo.frequency.value = 45;
+      var depth = ctx.createGain();
+      depth.gain.value = 0.5;
+      lfo.connect(depth); depth.connect(chop.gain);
+      var o1 = ctx.createOscillator(); o1.type = 'sawtooth';
+      o1.frequency.setValueAtTime(180, t); o1.frequency.exponentialRampToValueAtTime(70, t + 0.45);
+      var o2 = ctx.createOscillator(); o2.type = 'square';
+      o2.frequency.setValueAtTime(187, t); o2.frequency.exponentialRampToValueAtTime(74, t + 0.45);
+      o1.connect(chop); o2.connect(chop); chop.connect(g); g.connect(master);
+      [o1, o2, lfo].forEach(function (o) { o.start(t); o.stop(t + 0.5); });
+      noiseBurst(t, 'highpass', 2500, 0.8, 0.25, 0.3);
+    },
+    missileHiss: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Compressed-air push: a bright noise hiss sweeping down.
+      var f = noiseBurst(t, 'bandpass', 7000, 1.2, 0.32, 0.42);
+      f.frequency.exponentialRampToValueAtTime(2200, t + 0.4);
+      noiseBurst(t, 'highpass', 5000, 0.7, 0.1, 0.25);
+    },
+    missileBoost: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Rocket ignition: a thump, then a rising roar and whoosh.
+      tone(t, 'sine', 110, 50, 0.35, 0.25);
+      var f = noiseBurst(t, 'lowpass', 400, 0.9, 0.42, 0.75);
+      f.frequency.exponentialRampToValueAtTime(3200, t + 0.55);
+      tone(t + 0.02, 'sawtooth', 90, 260, 0.08, 0.6);
+    },
+    missileLock: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'square', 1760, 1760, 0.05, 0.06);
+      tone(t + 0.08, 'square', 2350, 2350, 0.05, 0.08);
+    },
+    missileUp: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Two mechanical "clunks" locking the missiles onto the hull.
+      [0, 0.12].forEach(function (d) {
+        tone(t + d, 'square', 320, 160, 0.09, 0.08);
+        noiseBurst(t + d, 'bandpass', 1800, 2, 0.12, 0.05);
+      });
+      tone(t + 0.26, 'triangle', 880, 1320, 0.1, 0.18);
+    },
+    missileFizzle: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'lowpass', 900, 0.7, 0.12, 0.3);
+    },
+    haloUp: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Three crystalline pings spinning up, one per diamond.
+      [1318.5, 1760, 2349].forEach(function (f, i) {
+        tone(t + i * 0.08, 'sine', f, f * 1.01, 0.12, 0.3);
+        tone(t + i * 0.08, 'triangle', f * 2, f * 2, 0.03, 0.12);
+      });
+    },
+    haloHit: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Bright glassy "clink" on top of the rock impact.
+      tone(t, 'triangle', 3200, 2400, 0.12, 0.12);
+      tone(t, 'sine', 4800, 4100, 0.05, 0.08);
+      noiseBurst(t, 'highpass', 4000, 1, 0.12, 0.08);
+    },
+    shieldUp: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sawtooth', 220, 880, 0.1, 0.25);
+      tone(t + 0.05, 'sine', 660, 1320, 0.12, 0.25);
+    },
+    shieldDrop: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sine', 1568, 1568, 0.08, 0.14);
+      tone(t + 0.1, 'sine', 2093, 2093, 0.08, 0.2);
+    },
+    shieldFade: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sawtooth', 300, 60, 0.07, 0.4);
+    },
+    lifeUp: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (f, i) {
+        tone(t + i * 0.07, 'triangle', f, f, 0.14, i === 4 ? 0.45 : 0.16);
+      });
+      tone(t + 0.28, 'sine', 261.6, 523.25, 0.1, 0.4);
+    },
+    bonus: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      [1046.5, 1318.5, 1568, 2093].forEach(function (f, i) {
+        tone(t + i * 0.05, 'square', f, f, 0.06, 0.12);
+      });
+    },
+    setShield: function (on) {
+      if (!ctx || !shieldGain) return;
+      shieldGain.gain.setTargetAtTime(on ? 0.05 : 0, ctx.currentTime, 0.05);
+    },
+    chip: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      // Hard crystalline "tink": clearly not a break.
+      tone(t, 'sine', 2600, 2500, 0.16, 0.12);
+      tone(t, 'sine', 3900, 3850, 0.07, 0.08);
+      noiseBurst(t, 'highpass', 4000, 0.7, 0.12, 0.05);
+    },
+    shipDestroyed: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      var f = noiseBurst(t, 'lowpass', 1600, 0.7, 0.7, 1.0);
+      f.frequency.exponentialRampToValueAtTime(110, t + 0.9);
+      tone(t, 'sawtooth', 120, 38, 0.22, 0.8);
+    },
+    waveClear: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+        tone(t + i * 0.09, 'triangle', f, f, 0.18, 0.32);
+      });
+    },
+    respawn: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sine', 320, 760, 0.14, 0.32);
+    },
+    setThrust: function (on) {
+      if (!ctx || !thrustGain) return;
+      thrustGain.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, 0.04);
+    },
+    alienDestroyed: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'highpass', 900, 0.8, 0.45, 0.35);
+      // Bright falling chirp, then a rising bonus chime.
+      tone(t, 'square', 1400, 180, 0.12, 0.3);
+      [880, 1318.5, 1760].forEach(function (f, i) {
+        tone(t + 0.12 + i * 0.07, 'sine', f, f, 0.16, 0.25);
+      });
+    },
+    setAlien: function (on) {
+      if (!ctx || !alienGain) return;
+      alienGain.gain.setTargetAtTime(on ? 0.07 : 0, ctx.currentTime, 0.08);
+    },
+    setMuted: function (m) {
+      muted = m;
+      if (master) master.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
+    },
+    suspend: function () {
+      if (ctx && ctx.state === 'running') ctx.suspend().catch(function () {});
+    },
+    close: function () {
+      if (ctx) {
+        try { ctx.close(); } catch (e) { /* already closed */ }
+      }
+      ctx = null; master = null; thrustGain = null; alienGain = null; shieldGain = null;
+      music = null;
+    }
+  };
+}
