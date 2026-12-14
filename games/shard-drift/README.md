@@ -398,8 +398,16 @@ The design rests on a **strict split between rules and presentation**:
   10. score popups,
   11. banners.
 - **Rocks** are generated procedurally from each rock's seed, size and material, then cached by rock ID.
-  - Each size has its own silhouette: a large rock is a notched boulder, a medium is a wedge and a small is an elongated shard.
-  - The faceted body is a triangle fan lit from the upper left. Seams are clipped to the outline, and diamonds add fracture lines (once chipped) and a glint.
+  - **Stone, iron and copper** are lumpy bodies. Their outline is a smooth radius function built from a few random harmonics (plus an impact bite on large rocks), stretched more the smaller the rock. The mean radius stays close to the gameplay radius, so collisions still look fair.
+  - **Surface texture:** on a rock's first draw, `bakeRockTexture()` paints its surface into an offscreen canvas, pixel by pixel:
+    - albedo from layered value noise (mottling plus fine grain),
+    - impact craters with dark floors and bright raised rims,
+    - mineral patches (pale dust on stone, rust on iron, verdigris on copper),
+    - speckles, darkening towards the edge, and thin mineral veins.
+
+    Colours per material are in `SURFACES`. The texture is baked at up to 1.6 texture pixels per arena unit. A full wave bakes within one normal frame.
+  - **Lighting:** each frame, the texture is drawn rotated with the rock. Then a light from the upper left, fixed on screen, is drawn over it: a warm highlight fading to a deep shadow on the far side. Iron and copper also get a metallic glint. So the craters turn with the rock while the light stays put.
+  - **Diamonds** stay faceted crystals: a triangle fan with white seams, an inner refraction glow, the same fixed light (softer, since the crystal is translucent), fracture lines once chipped, and a glint.
 - **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
 - **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's claws glow with a pulse under 3 Hz, held steady under reduced motion.
 - **Kinetic halo:** a faint dashed orbit, plus each remaining diamond drawn as a small faceted gem pointing along its direction of travel, with a short motion trail (no trail under reduced motion). Positions come from `Sim.haloPositions()`, so what you see is exactly what collides.
