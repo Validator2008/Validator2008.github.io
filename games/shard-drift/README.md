@@ -271,7 +271,8 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 ### 2.16 Global leaderboard
 
 - **Every run counts:** when a run ends, its score is sent to a global leaderboard shared by everyone who plays.
-- **Your pilot name:** your first run gives you a random pilot name, such as *Cobalt Falcon 41*. It's picked by the server, so nobody can put their own text on the board. It's tied to this browser.
+- **Your pilot name:** your first run gives you a random pilot name, such as *Cobalt Falcon 41*. It's tied to this browser, and you keep it unless you change it.
+- **Changing your name:** on the Run over screen, choose **Edit name** next to your pilot name, type a new one and press **Save** or `Enter`. `Esc` or **Cancel** keeps the current name. A name can be up to 20 characters: letters in any language, digits and single spaces. Punctuation, symbols and emoji aren't allowed. Names are unique on the board, ignoring upper and lower case, so the game tells you if one is already taken. **Edit name** appears once your run has been recorded.
 - **One entry per pilot:** the board keeps your **best** score. A lower run is still recorded but doesn't lower your entry. Equal scores rank by who reached them first.
 - **On the title screen:** the top 10, beside the title card (or under the game on smaller screens).
 - **On the Run over screen:** your pilot name, best score and place, and the top 10 (top 5 on small screens), with your own row highlighted.
@@ -299,7 +300,7 @@ games/shard-drift/
 ├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
 ├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
-├── supabase/leaderboard.sql  Leaderboard backend: access rules and submit_score()
+├── supabase/leaderboard.sql  Leaderboard backend: access rules, submit_score() and set_pilot_name()
 ├── CREDITS.md   Asset provenance and attribution
 └── README.md    This document (also loaded into the Rules & guide panel)
 ```
@@ -312,6 +313,8 @@ games/shard-drift/
 - **Leaderboard:** `leaderboard.js` talks to the project's Supabase REST API with `fetch`, using the publishable key, which is designed to be public. What that key can do is set on the server by `supabase/leaderboard.sql`:
   - **Reads:** anyone can read `display_name`, `score` and `updated_at` from `global_leaderboard`. `player_id` isn't readable; it's the secret that identifies a player's row.
   - **Writes:** nobody can write to the table directly. `submit_score(p_player_id, p_score)` (security definer) checks the score (0 to 100,000,000), inserts the player with a server-picked random name or keeps the higher of the two scores, and returns `pilot`, `best` and `place`.
+  - **Renames:** `set_pilot_name(p_player_id, p_name)` (security definer) changes only the caller's own row. It tidies the name with `clean_pilot_name()` and refuses it with `invalid name`, `name taken` or `unknown player`. `clean_pilot_name()` NFC-normalises the name, trims it, collapses runs of spaces and allows 1 to 20 characters. It refuses punctuation, symbols, emoji, control characters and other kinds of space. It lists the characters it refuses rather than the ones it allows, so the result doesn't depend on the database locale. `cleanName()` in `leaderboard.js` applies the same rule in the browser, using `\p{L}`, `\p{M}` and `\p{Nd}`. The SQL file ends with a self-test that stops with an error if the rule misbehaves.
+  - **Moderation:** to change or remove a name, edit or delete its row in the Supabase table editor.
   - **Limits:** a determined player can still call `submit_score` with a made-up score, because the browser can't prove a score was earned. Stopping that would need server-side replay checks. To remove a bad entry, delete its row in the Supabase table editor.
   - **Setup:** run `supabase/leaderboard.sql` once in the Supabase SQL editor (it's safe to run again). Until then the game still runs; the panel just says the board is unavailable.
 - **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html` and `pdf-editor.html`.
@@ -542,7 +545,7 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 4.9 Storage
 
-- **Keys:** `shardDrift.best`, `shardDrift.muted` and `shardDrift.titleMusic`. For the leaderboard: `shardDrift.playerId` (random ID), `shardDrift.pilotName` (assigned name, for highlighting your row) and `shardDrift.boardPending` (a score waiting to be sent).
+- **Keys:** `shardDrift.best`, `shardDrift.muted` and `shardDrift.titleMusic`. For the leaderboard: `shardDrift.playerId` (random ID), `shardDrift.pilotName` (your pilot name, for highlighting your row) and `shardDrift.boardPending` (a score waiting to be sent).
 - **Fallback:** a small wrapper probes `localStorage` once and falls back to an in-memory store when it's blocked or throws.
 
 ### 4.10 Running and checking locally

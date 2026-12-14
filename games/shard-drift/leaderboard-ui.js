@@ -48,34 +48,146 @@ export function createLeaderboardUI(root, on, isDestroyed) {
       me = res;
       storage.set(STORAGE_KEYS.pilot, res.name);
       storage.set(STORAGE_KEYS.pending, 0);
+      if (token === boardToken && !isDestroyed()) renderYou(me);
     }, function () {
       storage.set(STORAGE_KEYS.pending, send);
     }).then(function () {
       return Board.top(10);
     }).then(function (rows) {
       if (token !== boardToken || isDestroyed()) return;
-      renderBoard(rows, me);
+      if (!me) renderYou(null);
+      fillBoardList(boardList, rows, me ? me.name : storage.get(STORAGE_KEYS.pilot), false);
+      loadTitleBoard(rows); // keep the title panel in step
     }, function () {
       if (token !== boardToken || isDestroyed()) return;
-      boardYou.textContent = 'The leaderboard is unavailable right now.' +
-        (me ? '' : ' Your score will be sent after your next run.');
+      if (me) boardStatus(boardList, 'The leaderboard is unavailable right now.');
+      else boardYou.textContent = 'The leaderboard is unavailable right now. Your score will be sent after your next run.';
     });
   }
 
-  function renderBoard(rows, me) {
-    var pilot = me ? me.name : storage.get(STORAGE_KEYS.pilot);
-    if (me) {
-      boardYou.textContent = '';
-      boardYou.appendChild(document.createTextNode('You fly as '));
-      var b = document.createElement('strong');
-      b.textContent = me.name;
-      boardYou.appendChild(b);
-      boardYou.appendChild(document.createTextNode(' · best ' + me.best.toLocaleString() + ' · #' + me.place));
-    } else {
+  // "You fly as <name> · best · #place", with Edit name. me is the result of
+  // the run's submit, or null if it couldn't be saved.
+  var current = null;
+  function renderYou(me) {
+    current = me;
+    boardYou.setAttribute('aria-live', 'polite');
+    boardYou.textContent = '';
+    if (!me) {
       boardYou.textContent = "Your score couldn't be saved right now. It will be sent after your next run.";
+      return;
     }
-    fillBoardList(boardList, rows, pilot, false);
-    loadTitleBoard(rows); // keep the title panel in step
+    boardYou.appendChild(document.createTextNode('You fly as '));
+    var b = document.createElement('strong');
+    b.textContent = me.name;
+    boardYou.appendChild(b);
+    boardYou.appendChild(document.createTextNode(' · best ' + me.best.toLocaleString() + ' · #' + me.place + ' '));
+    var edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'sd-name-edit';
+    edit.textContent = 'Edit name';
+    edit.setAttribute('aria-label', 'Edit pilot name');
+    edit.addEventListener('click', openNameEditor);
+    boardYou.appendChild(edit);
+  }
+
+  var NAME_HINT = 'Letters and numbers, up to ' + (Board ? Board.nameMax : 20) + ' characters.';
+  function openNameEditor() {
+    if (!current) return;
+    var token = boardToken;
+    boardYou.removeAttribute('aria-live'); // the hint below speaks instead
+    boardYou.textContent = '';
+    var form = document.createElement('form');
+    form.className = 'sd-name-form';
+    form.noValidate = true;
+    var label = document.createElement('label');
+    label.className = 'sd-name-label';
+    label.htmlFor = 'sd-pilot-name';
+    label.textContent = 'Pilot name';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'sd-pilot-name';
+    input.className = 'sd-name-input';
+    input.value = current.name;
+    input.maxLength = Board.nameMax;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('autocapitalize', 'words');
+    input.setAttribute('enterkeyhint', 'done');
+    input.setAttribute('aria-describedby', 'sd-pilot-name-hint');
+    var save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'sd-btn sd-btn-small sd-name-save';
+    save.textContent = 'Save';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'sd-btn sd-btn-small';
+    cancel.textContent = 'Cancel';
+    var hint = document.createElement('p');
+    hint.id = 'sd-pilot-name-hint';
+    hint.className = 'sd-name-hint';
+    hint.setAttribute('aria-live', 'polite');
+    hint.textContent = NAME_HINT;
+    form.appendChild(label);
+    form.appendChild(input);
+    form.appendChild(save);
+    form.appendChild(cancel);
+    form.appendChild(hint);
+    boardYou.appendChild(form);
+
+    function setHint(text, isError) {
+      hint.textContent = text;
+      hint.classList.toggle('is-error', !!isError);
+      input.setAttribute('aria-invalid', isError ? 'true' : 'false');
+    }
+    function check() {
+      var ok = Board.cleanName(input.value);
+      save.disabled = !ok;
+      if (ok || input.value === '') setHint(ok ? NAME_HINT : 'Enter a name.', !ok && input.value !== '');
+      else setHint('Use only letters, numbers and single spaces (up to ' + Board.nameMax + ' characters).', true);
+      return ok;
+    }
+    function close() {
+      if (token === boardToken && !isDestroyed()) renderYou(current);
+      var edit = boardYou.querySelector('.sd-name-edit');
+      if (edit) edit.focus({ preventScroll: true });
+    }
+    input.addEventListener('input', check);
+    cancel.addEventListener('click', close);
+    form.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var name = check();
+      if (!name) { input.focus(); return; }
+      if (name === current.name) { close(); return; }
+      input.disabled = save.disabled = cancel.disabled = true;
+      setHint('Saving…', false);
+      Board.rename(playerId(), name).then(function (saved) {
+        if (isDestroyed()) return;
+        storage.set(STORAGE_KEYS.pilot, saved);
+        current.name = saved;
+        close();
+        Board.top(10).then(function (rows) {
+          if (token !== boardToken || isDestroyed()) return;
+          fillBoardList(boardList, rows, saved, false);
+          loadTitleBoard(rows);
+        }, function () { /* the list just keeps the old name until next time */ });
+      }, function (err) {
+        if (token !== boardToken || isDestroyed()) return;
+        input.disabled = cancel.disabled = false;
+        save.disabled = false;
+        var reason = err && err.reason;
+        setHint(reason === 'taken' ? 'That name is already taken. Try another one.'
+          : reason === 'invalid' ? 'Use only letters, numbers and single spaces (up to ' + Board.nameMax + ' characters).'
+          : reason === 'unknown' ? 'Finish a run first, then you can choose a name.'
+          : 'Couldn’t save the name right now. Try again.', true);
+        input.focus();
+      });
+    });
+    check();
+    input.focus({ preventScroll: true });
+    input.select();
   }
 
   // Rows of a board list: place, pilot, score (and date in the full list).

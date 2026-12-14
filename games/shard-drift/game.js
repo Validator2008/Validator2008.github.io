@@ -169,7 +169,13 @@ export function mount(root) {
 
   // Keys are only captured while focus is inside the game, so the rest of
   // the page keeps normal scrolling and shortcuts.
+  // Typing in a text field (the pilot name) is never a game control.
+  function isTyping(e) {
+    var t = e.target;
+    return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  }
   on(root, 'keydown', function (e) {
+    if (isTyping(e)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape' || e.key === 'Esc') {
       if (e.repeat) return;
@@ -208,6 +214,7 @@ export function mount(root) {
     syncHeld();
   });
   on(root, 'keyup', function (e) {
+    if (isTyping(e)) return;
     var act = keyAction(e);
     if (!act) return;
     if (mode === 'playing') e.preventDefault();

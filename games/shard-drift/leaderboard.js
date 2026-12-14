@@ -5,7 +5,8 @@
  * project's publishable key, which is designed to be public. What that key
  * may do is fixed on the server (see supabase/leaderboard.sql):
  *   - read display_name, score and updated_at;
- *   - call submit_score(player_id, score).
+ *   - call submit_score(player_id, score);
+ *   - call set_pilot_name(player_id, name) to rename its own row.
  *
  * Every call has a timeout and rejects on any failure, so the game can carry
  * on without the board.
@@ -78,6 +79,45 @@
     });
   }
 
+  // Pilot names chosen by the player: letters of any script (with their
+  // combining marks) and digits, single spaces between words, 1-20
+  // characters. Returns the tidied name, or null if it isn't allowed. The
+  // server applies the same rule (clean_pilot_name in leaderboard.sql).
+  var NAME_MAX = 20;
+  var NAME_RE = /^[\p{L}\p{M}\p{Nd}\u200C\u200D]+(?: [\p{L}\p{M}\p{Nd}\u200C\u200D]+)*$/u;
+  function cleanName(name) {
+    var v = String(name == null ? '' : name);
+    if (v.normalize) v = v.normalize('NFC');
+    v = v.replace(/^ +| +$/g, '').replace(/ {2,}/g, ' ');
+    var n = Array.from(v).length;
+    if (n < 1 || n > NAME_MAX) return null;
+    return NAME_RE.test(v) ? v : null;
+  }
+
+  // Replaces the player's pilot name. Resolves to the saved name; rejects
+  // with err.reason 'taken', 'invalid', 'unknown' or 'network'.
+  function rename(playerId, name) {
+    var clean = cleanName(name);
+    if (!clean) {
+      var bad = new Error('invalid name');
+      bad.reason = 'invalid';
+      return Promise.reject(bad);
+    }
+    return request('/rest/v1/rpc/set_pilot_name', {
+      method: 'POST',
+      body: { p_player_id: playerId, p_name: clean }
+    }).then(function (rows) {
+      var r = Array.isArray(rows) ? rows[0] : rows;
+      if (!r || !r.pilot) throw new Error('unexpected response');
+      return String(r.pilot);
+    }, function (err) {
+      var m = String(err && err.message || '');
+      err.reason = /name taken/.test(m) ? 'taken' : /invalid name/.test(m) ? 'invalid'
+        : /unknown player/.test(m) ? 'unknown' : 'network';
+      throw err;
+    });
+  }
+
   // A random v4 UUID for a new player (kept in the browser; it identifies
   // the player's row and is never shown).
   function newPlayerId() {
@@ -96,5 +136,8 @@
     return typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
   }
 
-  return { top: top, submit: submit, newPlayerId: newPlayerId, isPlayerId: isPlayerId, config: CONFIG };
+  return {
+    top: top, submit: submit, rename: rename, cleanName: cleanName, nameMax: NAME_MAX,
+    newPlayerId: newPlayerId, isPlayerId: isPlayerId, config: CONFIG
+  };
 });
