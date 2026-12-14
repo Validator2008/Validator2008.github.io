@@ -277,6 +277,29 @@
     }
     .sd-hud-actions { margin-left: auto; display: flex; gap: 8px; }
     .sd-touch-mode .sd-hud-actions { display: none; }
+    /* Silent: switches all sound off. It sits in the arena's top-right
+       corner during play (the title screen's music button uses that spot). */
+    .sd-silent-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 3;
+      gap: 6px;
+      min-width: 0;
+      min-height: 32px;
+      padding: 4px 10px;
+      background: rgba(5, 7, 13, 0.5);
+      color: var(--muted);
+      opacity: 0.85;
+    }
+    .sd-silent-btn:hover { opacity: 1; }
+    .sd-touch-mode .sd-silent-btn { min-height: 36px; }
+    .sd-on-title .sd-silent-btn { display: none; }
+    .sd-silent-btn svg { width: 18px; height: 18px; flex: none; }
+    .sd-silent-btn .sd-silent-on { display: none; }
+    .sd-silent-btn[aria-pressed="true"] .sd-silent-on { display: inline; }
+    .sd-silent-btn[aria-pressed="true"] .sd-silent-off { display: none; }
+    .sd-silent-btn[aria-pressed="true"] { border-color: rgba(255, 90, 79, 0.65); color: #ff8a80; background: rgba(255, 90, 79, 0.12); }
     .sd-has-nukes .sd-nukes .sd-val { color: #c6ff6b; font-weight: 700; }
     .sd-halo-stat { min-width: 3.4em; }
     .sd-has-halo .sd-halo-stat .sd-val { color: #9fe8ff; letter-spacing: 0.08em; }
@@ -525,6 +548,85 @@
     }
     .sd-results dd { font-family: 'JetBrains Mono', monospace; font-size: 1.35rem; color: var(--text); }
 
+    .sd-board {
+      margin: 18px auto 0;
+      max-width: 340px;
+      text-align: left;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .sd-board-title {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: center;
+      margin-bottom: 6px;
+    }
+    .sd-board-you { font-size: 0.8rem; color: var(--muted); text-align: center; margin-bottom: 8px; }
+    .sd-board-you strong { color: var(--sd-amber); }
+    .sd-board-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+    .sd-board-list li {
+      display: grid;
+      grid-template-columns: 2em minmax(0, 1fr) auto;
+      gap: 8px;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .sd-board-list li:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
+    .sd-board-list li.is-you { background: rgba(255, 179, 71, 0.16); color: var(--sd-amber); font-weight: 700; }
+    .sd-board-list li.sd-board-empty { display: block; text-align: center; color: var(--muted); background: none; }
+    .sd-board-rank { color: var(--muted); font-family: 'JetBrains Mono', monospace; text-align: right; }
+    .sd-board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sd-board-score { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    .sd-board-more { display: flex; margin: 10px auto 0; min-width: 0; }
+
+    /* Title screen: global top 10 beside the title card (stacked below it on
+       narrow arenas, where it shows the top 5). */
+    .sd-overlay[data-overlay="ready"] { gap: 26px; justify-content: flex-start; }
+    /* Auto margins centre the pair and still let a tall overlay scroll. */
+    .sd-overlay[data-overlay="ready"] .sd-card { margin: auto 0 auto auto; }
+    .sd-title-board {
+      flex: 0 0 250px;
+      margin: auto auto auto 0;
+      padding: 12px 10px 10px;
+      background: rgba(10, 14, 24, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .sd-title-board .sd-board-list { font-size: 0.8rem; }
+    .sd-title-board .sd-board-list li { padding: 2px 6px; }
+    @container (max-width: 760px) {
+      .sd-overlay[data-overlay="ready"] { flex-direction: column; gap: 14px; }
+      .sd-overlay[data-overlay="ready"] .sd-card { margin: auto auto 0; }
+      .sd-title-board { flex: none; width: min(100%, 320px); margin: 0 auto auto; }
+      .sd-title-board .sd-board-list li:nth-child(n+6) { display: none; }
+    }
+
+    /* Small arenas: the top 10 sits on the page under the game while the
+       title screen is up, instead of inside the arena. */
+    .sd-title-board-page { display: none; }
+    .sd-board-on-page.sd-on-title .sd-title-board-page:not([hidden]) {
+      display: block;
+      flex: none;
+      width: min(100%, 360px);
+      margin: 4px auto 0;
+    }
+    .sd-board-on-page .sd-overlay .sd-title-board { display: none; }
+
+    /* Top 100 panel (same drop-down as Rules & guide). */
+    .sd-lb-doc .sd-board-you { text-align: left; margin: 0 0 10px; }
+    .sd-doc-body .sd-board-full { padding: 0; margin: 0; font-size: 0.88rem; }
+    .sd-doc-body .sd-board-full li { margin: 0; grid-template-columns: 2.4em minmax(0, 1fr) auto 4.6em; padding: 4px 8px; }
+    .sd-board-date { color: var(--muted); font-size: 0.78em; text-align: right; align-self: center; }
+
+    @container (max-width: 520px) {
+      .sd-board { margin-top: 12px; padding-top: 8px; }
+      .sd-board-list { font-size: 0.78rem; }
+      .sd-board-list li:nth-child(n+6) { display: none; }
+    }
+
     @container (max-width: 520px) {
       .sd-sub { font-size: 0.78rem; margin-bottom: 10px; }
       .sd-guide { font-size: 0.72rem; margin-bottom: 10px; }
@@ -729,9 +831,10 @@
   }
 })();
 </script>
-<script src="/games/shard-drift/sim.js?v=2026-12-14-pickup-points"></script>
-<script src="/games/shard-drift/markdown.js?v=2026-12-14-pickup-points"></script>
-<script src="/games/shard-drift/game.js?v=2026-12-14-pickup-points"></script>
+<script src="/games/shard-drift/sim.js?v=2026-12-14-silent"></script>
+<script src="/games/shard-drift/markdown.js?v=2026-12-14-silent"></script>
+<script src="/games/shard-drift/leaderboard.js?v=2026-12-14-silent"></script>
+<script src="/games/shard-drift/game.js?v=2026-12-14-silent"></script>
 <script>
   ShardDrift.mount(document.getElementById('shard-drift'));
 </script>

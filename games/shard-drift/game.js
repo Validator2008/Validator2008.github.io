@@ -78,7 +78,13 @@
 
   var SHIP_SCALE = 1.35; // ship artwork scale (hitbox is TUNING.ship.hitRadius)
 
-  var STORAGE_KEYS = { best: 'shardDrift.best', muted: 'shardDrift.muted', music: 'shardDrift.titleMusic' };
+  var STORAGE_KEYS = {
+    best: 'shardDrift.best', muted: 'shardDrift.muted', music: 'shardDrift.titleMusic',
+    player: 'shardDrift.playerId',     // random id for the global leaderboard
+    pilot: 'shardDrift.pilotName',     // pilot name the leaderboard assigned
+    pending: 'shardDrift.boardPending' // best score not yet sent (offline)
+  };
+  var Board = window.ShardDriftLeaderboard || null;
 
   // ── Storage (survives being unavailable, e.g. blocked or private mode) ──
   var storage = (function () {
@@ -976,6 +982,11 @@
         'aria-label="Shard Drift arena. Arrow keys or W A D to fly, Space to fire, Escape to pause.">' +
         '<canvas class="sd-canvas" aria-hidden="true"></canvas>' +
         '<div class="sd-focus-hint" aria-hidden="true">Click the arena to use the keyboard</div>' +
+        '<button type="button" class="sd-btn sd-btn-small sd-silent-btn" data-action="silent" aria-pressed="false" title="Switch off all sounds (M)">' +
+          '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/>' +
+          '<path class="sd-silent-on" d="M13 7.5l5 5M18 7.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/>' +
+          '<path class="sd-silent-off" d="M13 7a4 4 0 0 1 0 6M15.2 5a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>' +
+          '<span>Silent</span></button>' +
 
         '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
           '<button type="button" class="sd-btn sd-btn-small sd-music-btn" data-action="music" aria-pressed="false">' +
@@ -997,6 +1008,11 @@
             '</div>' +
 
           '</div>' +
+        '<section class="sd-title-board" data-title-board aria-labelledby="sd-title-board-h" hidden>' +
+            '<h3 class="sd-board-title" id="sd-title-board-h">Global top 10</h3>' +
+            '<ol class="sd-board-list" data-title-board-list><li class="sd-board-empty">Loading…</li></ol>' +
+            '<button type="button" class="sd-btn sd-btn-small sd-board-more" data-action="leaderboard" aria-haspopup="dialog">View top 100</button>' +
+          '</section>' +
         '</div>' +
 
         '<div class="sd-overlay" data-overlay="paused" role="dialog" aria-modal="false" aria-labelledby="sd-title-paused" hidden>' +
@@ -1020,6 +1036,12 @@
               '<div><dt>Reached wave</dt><dd data-text="wave">1</dd></div>' +
             '</dl>' +
             '<button type="button" class="sd-btn sd-primary" data-action="play">Play again</button>' +
+            '<section class="sd-board" data-board aria-labelledby="sd-board-title" hidden>' +
+              '<h3 class="sd-board-title" id="sd-board-title">Global leaderboard</h3>' +
+              '<p class="sd-board-you" data-board-you aria-live="polite"></p>' +
+              '<ol class="sd-board-list" data-board-list></ol>' +
+              '<button type="button" class="sd-btn sd-btn-small sd-board-more" data-action="leaderboard" aria-haspopup="dialog">View top 100</button>' +
+            '</section>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -1033,6 +1055,11 @@
         '<button type="button" class="sd-touch-btn sd-fire" data-hold="fire" tabindex="-1" aria-label="Fire">Fire</button>' +
       '</div>' +
     '</div>' +
+    '<section class="sd-title-board sd-title-board-page" data-title-board aria-labelledby="sd-title-board-h2" hidden>' +
+      '<h3 class="sd-board-title" id="sd-title-board-h2">Global top 10</h3>' +
+      '<ol class="sd-board-list" data-title-board-list><li class="sd-board-empty">Loading…</li></ol>' +
+      '<button type="button" class="sd-btn sd-btn-small sd-board-more" data-action="leaderboard" aria-haspopup="dialog">View top 100</button>' +
+    '</section>' +
     '<p class="sd-visually-hidden" aria-live="polite" data-live></p>' +
     '<dialog class="sd-doc" aria-labelledby="sd-doc-title">' +
       '<div class="sd-doc-head">' +
@@ -1040,6 +1067,16 @@
         '<button type="button" class="sd-btn sd-btn-small" data-action="rules-close" aria-label="Close rules">Close</button>' +
       '</div>' +
       '<div class="sd-doc-body" tabindex="0" data-doc-body><p class="sd-doc-status">Loading…</p></div>' +
+    '</dialog>' +
+    '<dialog class="sd-doc sd-lb-doc" aria-labelledby="sd-lb-title">' +
+      '<div class="sd-doc-head">' +
+        '<h2 class="sd-doc-title" id="sd-lb-title">Global leaderboard · top 100</h2>' +
+        '<button type="button" class="sd-btn sd-btn-small" data-action="leaderboard-close" aria-label="Close leaderboard">Close</button>' +
+      '</div>' +
+      '<div class="sd-doc-body" tabindex="0" data-lb-body>' +
+        '<p class="sd-board-you" data-lb-you aria-live="polite"></p>' +
+        '<ol class="sd-board-list sd-board-full" data-lb-list></ol>' +
+      '</div>' +
     '</dialog>';
 
   // ── Mount ────────────────────────────────────────────────────────────────
@@ -1090,6 +1127,7 @@
       set disabled(v) { pauseBtns.forEach(function (b) { b.disabled = v; }); }
     };
     var muteBtn = $('[data-action="mute"]');
+    var silentBtn = $('[data-action="silent"]');
 
     // State.
     var best = parseInt(storage.get(STORAGE_KEYS.best), 10) || 0;
@@ -1152,6 +1190,9 @@
       canvas.width = Math.round(rect.width * dpr);
       canvas.height = Math.round(rect.height * dpr);
       scale = rect.width / W;
+      // Small arenas have no room for the title screen's top 10 beside the
+      // card, so it moves onto the page under the game instead.
+      root.classList.toggle('sd-board-on-page', rect.width < 760);
       if (mode !== 'playing') render(); // keep static screens drawn
     }
     var ro = null;
@@ -1212,6 +1253,14 @@
       if (mode === 'playing' && (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1')) {
         e.preventDefault();
         if (!e.repeat) triggerNuke();
+        return;
+      }
+      if ((mode === 'playing' || mode === 'paused') && (e.code === 'KeyM' || e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        if (!e.repeat) {
+          setMuted(!muted);
+          announce(muted ? 'Sound off.' : 'Sound on.');
+        }
         return;
       }
       if (mode === 'playing' && (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2')) {
@@ -1303,12 +1352,18 @@
           case 'rules': openRules(); break;
           case 'music': toggleTitleMusic(); break;
           case 'rules-close': closeRules(); break;
+          case 'leaderboard': openLeaderboard(btn); break;
+          case 'leaderboard-close': closeLeaderboard(); break;
           case 'resume': resume(); break;
           case 'pause':
             if (mode === 'playing') pause('user');
             else if (mode === 'paused') resume();
             break;
           case 'mute': setMuted(!muted); break;
+          case 'silent':
+            setMuted(!muted);
+            if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
+            break;
           case 'nuke':
             triggerNuke();
             if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
@@ -1432,6 +1487,7 @@
     function showOverlay(name) {
       for (var k in overlays) overlays[k].hidden = k !== name;
       root.classList.toggle('sd-overlay-open', !!name);
+      root.classList.toggle('sd-on-title', name === 'ready');
       overlayOpenedAt = name === 'ready' ? 0 : performance.now();
       if (name) {
         var primary = overlays[name].querySelector('.sd-primary');
@@ -1542,7 +1598,185 @@
       $('[data-text="newbest"]').hidden = !isNewBest || run.score === 0;
       showOverlay('over');
       announce('Run over. Final score ' + run.score + '. Personal best ' + best + '.');
+      recordRun(run.score);
     }
+
+    // ── Global leaderboard ─────────────────────────────────────────────────
+    // Each finished run is sent to the board (which keeps the player's best);
+    // then the top of the board is shown on the Run over screen. Failures
+    // only affect this panel: the game never waits for the network.
+    var boardEl = $('[data-board]');
+    var boardYou = $('[data-board-you]');
+    var boardList = $('[data-board-list]');
+    var boardToken = 0;
+
+    function playerId() {
+      var id = storage.get(STORAGE_KEYS.player);
+      if (!Board.isPlayerId(id)) {
+        id = Board.newPlayerId();
+        storage.set(STORAGE_KEYS.player, id);
+      }
+      return id;
+    }
+
+    function recordRun(score) {
+      if (!Board) return;
+      var token = ++boardToken;
+      var id = playerId();
+      // A run that couldn't be sent earlier (offline) rides along: the board
+      // only keeps the best, so sending the higher of the two is enough.
+      var pending = parseInt(storage.get(STORAGE_KEYS.pending), 10) || 0;
+      var send = Math.max(score, pending);
+      boardEl.hidden = false;
+      boardYou.textContent = 'Saving your score…';
+      boardList.textContent = '';
+      var me = null;
+      Board.submit(id, send).then(function (res) {
+        me = res;
+        storage.set(STORAGE_KEYS.pilot, res.name);
+        storage.set(STORAGE_KEYS.pending, 0);
+      }, function () {
+        storage.set(STORAGE_KEYS.pending, send);
+      }).then(function () {
+        return Board.top(10);
+      }).then(function (rows) {
+        if (token !== boardToken || destroyed) return;
+        renderBoard(rows, me);
+      }, function () {
+        if (token !== boardToken || destroyed) return;
+        boardYou.textContent = 'The leaderboard is unavailable right now.' +
+          (me ? '' : ' Your score will be sent after your next run.');
+      });
+    }
+
+    function renderBoard(rows, me) {
+      var pilot = me ? me.name : storage.get(STORAGE_KEYS.pilot);
+      if (me) {
+        boardYou.textContent = '';
+        boardYou.appendChild(document.createTextNode('You fly as '));
+        var b = document.createElement('strong');
+        b.textContent = me.name;
+        boardYou.appendChild(b);
+        boardYou.appendChild(document.createTextNode(' · best ' + me.best.toLocaleString() + ' · #' + me.place));
+      } else {
+        boardYou.textContent = "Your score couldn't be saved right now. It will be sent after your next run.";
+      }
+      fillBoardList(boardList, rows, pilot, false);
+      loadTitleBoard(rows); // keep the title panel in step
+    }
+
+    // Rows of a board list: place, pilot, score (and date in the full list).
+    // Text goes in with textContent only.
+    function fillBoardList(list, rows, pilot, withDate) {
+      list.textContent = '';
+      if (!rows.length) {
+        var empty = document.createElement('li');
+        empty.className = 'sd-board-empty';
+        empty.textContent = 'No scores yet. Be the first!';
+        list.appendChild(empty);
+        return;
+      }
+      rows.forEach(function (r, i) {
+        var li = document.createElement('li');
+        if (pilot && r.name === pilot) li.className = 'is-you';
+        var cells = [['sd-board-rank', String(i + 1)], ['sd-board-name', r.name], ['sd-board-score', r.score.toLocaleString()]];
+        if (withDate) cells.push(['sd-board-date', formatBoardDate(r.updatedAt)]);
+        cells.forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          li.appendChild(span);
+        });
+        list.appendChild(li);
+      });
+    }
+
+    function formatBoardDate(iso) {
+      var d = iso ? new Date(iso) : null;
+      if (!d || isNaN(d.getTime())) return '';
+      try { return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); }
+      catch (e) { return d.toISOString().slice(0, 10); }
+    }
+
+    function boardStatus(list, text) {
+      list.textContent = '';
+      var li = document.createElement('li');
+      li.className = 'sd-board-empty';
+      li.textContent = text;
+      list.appendChild(li);
+    }
+
+    // Title screen: the top 10, fetched when the game loads (or reused from
+    // the Run over screen's fetch).
+    // Two copies: in the arena beside the title card, and on the page under
+    // the game for small arenas. CSS shows whichever fits.
+    var titleBoards = Array.prototype.slice.call(root.querySelectorAll('[data-title-board]'));
+    var titleBoardLists = Array.prototype.slice.call(root.querySelectorAll('[data-title-board-list]'));
+    var titleBoardToken = 0;
+    function loadTitleBoard(rows) {
+      if (!Board) return;
+      titleBoards.forEach(function (el) { el.hidden = false; });
+      var token = ++titleBoardToken;
+      var pilot = storage.get(STORAGE_KEYS.pilot);
+      var fill = function (r) { titleBoardLists.forEach(function (l) { fillBoardList(l, r.slice(0, 10), pilot, false); }); };
+      if (rows) { fill(rows); return; }
+      Board.top(10).then(function (r) {
+        if (token !== titleBoardToken || destroyed) return;
+        fill(r);
+      }, function () {
+        if (token !== titleBoardToken || destroyed) return;
+        titleBoardLists.forEach(function (l) { boardStatus(l, 'The leaderboard is unavailable right now.'); });
+      });
+    }
+
+    // Top 100 in a drop-down panel, like Rules & guide. Fetched fresh on
+    // every open.
+    var lbDialog = $('.sd-lb-doc');
+    var lbBody = $('[data-lb-body]');
+    var lbYou = $('[data-lb-you]');
+    var lbList = $('[data-lb-list]');
+    var lbOpener = null;
+    var lbToken = 0;
+    function openLeaderboard(opener) {
+      if (!Board || lbDialog.open) return;
+      lbOpener = opener || null;
+      if (typeof lbDialog.showModal === 'function') lbDialog.showModal();
+      else lbDialog.setAttribute('open', '');
+      lbBody.scrollTop = 0;
+      lbBody.focus({ preventScroll: true });
+      var pilot = storage.get(STORAGE_KEYS.pilot);
+      lbYou.textContent = pilot ? 'You fly as ' + pilot + '.' : 'Finish a run to get your pilot name and a place on the board.';
+      boardStatus(lbList, 'Loading…');
+      var token = ++lbToken;
+      Board.top(100).then(function (rows) {
+        if (token !== lbToken || destroyed) return;
+        fillBoardList(lbList, rows, pilot, true);
+        var mine = pilot ? rows.filter(function (r) { return r.name === pilot; })[0] : null;
+        if (pilot) {
+          lbYou.textContent = mine
+            ? 'You fly as ' + pilot + ': #' + (rows.indexOf(mine) + 1) + ' with ' + mine.score.toLocaleString() + '.'
+            : 'You fly as ' + pilot + '. You’re not in the top 100 yet.';
+        }
+      }, function () {
+        if (token !== lbToken || destroyed) return;
+        boardStatus(lbList, 'The leaderboard couldn’t be loaded. Try again later.');
+      });
+    }
+    function closeLeaderboard() {
+      if (!lbDialog.open) return;
+      if (typeof lbDialog.close === 'function') lbDialog.close();
+      else lbDialog.removeAttribute('open');
+    }
+    on(lbDialog, 'close', function () {
+      lbToken++;
+      if (lbOpener && !destroyed && lbOpener.offsetParent) lbOpener.focus({ preventScroll: true });
+    });
+    on(lbDialog, 'click', function (e) {
+      if (e.target !== lbDialog) return;
+      var r = lbDialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeLeaderboard();
+    });
+    loadTitleBoard();
 
     function saveBest() {
       if (run && run.score > best) {
@@ -1605,6 +1839,8 @@
     function updateMuteButton() {
       muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
       muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+      silentBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      silentBtn.title = muted ? 'Sounds are off. Switch them back on (M)' : 'Switch off all sounds (M)';
     }
 
     // ── Sim events → effects, sound, announcements ─────────────────────────

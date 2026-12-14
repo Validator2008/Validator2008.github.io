@@ -32,6 +32,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 | Use a nuke | `1` | **Nuke** button (also in the score bar on desktop) |
 | Launch a homing missile | `2` | **Missile** button (also in the score bar on desktop) |
 | Pause / resume | `Esc` | **Pause** |
+| Switch all sound off / on | `M` | **Silent** (top-right corner of the arena) |
 
 - **Keyboard focus:** the game only reads the keyboard while it has focus. Click the arena if you see the "Click the arena to use the keyboard" hint. Outside the game, Space and the arrow keys scroll the page as usual.
 - **Touch:** the touch buttons appear on touch screens. You can hold Left/Right, Thrust and Fire at the same time.
@@ -41,10 +42,12 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**.
   - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
   - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
+  - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.16).
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
 - **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes. The **Nuke** and **Missile** buttons show how many you have, and the missiles you're carrying are also drawn on your ship's sides.
+- **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
-- **Run over:** your final score, personal best and the wave you reached, plus **Play again**.
+- **Run over:** your final score, personal best and the wave you reached, plus **Play again** and the **global leaderboard** (see 2.16).
 
 ### Tips
 
@@ -262,8 +265,19 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 ### 2.15 Personal best and settings
 
-- **Saved locally:** the personal best, the mute setting and the title-music setting are saved in the browser's local storage.
+- **Saved locally:** the personal best, the sound setting (Silent / Mute) and the title-music setting are saved in the browser's local storage.
 - **Without local storage:** the game still works, but the values only last for the session.
+
+### 2.16 Global leaderboard
+
+- **Every run counts:** when a run ends, its score is sent to a global leaderboard shared by everyone who plays.
+- **Your pilot name:** your first run gives you a random pilot name, such as *Cobalt Falcon 41*. It's picked by the server, so nobody can put their own text on the board. It's tied to this browser.
+- **One entry per pilot:** the board keeps your **best** score. A lower run is still recorded but doesn't lower your entry. Equal scores rank by who reached them first.
+- **On the title screen:** the top 10, beside the title card (or under the game on smaller screens).
+- **On the Run over screen:** your pilot name, best score and place, and the top 10 (top 5 on small screens), with your own row highlighted.
+- **Top 100:** **View top 100**, on the title screen or the Run over screen, drops down a panel with the top 100: place, pilot, score and the date each score was set. Your row is highlighted, and the panel says your place, or that you're not in the top 100 yet. It's loaded fresh each time it opens. `Esc`, **Close** or a click outside closes it.
+- **Offline or unavailable:** the game is never held up. The panel says the board is unavailable, and the score is sent with your next run instead.
+- **What's sent:** a random player ID (kept in this browser and never shown), and your score. Nothing personal.
 
 ---
 
@@ -277,12 +291,19 @@ games/shard-drift/
 ├── sim.js       Simulation core: all rules and tuning; no DOM, canvas or audio
 ├── game.js      Page shell: rendering, audio, input, HUD, overlays, lifecycle
 ├── markdown.js  Small Markdown renderer for the in-game Rules & guide panel
+├── leaderboard.js  Global leaderboard client (Supabase REST via fetch)
+├── supabase/leaderboard.sql  Leaderboard backend: access rules and submit_score()
 ├── CREDITS.md   Asset provenance and attribution
 └── README.md    This document (also loaded into the Rules & guide panel)
 ```
 
 - **Integration:** the page follows the site's conventions, with a self-contained HTML file, the nav markup duplicated inline, CSS inline and absolute asset paths. It's served by GitHub Pages as a directory index, so `/games/shard-drift/` resolves to `index.html`.
 - **Rules panel:** the start screen's **Rules & guide** button opens a modal `<dialog>`. On first open it fetches `README.md` from next to `game.js` and renders it with `markdown.js`, which escapes all text and keeps only http(s), relative and `#` links. If the fetch fails, the panel shows a link to the file instead. GitHub Pages serves `README.md` as plain text, so no build step is involved: edit this file and the panel follows.
+- **Leaderboard:** `leaderboard.js` talks to the project's Supabase REST API with `fetch`, using the publishable key, which is designed to be public. What that key can do is set on the server by `supabase/leaderboard.sql`:
+  - **Reads:** anyone can read `display_name`, `score` and `updated_at` from `global_leaderboard`. `player_id` isn't readable; it's the secret that identifies a player's row.
+  - **Writes:** nobody can write to the table directly. `submit_score(p_player_id, p_score)` (security definer) checks the score (0 to 100,000,000), inserts the player with a server-picked random name or keeps the higher of the two scores, and returns `pilot`, `best` and `place`.
+  - **Limits:** a determined player can still call `submit_score` with a made-up score, because the browser can't prove a score was earned. Stopping that would need server-side replay checks. To remove a bad entry, delete its row in the Supabase table editor.
+  - **Setup:** run `supabase/leaderboard.sql` once in the Supabase SQL editor (it's safe to run again). Until then the game still runs; the panel just says the board is unavailable.
 - **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html` and `pdf-editor.html`.
 
 ### 3.2 Layers
@@ -511,7 +532,7 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 4.9 Storage
 
-- **Keys:** `shardDrift.best` and `shardDrift.muted`.
+- **Keys:** `shardDrift.best`, `shardDrift.muted` and `shardDrift.titleMusic`. For the leaderboard: `shardDrift.playerId` (random ID), `shardDrift.pilotName` (assigned name, for highlighting your row) and `shardDrift.boardPending` (a score waiting to be sent).
 - **Fallback:** a small wrapper probes `localStorage` once and falls back to an in-memory store when it's blocked or throws.
 
 ### 4.10 Running and checking locally
