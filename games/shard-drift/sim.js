@@ -141,7 +141,7 @@
 
     // Rapid fire: an alien device in a buoy that overclocks the ship's gun.
     rapidFire: {
-      duration: 20,           // seconds; picking up another restarts it
+      duration: 10,           // seconds; picking up another restarts it
       rateMultiplier: 5       // × shots.rate while active (6/s → 30/s)
     },
 

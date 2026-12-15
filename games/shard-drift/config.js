@@ -27,8 +27,6 @@ export const FX = {
   shieldRadius: 27,         // drawn radius of the equipped shield
   alienTrailRate: 30,       // trail particles per second
   chipFlash: 0.14,          // seconds a chipped rock flashes
-  nukeFlash: 0.45,          // seconds of the nuke's arena flash
-  nukeRing: 0.5,            // seconds the nuke ring takes to cross the arena
   chipSparks: 8,
   shake: { rock: 2.5, ship: 9, decay: 6 },
   popupTime: 0.8,

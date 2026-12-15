@@ -1,0 +1,131 @@
+/*
+ * Shard Drift — the nuke's explosion: its timing, shape and colours, shared
+ * by the arena (game.js) and the cockpit view (cockpit.js) so both show the
+ * same blast. Purely visual: the simulation breaks every rock at once.
+ *
+ * Phases, all starting together at the ship:
+ *   - flash: blinding, but gone within a fraction of a second;
+ *   - fireball: swells at ground zero, then cools from white-hot through
+ *     yellow, orange and red to dark smoke;
+ *   - fire ring: the blast front, a band of flame with a white-hot leading
+ *     edge and glowing smoke behind it. It races out and slows as it grows
+ *     (radius ∝ t^0.6), cooling as it goes, until it has crossed the arena.
+ * The ring's edge is turbulent: its radius and flame height vary round the
+ * ring with a few random waves that drift over time (held still under
+ * reduced motion).
+ *
+ * No imports, so it can be checked under Node.
+ */
+
+export const NUKE = {
+  flash: 0.3,          // s: the white flash
+  ringTime: 2.2,       // s: the ring reaches the farthest corner of the arena
+  ringGrowth: 0.55,    // radius ∝ (t / ringTime)^ringGrowth
+  fireballTime: 2.0,   // s: the fireball has cooled away
+  fireballRadius: 85,  // arena units at full size
+  total: 2.2           // s: the whole effect
+};
+
+// A new explosion at (x, y) in an arena of width × height. The ring's reach
+// is the distance to the farthest corner, so it sweeps the whole arena in
+// ringTime wherever the ship was. Each blast gets its own turbulence.
+export function createNuke(x, y, width, height) {
+  var reach = 0;
+  [[0, 0], [width, 0], [0, height], [width, height]].forEach(function (c) {
+    reach = Math.max(reach, Math.hypot(c[0] - x, c[1] - y));
+  });
+  var waves = [], count = [4, 7, 11, 17, 26], amp = [0.42, 0.28, 0.2, 0.14, 0.1];
+  for (var k = 0; k < count.length; k++) {
+    waves.push({ n: count[k], a: amp[k], p: Math.random() * Math.PI * 2, w: (Math.random() - 0.5) * 5 });
+  }
+  var tongues = [];
+  [[19, 0.4, 3], [29, 0.3, -4], [47, 0.2, 5], [71, 0.1, -6]].forEach(function (d) {
+    tongues.push({ n: d[0], a: d[1], w: d[2], p: Math.random() * Math.PI * 2 });
+  });
+  return { x: x, y: y, t: 0, reach: reach * 1.08, waves: waves, tongues: tongues };
+}
+
+// Flame tongues at angle phi: 0 … 1. Four unrelated frequencies give
+// irregular tongues of different heights with gaps between them, and they
+// flicker over time.
+export function nukeTongue(nuke, phi, t) {
+  var s = 0;
+  for (var k = 0; k < nuke.tongues.length; k++) {
+    var w = nuke.tongues[k];
+    s += w.a * Math.sin(w.n * phi + w.p + w.w * t);
+  }
+  return Math.min(1, 1.5 * Math.pow(Math.max(0, s), 1.2));
+}
+
+// Turbulence at angle phi round the blast centre, roughly -1 … 1.
+export function nukeNoise(nuke, phi, t) {
+  var sum = 0, norm = 0;
+  for (var k = 0; k < nuke.waves.length; k++) {
+    var w = nuke.waves[k];
+    sum += w.a * Math.sin(w.n * phi + w.p + w.w * t);
+    norm += w.a;
+  }
+  return sum / norm;
+}
+
+// Everything needed to draw the explosion at its current age.
+export function nukeState(nuke, reducedMotion) {
+  var t = nuke.t;
+  var u = Math.min(1, t / NUKE.ringTime);
+  var R = nuke.reach * Math.pow(u, NUKE.ringGrowth);
+  var ring = null;
+  if (u < 1 && R > 1) {
+    var heat = 1 - 0.75 * u;           // white-hot at first, red by the end
+    ring = {
+      R: R,
+      front: 12 + 0.08 * R,            // depth of the burning band
+      burn: 0.3 * R,                   // glow trailing behind it
+      lick: 10 + 0.06 * R,             // flame tongues reaching out ahead
+      height: (20 + 0.12 * R) * (0.45 + 0.55 * heat), // flame height (cockpit view)
+      heat: heat,
+      alpha: 1 - Math.pow(u, 2.5)
+    };
+  }
+  var fireball = null;
+  if (t < NUKE.fireballTime) {
+    var f = t / NUKE.fireballTime;
+    fireball = {
+      R: NUKE.fireballRadius * (1 - Math.exp(-t / 0.12)) * (1 + 0.2 * f),
+      heat: Math.pow(1 - f, 0.8),
+      alpha: Math.min(1, (NUKE.fireballTime - t) / 0.6)
+    };
+  }
+  var ft = t / NUKE.flash;
+  var drift = reducedMotion ? 0 : t;
+  return {
+    t: t,
+    flash: ft < 1 ? Math.pow(1 - ft, 3) : 0,
+    ring: ring,
+    fireball: fireball,
+    noise: function (phi) { return nukeNoise(nuke, phi, drift); },
+    tongue: function (phi) { return nukeTongue(nuke, phi, drift); }
+  };
+}
+
+// Colour of fire at a temperature, as a CSS rgba(): 1 is white-hot, then
+// yellow, orange and red down to 0, dark smoke.
+var FIRE = [
+  [0, 46, 24, 20],
+  [0.2, 140, 40, 22],
+  [0.4, 228, 88, 30],
+  [0.6, 255, 158, 58],
+  [0.8, 255, 222, 140],
+  [1, 255, 250, 236]
+];
+export function fireColor(heat, alpha) {
+  var h = heat < 0 ? 0 : heat > 1 ? 1 : heat;
+  var a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+  for (var i = 1; i < FIRE.length; i++) {
+    if (h <= FIRE[i][0]) {
+      var p = FIRE[i - 1], q = FIRE[i], k = (h - p[0]) / (q[0] - p[0]);
+      return 'rgba(' + Math.round(p[1] + (q[1] - p[1]) * k) + ', ' + Math.round(p[2] + (q[2] - p[2]) * k) + ', ' +
+        Math.round(p[3] + (q[3] - p[3]) * k) + ', ' + a.toFixed(3) + ')';
+    }
+  }
+  return 'rgba(255, 250, 236, ' + a.toFixed(3) + ')';
+}

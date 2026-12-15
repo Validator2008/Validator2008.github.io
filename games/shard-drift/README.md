@@ -66,7 +66,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Streaks:** chain your hits. Destroying rocks within two seconds of each other raises the multiplier up to ×3.
 - **Diamonds:** these pale blue rocks are rare, but every wave has at least one. They take two shots but are worth 50% more.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
-- **Rapid fire:** 20 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
+- **Rapid fire:** 10 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
 - **Homing missiles:** launch one the moment an alien appears. It goes for the alien first and flies over any rocks in the way. With no alien, it takes out the biggest rock nearby, so it's a quick way to break up a crowded screen.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
@@ -204,6 +204,12 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - diamonds are chipped, or broken if already chipped,
   - points and streak apply as usual.
 - **Not affected:** fragments the nuke creates aren't hit, and the nuke doesn't affect the alien or buoys.
+- **What you see:**
+  - a blinding flash;
+  - a fireball at your ship that cools from white-hot to red smoke, with embers thrown out;
+  - a ring of fire racing across the arena and slowing as it spreads, lighting up the rocks as it passes.
+
+  The hits themselves land at once: the fire ring is only the visible blast front. In the cockpit view you're at ground zero, so you see a wall of flame receding towards the horizon all round you.
 - **Carrying nukes:** they stack without a limit and last across lives. A new run starts with none.
 
 ### 2.12 Shields: electric shield and kinetic halo
@@ -241,11 +247,11 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 ### 2.13 Rapid fire
 
 - **Where it comes from:** a rapid-fire buoy, dropped by a destroyed alien (see 2.9).
-- **Effect:** an alien device overclocks your gun for **20 seconds**. The gun becomes automatic: holding Fire shoots a continuous stream at **5× the normal cap**, 30 shots a second instead of at most 6.
+- **Effect:** an alien device overclocks your gun for **10 seconds**. The gun becomes automatic: holding Fire shoots a continuous stream at **5× the normal cap**, 30 shots a second instead of at most 6.
   - When it ends while you're still holding Fire, the stream stops. Press again to shoot normally.
   - Shots work exactly as usual (same speed, range and damage) but glow magenta, and the ship's claws glow magenta while it lasts.
   - The score bar shows the seconds left under **Rapid**. An overclock whine plays on pickup and a power-down when it ends.
-- **Picking up another while active:** the timer restarts at 20 seconds. It doesn't stack beyond that.
+- **Picking up another while active:** the timer restarts at 10 seconds. It doesn't stack beyond that.
 - **Works alongside everything else:** you can have rapid fire, a shield and any number of nukes at the same time. A shield absorbing a hit doesn't end it.
 - **End of the wave:** completing a wave ends rapid fire, with a power-down sound, however much time was left.
 - **Losing your ship:** rapid fire ends, and a respawned ship starts without it.
@@ -310,6 +316,7 @@ games/shard-drift/
 ├── hud.js             Score bar and its action buttons
 ├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
 ├── cockpit.js         Cockpit view: first-person projection of the arena under it
+├── nuke.js            The nuke's explosion: timing, shape and fire colours for both views
 ├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
 ├── supabase/leaderboard.sql  Leaderboard backend: access rules, submit_score() and set_pilot_name()
@@ -414,7 +421,7 @@ The design rests on a **strict split between rules and presentation**:
 | `repairLost` | a lost life drains the repair meter | red flash on the meter |
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | scout lifecycle | hum, burst, "+1,000" popup, announcement |
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid` or `missiles`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE" or "HOMING MISSILES" popup plus "+2,000" (`points`; `full` when missiles were already full), blast effects |
-| `nuke` | a nuke is used | flash, ring, sound, announcement |
+| `nuke` | a nuke is used | flash, fireball, fire ring and embers, sound, announcement |
 | `missileLaunch` / `missileBoost` | a missile is pushed out / its engine ignites | air hiss and puff / rocket roar |
 | `missileLock` | a missile picks a target (`retarget` when it changes in flight) | lock beep, crosshair zoom |
 | `missileHit` / `missileFizzle` | a missile hits its target / expires | explosion, sparks, shake / smoke puff |
@@ -474,7 +481,7 @@ The design rests on a **strict split between rules and presentation**:
   6. shots and homing missiles,
   7. ship, then missile explosions and target crosshairs,
   8. exhaust, trails and smoke (translucent),
-  9. nuke flash,
+  9. nuke fire ring, fireball and flash,
   10. score popups,
   11. banners.
 - **Rocks** are generated procedurally from each rock's seed, size and material, then cached by rock ID.
@@ -494,6 +501,12 @@ The design rests on a **strict split between rules and presentation**:
 - **Homing missiles:** one small missile shape (white body, orange band, red nose and fins) is used for both armed missiles under the ship's flanks and flying ones, which add a flickering flame. Boosting missiles shed flame and smoke particles. Each locked target gets one red crosshair that zooms in on lock and turns slowly (held still under reduced motion).
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
+- **Nuke** (`nuke.js`): one description of the explosion that both views draw from, so they always match.
+  - **Timing:** the flash is gone in 0.3 s. The fire ring reaches the arena's farthest corner from the blast in 2.2 s, its radius growing as t^0.55, so it bursts out fast and slows as it spreads, like a real blast wave. The fireball cools away over 2 s.
+  - **Colour:** `fireColor(heat)` runs from white-hot through yellow, orange and red to dark smoke. Fire is drawn additively, so it lights up what it passes over; cooled smoke is drawn normally, so it dims.
+  - **Shape:** a few random waves per blast make the ring ragged. A second, finer set (four unrelated frequencies, one-sided) makes the flame tongues, irregular and flickering. Both drift over time, except under reduced motion.
+  - **On the arena:** layers from the inside out: a fading afterglow, the burning band (deep red to yellow), the flame tongues and a white-hot leading edge. The fireball is a glowing core with billows that fade as it cools.
+  - **In the cockpit view:** for each bearing, the view line is intersected with the ring to find how far away the front is. The flame wall stands there, its height following the same tongue shape as on the arena, over a dull red glow on the near side. It's depth-sorted with everything else, and being inside the fireball tints the whole view.
 - **Cockpit view** (`cockpit.js`): a second canvas under the arena, the same width and 20% of its height (960 × 144 logical units). It's drawn after the arena, from the same state.
   - **Camera:** at the ship's centre, 8 units above the plane of play, looking along the nose. In-plane objects therefore sit below the horizon, by an amount that falls off with distance.
   - **Projection:** a Panini projection (d = 1). The horizontal position is `2K·tan(θ/2)` for bearing θ, so ±90° lands on the panel edges (K = 240). Its vertical scale matches the horizontal one at every bearing, so balls stay round across the whole 180° field. A flat-lens projection on a panel this wide and short would either make everything fill the height or smear objects near the edges.
@@ -555,7 +568,7 @@ The design rests on a **strict split between rules and presentation**:
 - **Reduced motion:** `prefers-reduced-motion` makes these changes:
   - turns off starfield parallax and twinkle, screen shake and smooth scrolling,
   - cuts exhaust, trails and debris to 30%,
-  - halves the nuke flash,
+  - softens the nuke flash and holds its flames' flicker still,
   - keeps score popups from floating,
   - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle,
   - stills the cockpit view's look-around on the title screen, its star twinkle, its shake and its "Signal lost" static.
@@ -649,7 +662,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Missiles | air push distance / time | 76 (two ship lengths) / 0.45 s |
 | Missiles | boost start speed / top speed / acceleration | 140 / 560 / 1,300 per s² |
 | Missiles | turn rate / lifetime / hit radius | 5.5 rad/s (doubled within 160 of the target) / 5 s / 5 |
-| Rapid fire | duration / fire-rate multiplier | 20 s / ×5 (30 shots per s) |
+| Rapid fire | duration / fire-rate multiplier | 10 s / ×5 (30 shots per s) |
 | Blast | radius / growth time | 92 (large rock diameter) / 0.4 s |
 | Shield | dropped by | first break of each large diamond |
 | Shield | pickup distance / grace after absorbing | ship hit radius + 13 / 0.75 s |

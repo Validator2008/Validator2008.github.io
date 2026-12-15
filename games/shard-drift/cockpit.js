@@ -369,6 +369,18 @@ export function createCockpit(opts) {
       p = camera.sphere(bl.x, bl.y, 0, Math.max(1, bl.radius));
       if (p) items.push({ d: p.dist, kind: 'blast', o: bl, p: p });
     }
+    // The nuke: its fire wall (sorted by how far the blast front is) and,
+    // once the ship has left it, the fireball.
+    var nk = scene.nuke;
+    if (nk) {
+      var fb = nk.st.fireball;
+      if (fb && fb.R > 1 && fb.alpha > 0) {
+        var fc = toCamPlain(nk.x, nk.y);
+        p = camera.sphereCam(fc.f, fc.l, 0, fb.R);
+        if (p && !p.inside) items.push({ d: p.dist, kind: 'fireball', o: nk, p: p });
+      }
+      if (nk.st.ring) items.push({ d: nk.st.ring.R, kind: 'firewall', o: nk });
+    }
     for (i = 0; i < scene.blastFx.length; i++) {
       var fx = scene.blastFx[i];
       var after = fx.t - T.buoy.blastDuration;
@@ -383,6 +395,8 @@ export function createCockpit(opts) {
   var DOT = { rock: '#a9a294', alien: COLORS.alien, buoy: COLORS.buoyLight, pickup: COLORS.shield };
 
   function drawItem(it, t, rm) {
+    if (it.kind === 'firewall') { drawFireWall(it.o); return; }
+    if (it.kind === 'fireball') { drawFireball(it); return; }
     var p = it.p, o = it.o;
     var fade = camera.fog(p.rho);
     if (fade <= 0.01) return;
@@ -557,8 +571,10 @@ export function createCockpit(opts) {
 
   function drawParticle(it, fade) {
     var q = it.o, p = it.p;
+    // Right in front of the eye a particle would just be a blot: skip it.
+    if (p.dist < (q.smoke ? 45 : 20)) return;
     var a = q.life / q.max;
-    var size = clamp(q.size * p.ppu, 0.8, 14);
+    var size = clamp(q.size * p.ppu, 0.8, q.shard ? 14 : 6);
     g.fillStyle = q.color;
     if (q.smoke) {
       g.globalAlpha = fade * 0.35 * a;
@@ -598,28 +614,22 @@ export function createCockpit(opts) {
       d2 = dist2(mb.x, mb.y);
       if (d2 < R * R) tint('rgba(255, 179, 71, ' + (0.35 * (1 - u)).toFixed(3) + ')');
     }
-    var nk = scene.nukeFx;
+    var nk = scene.nuke;
     if (nk) {
-      if (nk.t < scene.FX.nukeFlash) {
-        var peak = scene.reducedMotion ? 0.25 : 0.5;
-        tint('rgba(236, 228, 255, ' + (peak * (1 - nk.t / scene.FX.nukeFlash)).toFixed(3) + ')');
-      }
-      if (nk.t < scene.FX.nukeRing) {
-        var k = nk.t / scene.FX.nukeRing;
-        var ringR = k * Math.hypot(W, H) - Math.sqrt(dist2(nk.x, nk.y));
-        if (ringR > 4) {
-          g.globalAlpha = 1 - k;
-          g.strokeStyle = COLORS.alienCore;
-          g.lineWidth = 4 * (1 - k) + 1;
-          g.beginPath();
-          for (var j = 0; j <= 40; j++) {
-            var th = -Math.PI / 2 + Math.PI * j / 40;
-            var x = CW / 2 + camera.px(th), y = HZ + K * (camera.eye / ringR) * camera.sv(th);
-            if (j) g.lineTo(x, y); else g.moveTo(x, y);
-          }
-          g.stroke();
-          g.globalAlpha = 1;
+      var fb = nk.st.fireball, fc = nk.fireColor;
+      if (fb && fb.R > 1 && fb.alpha > 0) {
+        // Inside the fireball: the whole view burns, hottest at its heart.
+        var c = toCamPlain(nk.x, nk.y), d = Math.sqrt(c.f * c.f + c.l * c.l);
+        if (d < fb.R) {
+          var hot = fb.heat > 0.35;
+          g.globalCompositeOperation = hot ? 'lighter' : 'source-over';
+          tint(fc(fb.heat * (1 - 0.3 * d / fb.R), (hot ? 0.4 : 0.25) * fb.heat * fb.heat * fb.alpha * (1 - 0.5 * d / fb.R)));
+          g.globalCompositeOperation = 'source-over';
         }
+      }
+      if (nk.st.flash > 0) {
+        var peak = scene.reducedMotion ? 0.25 : 0.65;
+        tint('rgba(255, 248, 232, ' + (peak * nk.st.flash).toFixed(3) + ')');
       }
     }
     function dist2(x, y) {
@@ -627,6 +637,95 @@ export function createCockpit(opts) {
       return dx * dx + dy * dy;
     }
   }
+  // Camera frame of a point without wrapping: the nuke is drawn round its
+  // true centre on the arena, so the cockpit view does the same.
+  function toCamPlain(wx, wy) {
+    var cam = camera.state, dx = wx - cam.x, dy = wy - cam.y;
+    return { f: dx * cam.cos + dy * cam.sin, l: -dx * cam.sin + dy * cam.cos };
+  }
+
+  // The nuke's fire ring seen from the ship: a wall of flame on the blast
+  // front, over glowing smoke on the near side of it. For each bearing the
+  // front is where the view line meets the ring, so the wall recedes
+  // towards the horizon and shrinks as the ring grows. Its flame tongues
+  // follow the same turbulence as the ring on the arena.
+  function drawFireWall(nk) {
+    var st = nk.st, ring = st.ring, fc = nk.fireColor, cam = camera.state;
+    var ox = cam.x - nk.x, oy = cam.y - nk.y;    // the ship, from the blast centre
+    var R = ring.R, heat = ring.heat, a = ring.alpha, eye = camera.eye;
+    var segs = [], cur = null, N = 200;  // fine enough for the flame tongues
+    for (var j = 0; j <= N; j++) {
+      var th = -Math.PI / 2 - 0.04 + (Math.PI + 0.08) * j / N;
+      var ux = Math.cos(cam.a + th), uy = Math.sin(cam.a + th);
+      var b = ox * ux + oy * uy, c = ox * ox + oy * oy - R * R, disc = b * b - c;
+      var s = disc < 0 ? -1 : c < 0 ? -b + Math.sqrt(disc) : -b - Math.sqrt(disc);
+      if (s <= 0.5) { cur = null; continue; }
+      if (!cur) { cur = []; segs.push(cur); }
+      var phi = Math.atan2(oy + s * uy, ox + s * ux);   // where on the ring, as on the arena
+      var k = K * camera.sv(th);
+      var top = ring.height * (0.45 + 0.25 * st.noise(phi) + 0.6 * st.tongue(phi));
+      cur.push({
+        x: CW / 2 + camera.px(th),
+        ground: clamp(HZ + k * eye / s, -400, CH + 400),
+        top: clamp(HZ - k * (top - eye) / s, -400, CH + 400),
+        near: clamp(HZ + k * eye / Math.max(s - ring.burn, 3), -400, CH + 400)
+      });
+    }
+    for (var q = 0; q < segs.length; q++) {
+      var pts = segs[q];
+      if (pts.length < 2) continue;
+      // The flame colour runs from the base up to the tallest tongue tip.
+      var yG = 0, yT = Infinity;
+      for (j = 0; j < pts.length; j++) { yG += pts[j].ground; yT = Math.min(yT, pts[j].top); }
+      yG /= pts.length;
+      // A dull red glow between the ship and the front.
+      g.globalCompositeOperation = 'lighter';
+      band(pts, 'ground', 'near');
+      g.fillStyle = fc(heat * 0.4, 0.22 * a);
+      g.fill();
+      // The wall of flame.
+      var wg = g.createLinearGradient(0, yG, 0, Math.min(yT, yG - 1));
+      wg.addColorStop(0, fc(heat * 0.95, 0.95 * a));
+      wg.addColorStop(0.4, fc(heat * 0.72, 0.8 * a));
+      wg.addColorStop(1, fc(heat * 0.45, 0));
+      band(pts, 'top', 'ground');
+      g.fillStyle = wg;
+      g.fill();
+      g.strokeStyle = fc(heat + 0.25, 0.8 * a);
+      g.lineWidth = 2;
+      g.beginPath();
+      for (j = 0; j < pts.length; j++) {
+        if (j) g.lineTo(pts[j].x, pts[j].ground); else g.moveTo(pts[j].x, pts[j].ground);
+      }
+      g.stroke();
+      g.globalCompositeOperation = 'source-over';
+    }
+  }
+  // Path between two edges of a sampled band, left to right then back.
+  function band(pts, upper, lower) {
+    g.beginPath();
+    for (var j = 0; j < pts.length; j++) {
+      if (j) g.lineTo(pts[j].x, pts[j][upper]); else g.moveTo(pts[j].x, pts[j][upper]);
+    }
+    for (j = pts.length - 1; j >= 0; j--) g.lineTo(pts[j].x, pts[j][lower]);
+    g.closePath();
+  }
+
+  // The fireball seen from outside it, once the ship has flown clear.
+  function drawFireball(it) {
+    var fb = it.o.st.fireball, fc = it.o.fireColor, p = it.p;
+    g.globalCompositeOperation = fb.heat > 0.35 ? 'lighter' : 'source-over';
+    var fg = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+    fg.addColorStop(0, fc(fb.heat, fb.alpha));
+    fg.addColorStop(0.45, fc(fb.heat * 0.85, 0.85 * fb.alpha));
+    fg.addColorStop(1, fc(fb.heat * 0.55, 0));
+    g.fillStyle = fg;
+    g.beginPath();
+    g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+  }
+
   function tint(color) {
     g.fillStyle = color;
     g.fillRect(0, 0, CW, CH);

@@ -11,6 +11,7 @@
  *   hud.js             score bar and action buttons
  *   leaderboard-ui.js  leaderboard panels (client: leaderboard.js)
  *   cockpit.js         live first-person view under the arena
+ *   nuke.js            the nuke's explosion (shared by both views)
  *
  * All artwork is drawn procedurally on a canvas and all sound is synthesised
  * with the Web Audio API at runtime: there are no third-party assets.
@@ -27,6 +28,7 @@ import { TEMPLATE } from './template.js';
 import { createHud } from './hud.js';
 import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
+import { NUKE, createNuke, nukeState, fireColor } from './nuke.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -785,7 +787,8 @@ export function mount(root) {
         case 'nuke':
           audio.nuke();
           addShake(FX.shake.ship);
-          nukeFx = { x: e.x, y: e.y, t: 0 };
+          nukeFx = createNuke(e.x, e.y, W, H);
+          nukeDebris(e.x, e.y);
           announce('Nuke away. ' + e.nukes + ' left.');
           break;
         case 'alienSpawn':
@@ -857,6 +860,17 @@ export function mount(root) {
         rot: Math.random() * 6, spin: (Math.random() - 0.5) * 12,
         color: color, drag: 1.6
       });
+    }
+  }
+
+  // Embers thrown out by a nuke (its smoke is the cooling fireball).
+  function nukeDebris(x, y) {
+    var colors = ['#fff4d6', '#ffd27a', '#ff9a3c', '#ff5a2a'];
+    var n = particleBudget(70);
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, sp = 220 + Math.random() * 560, life = 0.5 + Math.random() * 0.9;
+      addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: life, max: life,
+        size: 1.3 + Math.random() * 1.4, shard: false, rot: 0, spin: 0, color: colors[i % colors.length], drag: 1.3 });
     }
   }
 
@@ -976,7 +990,7 @@ export function mount(root) {
     }
     if (nukeFx) {
       nukeFx.t += dt;
-      if (nukeFx.t > Math.max(FX.nukeFlash, FX.nukeRing)) nukeFx = null;
+      if (nukeFx.t > NUKE.total) nukeFx = null;
     }
     rockFlash.forEach(function (v, id) {
       if (v - dt <= 0) rockFlash.delete(id); else rockFlash.set(id, v - dt);
@@ -1234,9 +1248,11 @@ export function mount(root) {
   }
 
   var bakeBudget = 0; // ms of texture re-baking allowed per frame
+  var nukeNow = null; // this frame's nukeState(), or null
   function render() {
     bakeBudget = 6;
     if (!canvas.width) return;
+    nukeNow = nukeFx ? nukeState(nukeFx, reducedMotion) : null;
     var k = scale * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = COLORS.space;
@@ -1332,7 +1348,8 @@ export function mount(root) {
     cockpit.render({
       run: run, cam: cockpitCam, time: t, reducedMotion: reducedMotion, shake: shake,
       particles: particles, missileBooms: missileBooms, blastFx: blastFx, nukeFx: nukeFx,
-      decoRocks: decoRocks, FX: FX, haloPositions: Sim.haloPositions
+      decoRocks: decoRocks, haloPositions: Sim.haloPositions,
+      nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
   }
 
@@ -2273,24 +2290,121 @@ export function mount(root) {
     }
   }
 
+  // The nuke (timing, shape and colours in nuke.js): the fire ring and the
+  // fireball round ground zero, then the flash over everything.
   function drawNukeFx() {
-    if (!nukeFx) return;
-    var t = nukeFx.t;
-    if (t < FX.nukeFlash) {
-      var peak = reducedMotion ? 0.25 : 0.5;
-      ctx.fillStyle = 'rgba(236, 228, 255, ' + (peak * (1 - t / FX.nukeFlash)).toFixed(3) + ')';
+    var st = nukeNow;
+    if (!st) return;
+    var x = nukeFx.x, y = nukeFx.y;
+    ctx.save();
+    if (st.ring) drawFireRing(x, y, st);
+    if (st.fireball) drawFireball(x, y, st);
+    ctx.restore();
+    if (st.flash > 0) {
+      var peak = reducedMotion ? 0.25 : 0.65;
+      ctx.fillStyle = 'rgba(255, 248, 232, ' + (peak * st.flash).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
     }
-    if (t < FX.nukeRing) {
-      var k = t / FX.nukeRing;
-      ctx.globalAlpha = 1 - k;
-      ctx.strokeStyle = COLORS.alienCore;
-      ctx.lineWidth = 6 * (1 - k) + 1;
-      ctx.beginPath();
-      ctx.arc(nukeFx.x, nukeFx.y, k * Math.hypot(W, H), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+  }
+
+  // Adds a closed outline round (x, y) whose radius at angle phi is r(phi).
+  // Fine enough for the smallest flame tongues.
+  function nukeOutline(x, y, r) {
+    var N = 480;
+    for (var i = 0; i <= N; i++) {
+      var phi = i / N * Math.PI * 2, rr = Math.max(0, r(phi));
+      var px = x + Math.cos(phi) * rr, py = y + Math.sin(phi) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
+    ctx.closePath();
+  }
+
+  // Fills the ring between two outlines with a radial gradient whose colour
+  // stops are given at radii (stops: [[radius, colour], …], inner first).
+  function nukeBand(x, y, inner, outer, stops) {
+    var r0 = stops[0][0], r1 = stops[stops.length - 1][0];
+    var g = ctx.createRadialGradient(x, y, r0, x, y, Math.max(r1, r0 + 1));
+    for (var i = 0; i < stops.length; i++) {
+      g.addColorStop(Math.min(1, Math.max(0, (stops[i][0] - r0) / Math.max(1, r1 - r0))), stops[i][1]);
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    nukeOutline(x, y, outer);
+    nukeOutline(x, y, inner);
+    ctx.fill('evenodd');
+  }
+
+  // The blast front. Inward from the leading edge: flame tongues licking
+  // ahead, a white-hot edge, a burning band (yellow to deep red) and a glow
+  // fading behind it. All drawn additively, so it lights what it passes over.
+  function drawFireRing(x, y, st) {
+    var ring = st.ring, R = ring.R, h = ring.heat, a = ring.alpha;
+    var inner = function (phi) { return R - ring.front * (1 + 0.35 * st.noise(phi + 2.1)); };
+    var edge = function (phi) { return R + ring.lick * 0.25 * st.noise(phi); };
+    var tips = function (phi) { return edge(phi) + ring.lick * (0.15 + st.tongue(phi) * (0.7 + 0.3 * st.noise(phi * 1.7))); };
+    var back = Math.max(0, R - ring.front * 1.35 - ring.burn);
+    var bandIn = Math.max(0, R - ring.front * 1.35);
+    ctx.globalCompositeOperation = 'lighter';
+    // Afterglow behind the front.
+    nukeBand(x, y, function () { return back; }, inner, [
+      [back, fireColor(h * 0.5, 0)],
+      [bandIn, fireColor(h * 0.6, 0.22 * a)]
+    ]);
+    // The burning band.
+    nukeBand(x, y, inner, edge, [
+      [bandIn, fireColor(h * 0.45, 0.45 * a)],
+      [R - ring.front * 0.5, fireColor(h * 0.7, 0.75 * a)],
+      [R, fireColor(h * 0.95, 0.95 * a)]
+    ]);
+    // Flame tongues ahead of it.
+    nukeBand(x, y, edge, tips, [
+      [R - ring.lick * 0.25, fireColor(h * 0.9, 0.9 * a)],
+      [R + ring.lick * 0.5, fireColor(h * 0.7, 0.55 * a)],
+      [R + ring.lick * 1.2, fireColor(h * 0.5, 0)]
+    ]);
+    // White-hot leading edge.
+    ctx.strokeStyle = fireColor(h + 0.25, 0.75 * a);
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    nukeOutline(x, y, edge);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // The fireball: billows of glowing gas round a white-hot heart, cooling
+  // through orange and red to a fading pall of smoke.
+  function drawFireball(x, y, st) {
+    var f = st.fireball, R = f.R, heat = f.heat, a = f.alpha;
+    if (R < 1 || a <= 0) return;
+    ctx.globalCompositeOperation = 'lighter';
+    var glow = Math.max(0, (heat - 0.25) / 0.75);   // billows only while hot
+    if (glow > 0) {
+      for (var k = 0; k < 9; k++) {
+        var phi = k / 9 * Math.PI * 2 + 0.35 * st.noise(k * 0.9);
+        var off = R * (0.3 + 0.1 * st.noise(phi * 3 + 1));
+        var bx = x + Math.cos(phi) * off, by = y + Math.sin(phi) * off, br = R * 0.62;
+        var bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+        bg.addColorStop(0, fireColor(heat * 0.85, 0.35 * a * glow));
+        bg.addColorStop(0.6, fireColor(heat * 0.7, 0.15 * a * glow));
+        bg.addColorStop(1, fireColor(heat * 0.6, 0));
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (heat < 0.35) ctx.globalCompositeOperation = 'source-over'; // smoke dims what's behind it
+    var g = ctx.createRadialGradient(x, y, 0, x, y, R);
+    var core = heat < 0.35 ? 0.6 * a : a;
+    g.addColorStop(0, fireColor(heat, core));
+    g.addColorStop(0.45, fireColor(heat * 0.85, 0.8 * core));
+    g.addColorStop(1, fireColor(heat * 0.55, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   function roundRect(x, y, w, h, r) {
