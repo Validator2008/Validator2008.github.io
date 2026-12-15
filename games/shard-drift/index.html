@@ -317,17 +317,23 @@
     .sd-play {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "arena";
+      grid-template-areas: "arena" "cockpit";
       gap: 10px;
       align-items: center;
+    }
+    /* The arena (4:3) and the cockpit view under it (same width, 20% of the
+       arena's height) share one width, sized so both and the 10px gap fit
+       the viewport: 0.75w + 0.15w + 10px. */
+    .sd-arena,
+    .sd-cockpit {
+      width: min(100%, calc((100vh - var(--sd-chrome) - 10px) * 10 / 9));
+      width: min(100%, calc((100svh - var(--sd-chrome) - 10px) * 10 / 9));
+      min-width: min(100%, 280px);
     }
     .sd-arena {
       grid-area: arena;
       justify-self: center;
       position: relative;
-      width: min(100%, calc((100vh - var(--sd-chrome)) * 4 / 3));
-      width: min(100%, calc((100svh - var(--sd-chrome)) * 4 / 3));
-      min-width: min(100%, 280px);
       aspect-ratio: 4 / 3;
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -341,6 +347,18 @@
     .sd-arena:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
     .sd-has-focus .sd-arena { border-color: rgba(124, 244, 255, 0.35); }
     .sd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .sd-cockpit {
+      grid-area: cockpit;
+      justify-self: center;
+      position: relative;
+      aspect-ratio: 20 / 3;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #05070d;
+      box-shadow: var(--shadow);
+    }
+    .sd-cockpit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
     .sd-focus-hint {
       display: none;
@@ -745,15 +763,15 @@
     .sd-touch-btn:disabled { opacity: 0.4; }
     .sd-touch-mode .sd-play {
       grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas: "arena arena arena" "left mid right";
+      grid-template-areas: "arena arena arena" "cockpit cockpit cockpit" "left mid right";
     }
     #shard-drift.sd-touch-mode { --sd-controls: 110px; }
 
     @media (orientation: landscape) and (max-height: 620px) {
       .sd-touch-mode .sd-play {
         grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-rows: auto 1fr;
-        grid-template-areas: "mid arena right" "left arena right";
+        grid-template-rows: auto 1fr auto;
+        grid-template-areas: "mid arena right" "left arena right" "left cockpit right";
       }
       .sd-touch-mode .sd-touch-mid { align-self: start; }
       .sd-touch-mode .sd-touch { flex-direction: column; }
@@ -875,17 +893,18 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-15-pilot-names",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-15-pilot-names"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-15-cockpit",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-15-cockpit"
   }
 }
 </script>

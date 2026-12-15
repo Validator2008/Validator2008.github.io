@@ -45,6 +45,17 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.16).
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
 - **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes. The **Nuke** and **Missile** buttons show how many you have, and the missiles you're carrying are also drawn on your ship's sides.
+- **Cockpit view:** the strip under the arena is a live view from your ship's cockpit, looking along the nose.
+  - **What you see:** the rocks, the alien, buoys, shield and halo pickups, your shots, homing missiles, debris and explosions, each where it really is around you.
+  - **Direction:** something straight ahead is in the middle. Something at 90° to your left or right is at the edge. Turn the ship and the whole view swings round.
+  - **Distance:** things grow as you close in and shrink as they fall behind. Distant ones also sit closer to the horizon and fade into the dark beyond about half the arena's height.
+  - **Gunsight:** the cyan cross marks your nose. It turns amber, and amber brackets close round the target, when a shot fired now would hit a rock, the alien or a buoy. This allows for your drift and the target's.
+  - **Other marks:**
+    - a green flight-path marker shows the direction you're actually drifting;
+    - red crosshairs show homing missile targets, as on the arena;
+    - the compass along the top gives your heading (0° = up on the arena).
+  - **Status:** the view's edge glows cyan while you're invulnerable after a respawn and blue with the electric shield. While you have no ship, it shows "Signal lost".
+  - It's for information only: the controls and the rules don't change.
 - **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again** and the **global leaderboard** (see 2.16).
@@ -298,6 +309,7 @@ games/shard-drift/
 ├── template.js        The game's markup (score bar, arena, overlays, panels)
 ├── hud.js             Score bar and its action buttons
 ├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
+├── cockpit.js         Cockpit view: first-person projection of the arena under it
 ├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
 ├── supabase/leaderboard.sql  Leaderboard backend: access rules, submit_score() and set_pilot_name()
@@ -370,7 +382,7 @@ The design rests on a **strict split between rules and presentation**:
 2. **`Sim.advance(run, held, dt)`** adds the delta to an accumulator and runs `step()` at a **fixed 1/120 s** as many times as needed.
 3. **`handleEvents(run.events.splice(0))`** drains the event queue and turns each event into sound, effects and announcements.
 4. **Effects** (particles, popups, banners, shake, parallax) advance by the real delta. They're cosmetic only.
-5. **`render()`** draws the frame, and **`updateHud()`** writes only the HUD values that changed.
+5. **`render()`** draws the frame, then the cockpit view from the same state, and **`updateHud()`** writes only the HUD values that changed.
 6. **Paused or hidden:** when paused, the loop draws one frame and stops. When the tab is hidden it's cancelled. Neither consumes CPU while idle.
 
 ### 3.4 Order of operations in one simulation step
@@ -482,6 +494,15 @@ The design rests on a **strict split between rules and presentation**:
 - **Homing missiles:** one small missile shape (white body, orange band, red nose and fins) is used for both armed missiles under the ship's flanks and flying ones, which add a flickering flame. Boosting missiles shed flame and smoke particles. Each locked target gets one red crosshair that zooms in on lock and turns slowly (held still under reduced motion).
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
+- **Cockpit view** (`cockpit.js`): a second canvas under the arena, the same width and 20% of its height (960 × 144 logical units). It's drawn after the arena, from the same state.
+  - **Camera:** at the ship's centre, 8 units above the plane of play, looking along the nose. In-plane objects therefore sit below the horizon, by an amount that falls off with distance.
+  - **Projection:** a Panini projection (d = 1). The horizontal position is `2K·tan(θ/2)` for bearing θ, so ±90° lands on the panel edges (K = 240). Its vertical scale matches the horizontal one at every bearing, so balls stay round across the whole 180° field. A flat-lens projection on a panel this wide and short would either make everything fill the height or smear objects near the edges.
+  - **Sizes:** each object is drawn as a ball of its own radius. Its width comes from the two bearings that just graze it, so apparent size falls off as 1 / distance and the gunsight's overlap is exact.
+  - **Wraparound:** each object is drawn at its nearest copy across the seams. Objects fade out between 150 and 360 units (half the arena's height). The nearest copy can only switch at 360 units or more, so nothing pops in or out.
+  - **Artwork:** rocks, the alien, buoys, pickups, halo diamonds and missiles use the arena's own paint functions (`paintTexturedRock()`, `paintAlien()`, `paintBuoy()` and so on). `game.js` points the shared drawing context at the cockpit canvas while they draw. The panel scales them, and missiles and halo diamonds are foreshortened along their direction of travel. Far objects shrink to a dot of their colour rather than vanishing.
+  - **Light:** the warm nebula glow in the arena's upper left is treated as a sun at that bearing. Rocks are lit from its direction relative to your line of sight: lit head-on with it behind you, half-lit from the side, a thin rim when it's ahead.
+  - **Gunsight lock:** `predictShotTarget()` checks a shot fired now: from the muzzle, with the shot's speed plus the ship's velocity, against each rock's, the alien's and each buoy's drift and hit radius. That's the simulation's own collision rule, with straight-line motion.
+  - **Checks:** `cockpit.js` has no imports, so `createCamera()` and `predictShotTarget()` can be loaded in Node. During development they were checked there: directions, wraparound, 1 / distance sizes, roundness, no pops at the seams, and the gunsight lock against the real simulation (see 4.10).
 
 ### 4.4 Audio
 
@@ -511,7 +532,7 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 4.6 Layout and responsiveness
 
-- **Arena size:** the arena keeps a 4:3 aspect ratio. Its width is `min(100%, (100svh − chrome) × 4/3)`, so on most screens the whole arena and its controls fit in one viewport.
+- **Arena size:** the arena keeps a 4:3 aspect ratio, and the cockpit view under it shares its width at 20:3. Their shared width is `min(100%, (100svh − chrome − 10px) × 10/9)`: the arena (0.75 × width), the cockpit view (0.15 × width) and the 10px gap between them fill the height the arena alone used to. So on most screens the arena, the cockpit view and the controls fit in one viewport.
 - **Touch layouts:**
   - Portrait puts the arena on top and a single row of controls below: Left, Right | Pause/Nuke | Thrust, Fire.
   - Short landscape screens put the controls in columns either side of the arena.
@@ -536,11 +557,13 @@ The design rests on a **strict split between rules and presentation**:
   - cuts exhaust, trails and debris to 30%,
   - halves the nuke flash,
   - keeps score popups from floating,
-  - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle.
+  - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle,
+  - stills the cockpit view's look-around on the title screen, its star twinkle, its shake and its "Signal lost" static.
 
   The repair meter jumps straight to its new length and its glow is cut to an instant change.
 
   The invulnerability pulse stays, because it's a gameplay signal.
+- **Cockpit view:** it repeats what the arena shows, so it's hidden from screen readers (`aria-hidden`) and isn't focusable.
 - **No fast flashing:** blinking effects stay at or below 3 Hz. The shield shows its remaining time with a draining ring rather than flashing.
 
 ### 4.9 Storage
