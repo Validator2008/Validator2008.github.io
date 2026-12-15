@@ -1,6 +1,6 @@
 /*
- * Shard Drift — the game's markup: score bar, arena, overlays, touch
- * controls and the two drop-down panels (rules, leaderboard).
+ * Shard Drift — the game's markup: score bar, arena, cockpit view, overlays,
+ * touch controls and the two drop-down panels (rules, leaderboard).
  */
 import { W } from './config.js';
 
@@ -99,6 +99,7 @@ export const TEMPLATE =
         '</div>' +
       '</div>' +
     '</div>' +
+    '<div class="sd-cockpit" aria-hidden="true"><canvas class="sd-cockpit-canvas"></canvas></div>' +
     '<div class="sd-touch sd-touch-mid">' +
       '<button type="button" class="sd-touch-btn sd-touch-pause" data-action="pause" aria-label="Pause">Pause</button>' +
       '<button type="button" class="sd-touch-btn sd-touch-nuke" data-action="nuke" aria-label="Use nuke" disabled>Nuke</button>' +

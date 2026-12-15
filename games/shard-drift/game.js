@@ -10,6 +10,7 @@
  *   template.js        the game's markup
  *   hud.js             score bar and action buttons
  *   leaderboard-ui.js  leaderboard panels (client: leaderboard.js)
+ *   cockpit.js         live first-person view under the arena
  *
  * All artwork is drawn procedurally on a canvas and all sound is synthesised
  * with the Web Audio API at runtime: there are no third-party assets.
@@ -25,6 +26,7 @@ import { makeNoise, bakeRockTexture, makeLumpyShape, makeRockShape } from './roc
 import { TEMPLATE } from './template.js';
 import { createHud } from './hud.js';
 import { createLeaderboardUI } from './leaderboard-ui.js';
+import { createCockpit } from './cockpit.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -45,6 +47,7 @@ export function mount(root) {
   var arena = $('.sd-arena');
   var canvas = $('.sd-canvas');
   var ctx = canvas.getContext('2d');
+  var cockpitEl = $('.sd-cockpit');
   var liveRegion = $('[data-live]');
   var overlays = {
     ready: $('[data-overlay="ready"]'),
@@ -114,6 +117,7 @@ export function mount(root) {
     var rect = arena.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cockpit) cockpit.resize(cockpitEl.getBoundingClientRect().width, dpr);
     canvas.width = Math.round(rect.width * dpr);
     canvas.height = Math.round(rect.height * dpr);
     scale = rect.width / W;
@@ -126,6 +130,7 @@ export function mount(root) {
   if (window.ResizeObserver) {
     ro = new ResizeObserver(resize);
     ro.observe(arena);
+    ro.observe(cockpitEl);
   } else {
     on(window, 'resize', resize);
   }
@@ -1267,6 +1272,68 @@ export function mount(root) {
     drawNukeFx();
     drawPopups();
     drawBanner();
+    renderCockpit();
+  }
+
+  // ── Cockpit view ───────────────────────────────────────────────────────
+  // The live view from the ship, under the arena (see cockpit.js). It uses
+  // the arena's own artwork, drawn by pointing the shared ctx at its canvas.
+  function paintOn(g, fn) {
+    var mainCtx = ctx;
+    ctx = g;
+    try { fn(); } finally { ctx = mainCtx; }
+  }
+  var cockpit = createCockpit({
+    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, COLORS: COLORS, wrapDelta: Sim.wrapDelta,
+    art: {
+      rock: function (g, rock, light) {
+        paintOn(g, function () {
+          var shape = getRockShape(rock);
+          if (shape.textured) {
+            ensureRockTexture(rock, shape);
+            paintTexturedRock(rock, shape, light);
+          } else {
+            paintCrystalRock(rock, shape, light);
+          }
+        });
+      },
+      alien: function (g, a) { paintOn(g, function () { paintAlien(a); }); },
+      buoy: function (g, b) { paintOn(g, function () { paintBuoy(b); }); },
+      pickup: function (g, p) {
+        paintOn(g, function () {
+          var t = performance.now() / 1000;
+          if (p.kind === 'halo') paintHaloPickup(reducedMotion ? 0 : t * Math.PI);
+          else paintShieldPickup(t);
+        });
+      },
+      gem: function (g, size) { paintOn(g, function () { haloGem(size); }); },
+      missile: function (g, flame) {
+        paintOn(g, function () { drawMissileBody(0, 0, SHIP_SCALE * 0.62, flame); });
+      }
+    }
+  });
+  // Where the view is taken from: the ship while it flies, the spot where it
+  // was lost while it is gone, and a slow look around on the title screen.
+  var cockpitCam = { x: W / 2, y: H / 2, a: T.ship.startAngle };
+  function renderCockpit() {
+    if (!cockpit) return;
+    var t = performance.now() / 1000;
+    if (run) {
+      if (run.ship.alive) {
+        cockpitCam.x = run.ship.x;
+        cockpitCam.y = run.ship.y;
+        cockpitCam.a = run.ship.angle;
+      }
+    } else {
+      cockpitCam.x = W / 2;
+      cockpitCam.y = H / 2;
+      cockpitCam.a = T.ship.startAngle + (reducedMotion ? 0 : t * 0.08);
+    }
+    cockpit.render({
+      run: run, cam: cockpitCam, time: t, reducedMotion: reducedMotion, shake: shake,
+      particles: particles, missileBooms: missileBooms, blastFx: blastFx, nukeFx: nukeFx,
+      decoRocks: decoRocks, FX: FX, haloPositions: Sim.haloPositions
+    });
   }
 
   function drawBackground() {
@@ -1324,10 +1391,10 @@ export function mount(root) {
     }
   }
 
-  function drawTexturedRock(rock, shape) {
-    // Bake on first draw, near the canvas's pixel density (capped: the
-    // noise is smooth, so a little upscaling is invisible). Re-bake only
-    // after a big resize, and only within this frame's bake budget.
+  // Bake on first draw, near the canvas's pixel density (capped: the noise
+  // is smooth, so a little upscaling is invisible). Re-bake only after a big
+  // resize, and only within this frame's bake budget.
+  function ensureRockTexture(rock, shape) {
     var want = Math.min(1.6, Math.max(1, canvas.width / W));
     if (!shape.tex || (Math.abs(shape.texScale - want) > 0.5 && bakeBudget > 0)) {
       var t0 = performance.now();
@@ -1335,31 +1402,69 @@ export function mount(root) {
       shape.texScale = want;
       bakeBudget -= performance.now() - t0;
     }
-    var tex = shape.tex, surf = SURFACES[rock.material] || SURFACES.stone;
+  }
+
+  // Light from a direction that moves with the view (cockpit view). L.hx,
+  // L.hy place the brightest point, in rock radii from the centre (it lies
+  // beyond the rim when the light is behind the rock); L.lit is the share of
+  // the visible face in light, from 0 (backlit) to 1 (lit head-on).
+  function rockLightingFrom(R, sheen, L) {
+    var hx = L.hx * R, hy = L.hy * R, dark = 1 - L.lit;
+    var g = ctx.createRadialGradient(hx, hy, R * 0.05, hx, hy, R * 2);
+    g.addColorStop(0, 'rgba(255, 236, 214, ' + (0.36 * (0.35 + 0.65 * L.lit)).toFixed(3) + ')');
+    g.addColorStop(0.18, 'rgba(255, 236, 214, 0.06)');
+    g.addColorStop(0.4, 'rgba(6, 8, 16, ' + (0.2 + 0.25 * dark).toFixed(3) + ')');
+    g.addColorStop(0.65, 'rgba(4, 6, 14, ' + (0.62 + 0.25 * dark).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(2, 3, 8, 0.92)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-R * 1.6, -R * 1.6, R * 3.2, R * 3.2);
+    if (sheen > 0 && L.lit > 0.2) {
+      var sx = hx * 0.85, sy = hy * 0.85;
+      var sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.42);
+      sg.addColorStop(0, 'rgba(255, 255, 255, ' + (0.42 * sheen * L.lit).toFixed(3) + ')');
+      sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(-R, -R, R * 2, R * 2);
+    }
+  }
+
+  function drawTexturedRock(rock, shape) {
+    ensureRockTexture(rock, shape);
     var R = Math.max(shape.extentX, shape.extentY);
     forWrapped(rock.x, rock.y, R + 4, function (x, y) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(rock.rot);
-      ctx.drawImage(tex.canvas, -tex.hw, -tex.hh, tex.hw * 2, tex.hh * 2);
-      ctx.save();
-      tracePoly(shape.pts);
-      ctx.clip();
-      var flash = rockFlash.get(rock.id);
-      if (flash) {
-        ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.6 * flash / FX.chipFlash).toFixed(3) + ')';
-        ctx.fillRect(-R, -R, R * 2, R * 2);
-      }
-      ctx.rotate(-rock.rot); // lighting stays fixed on screen
-      rockLighting(R, surf.sheen);
-      ctx.restore();
-      // A faint rim keeps rocks readable against debris and the dark sky.
-      tracePoly(shape.pts);
-      ctx.strokeStyle = 'rgba(210, 216, 228, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      paintTexturedRock(rock, shape);
       ctx.restore();
     });
+  }
+
+  // A textured rock at the origin. light (cockpit view only) replaces the
+  // light that is fixed on the arena: see rockLightingFrom().
+  function paintTexturedRock(rock, shape, light) {
+    var tex = shape.tex, surf = SURFACES[rock.material] || SURFACES.stone;
+    var R = Math.max(shape.extentX, shape.extentY);
+    ctx.save();
+    ctx.rotate(rock.rot);
+    ctx.drawImage(tex.canvas, -tex.hw, -tex.hh, tex.hw * 2, tex.hh * 2);
+    ctx.save();
+    tracePoly(shape.pts);
+    ctx.clip();
+    var flash = rockFlash.get(rock.id);
+    if (flash) {
+      ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.6 * flash / FX.chipFlash).toFixed(3) + ')';
+      ctx.fillRect(-R, -R, R * 2, R * 2);
+    }
+    ctx.rotate(-rock.rot); // lighting stays fixed on screen
+    if (light) rockLightingFrom(R, surf.sheen, light);
+    else rockLighting(R, surf.sheen);
+    ctx.restore();
+    // A faint rim keeps rocks readable against debris and the dark sky.
+    tracePoly(shape.pts);
+    ctx.strokeStyle = 'rgba(210, 216, 228, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawRock(rock) {
@@ -1369,102 +1474,111 @@ export function mount(root) {
     forWrapped(rock.x, rock.y, reach, function (x, y) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(rock.rot);
-
-      // Body facets.
-      for (var i = 0; i < shape.facets.length; i++) {
-        var f = shape.facets[i];
-        ctx.beginPath();
-        ctx.moveTo(shape.apex[0], shape.apex[1]);
-        ctx.lineTo(f.p0[0], f.p0[1]);
-        ctx.lineTo(f.p1[0], f.p1[1]);
-        ctx.closePath();
-        ctx.fillStyle = f.color;
-        ctx.fill();
-      }
-      var mat = shape.mat;
-      // Facet ridges.
-      ctx.strokeStyle = mat.ridge;
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      for (i = 0; i < shape.pts.length; i++) {
-        ctx.moveTo(shape.apex[0], shape.apex[1]);
-        ctx.lineTo(shape.pts[i][0], shape.pts[i][1]);
-      }
-      ctx.stroke();
-
-      // Amber seams, clipped to the silhouette.
-      ctx.save();
-      tracePoly(shape.pts);
-      ctx.clip();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (i = 0; i < shape.seams.length; i++) {
-        var seam = shape.seams[i];
-        ctx.beginPath();
-        ctx.moveTo(seam[0][0], seam[0][1]);
-        for (var j = 1; j < seam.length; j++) ctx.lineTo(seam[j][0], seam[j][1]);
-        ctx.strokeStyle = mat.seamGlow;
-        ctx.lineWidth = 4.5;
-        ctx.stroke();
-        ctx.strokeStyle = mat.seam;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
-      // Chipped: fracture lines across the body.
-      if (rock.hp < rock.maxHp) {
-        ctx.strokeStyle = mat.crack;
-        ctx.lineWidth = 1.6;
-        for (i = 0; i < shape.cracks.length; i++) {
-          var ck = shape.cracks[i];
-          ctx.beginPath();
-          ctx.moveTo(ck[0][0], ck[0][1]);
-          for (j = 1; j < ck.length; j++) ctx.lineTo(ck[j][0], ck[j][1]);
-          ctx.stroke();
-        }
-      }
-      // Hit flash.
-      var flash = rockFlash.get(rock.id);
-      if (flash) {
-        ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.6 * flash / FX.chipFlash).toFixed(3) + ')';
-        tracePoly(shape.pts);
-        ctx.fill();
-      }
-      // Inner refraction glow, then the same fixed light as the other rocks
-      // (lighter shadow, since the crystal is translucent).
-      var inner = ctx.createRadialGradient(shape.apex[0], shape.apex[1], 0, shape.apex[0], shape.apex[1], rock.radius);
-      inner.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-      inner.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = inner;
-      ctx.fillRect(-rock.radius * 1.5, -rock.radius * 1.5, rock.radius * 3, rock.radius * 3);
-      ctx.rotate(-rock.rot);
-      ctx.globalAlpha = 0.55;
-      rockLighting(rock.radius * 1.1, 0.8);
-      ctx.globalAlpha = 1;
-      ctx.restore();
-
-      // Rim: a light outline keeps rocks readable against debris.
-      tracePoly(shape.pts);
-      ctx.strokeStyle = mat.rim;
-      ctx.lineWidth = rock.material === 'diamond' ? 1.6 : 1.3;
-      ctx.stroke();
-
-      // Diamond glint: a small four-point star on one vertex.
-      if (rock.material === 'diamond') {
-        var gp = shape.pts[0];
-        var gs = (reducedMotion ? 1 : 0.7 + 0.3 * Math.sin(performance.now() / 260 + rock.seed)) * rock.radius * 0.22;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.moveTo(gp[0], gp[1] - gs); ctx.lineTo(gp[0] + gs * 0.22, gp[1]);
-        ctx.lineTo(gp[0], gp[1] + gs); ctx.lineTo(gp[0] - gs * 0.22, gp[1]);
-        ctx.closePath();
-        ctx.moveTo(gp[0] - gs, gp[1]); ctx.lineTo(gp[0], gp[1] + gs * 0.22);
-        ctx.lineTo(gp[0] + gs, gp[1]); ctx.lineTo(gp[0], gp[1] - gs * 0.22);
-        ctx.closePath();
-        ctx.fill();
-      }
+      paintCrystalRock(rock, shape);
       ctx.restore();
     });
+  }
+
+  // A crystal (diamond) rock at the origin; light as in paintTexturedRock.
+  function paintCrystalRock(rock, shape, light) {
+    var baseAlpha = ctx.globalAlpha;
+    ctx.save();
+    ctx.rotate(rock.rot);
+
+    // Body facets.
+    for (var i = 0; i < shape.facets.length; i++) {
+      var f = shape.facets[i];
+      ctx.beginPath();
+      ctx.moveTo(shape.apex[0], shape.apex[1]);
+      ctx.lineTo(f.p0[0], f.p0[1]);
+      ctx.lineTo(f.p1[0], f.p1[1]);
+      ctx.closePath();
+      ctx.fillStyle = f.color;
+      ctx.fill();
+    }
+    var mat = shape.mat;
+    // Facet ridges.
+    ctx.strokeStyle = mat.ridge;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (i = 0; i < shape.pts.length; i++) {
+      ctx.moveTo(shape.apex[0], shape.apex[1]);
+      ctx.lineTo(shape.pts[i][0], shape.pts[i][1]);
+    }
+    ctx.stroke();
+
+    // Amber seams, clipped to the silhouette.
+    ctx.save();
+    tracePoly(shape.pts);
+    ctx.clip();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (i = 0; i < shape.seams.length; i++) {
+      var seam = shape.seams[i];
+      ctx.beginPath();
+      ctx.moveTo(seam[0][0], seam[0][1]);
+      for (var j = 1; j < seam.length; j++) ctx.lineTo(seam[j][0], seam[j][1]);
+      ctx.strokeStyle = mat.seamGlow;
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.strokeStyle = mat.seam;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    // Chipped: fracture lines across the body.
+    if (rock.hp < rock.maxHp) {
+      ctx.strokeStyle = mat.crack;
+      ctx.lineWidth = 1.6;
+      for (i = 0; i < shape.cracks.length; i++) {
+        var ck = shape.cracks[i];
+        ctx.beginPath();
+        ctx.moveTo(ck[0][0], ck[0][1]);
+        for (j = 1; j < ck.length; j++) ctx.lineTo(ck[j][0], ck[j][1]);
+        ctx.stroke();
+      }
+    }
+    // Hit flash.
+    var flash = rockFlash.get(rock.id);
+    if (flash) {
+      ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.6 * flash / FX.chipFlash).toFixed(3) + ')';
+      tracePoly(shape.pts);
+      ctx.fill();
+    }
+    // Inner refraction glow, then the same fixed light as the other rocks
+    // (lighter shadow, since the crystal is translucent).
+    var inner = ctx.createRadialGradient(shape.apex[0], shape.apex[1], 0, shape.apex[0], shape.apex[1], rock.radius);
+    inner.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+    inner.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = inner;
+    ctx.fillRect(-rock.radius * 1.5, -rock.radius * 1.5, rock.radius * 3, rock.radius * 3);
+    ctx.rotate(-rock.rot);
+    ctx.globalAlpha = baseAlpha * 0.55;
+    if (light) rockLightingFrom(rock.radius * 1.1, 0.8, light);
+    else rockLighting(rock.radius * 1.1, 0.8);
+    ctx.globalAlpha = baseAlpha;
+    ctx.restore();
+
+    // Rim: a light outline keeps rocks readable against debris.
+    tracePoly(shape.pts);
+    ctx.strokeStyle = mat.rim;
+    ctx.lineWidth = rock.material === 'diamond' ? 1.6 : 1.3;
+    ctx.stroke();
+
+    // Diamond glint: a small four-point star on one vertex.
+    if (rock.material === 'diamond') {
+      var gp = shape.pts[0];
+      var gs = (reducedMotion ? 1 : 0.7 + 0.3 * Math.sin(performance.now() / 260 + rock.seed)) * rock.radius * 0.22;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(gp[0], gp[1] - gs); ctx.lineTo(gp[0] + gs * 0.22, gp[1]);
+      ctx.lineTo(gp[0], gp[1] + gs); ctx.lineTo(gp[0] - gs * 0.22, gp[1]);
+      ctx.closePath();
+      ctx.moveTo(gp[0] - gs, gp[1]); ctx.lineTo(gp[0], gp[1] + gs * 0.22);
+      ctx.lineTo(gp[0] + gs, gp[1]); ctx.lineTo(gp[0], gp[1] - gs * 0.22);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function tracePoly(pts) {
@@ -1695,12 +1809,13 @@ export function mount(root) {
     ctx.fillRect(-5, 4.6, 10, 2.8);
     // Status lamp: steady glow, gentle pulse (under 3 Hz even when urgent).
     var pulse = reducedMotion ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * (urgent ? 2.5 : 1)));
-    ctx.globalAlpha = pulse;
+    var baseAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = baseAlpha * pulse;
     ctx.fillStyle = urgent ? COLORS.buoyWarn : COLORS.missile;
     ctx.beginPath();
     ctx.arc(10.5, -8.5, 2.4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = baseAlpha;
   }
 
   function drawMissiles() {
@@ -1794,9 +1909,16 @@ export function mount(root) {
   // Alien scout: three violet petals turning round a lime core. It never
   // wraps, so it is drawn once at its true position.
   function drawAlien(a) {
-    var t = performance.now() / 1000;
     ctx.save();
     ctx.translate(a.x, a.y);
+    paintAlien(a);
+    ctx.restore();
+  }
+
+  // The alien at the origin.
+  function paintAlien(a) {
+    var t = performance.now() / 1000;
+    ctx.save();
 
     var halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
     halo.addColorStop(0, 'rgba(155, 92, 255, 0.35)');
@@ -1846,9 +1968,6 @@ export function mount(root) {
   function drawBuoy(b) {
     var bc = T.buoy;
     var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles';
-    var light = rapid ? COLORS.rapid : missiles ? COLORS.missile : COLORS.buoyLight;
-    var t = performance.now() / 1000;
-    var frac = Math.max(0, b.timer / bc.lifetime);
     var urgent = b.timer <= bc.warnTime;
     forWrapped(b.x, b.y, 40, function (x, y) {
       ctx.save();
@@ -1862,63 +1981,7 @@ export function mount(root) {
       ctx.arc(0, 0, bc.blastRadius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-
-      // Countdown ring.
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.beginPath();
-      ctx.arc(0, 0, 19, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = urgent ? COLORS.buoyWarn : light;
-      ctx.beginPath();
-      ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-      ctx.stroke();
-
-      ctx.rotate(reducedMotion ? 0 : Math.sin(t * 1.5) * 0.25);
-      if (missiles) {
-        drawMissileCrate(urgent, t);
-        ctx.restore();
-        ctx.font = '700 13px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = urgent ? COLORS.buoyWarn : '#e6ecf8';
-        ctx.fillText(String(Math.ceil(b.timer)), x, y - 31);
-        return;
-      }
-      // Capsule body.
-      ctx.fillStyle = COLORS.buoyShell;
-      ctx.strokeStyle = COLORS.alienLight;
-      ctx.lineWidth = 1.4;
-      roundRect(-7, -11, 14, 22, 6);
-      ctx.fill();
-      ctx.stroke();
-      // Emblem on the lower half of the capsule.
-      ctx.strokeStyle = light;
-      ctx.fillStyle = light;
-      ctx.lineWidth = 1.3;
-      if (rapid) {
-        ctx.beginPath();
-        ctx.moveTo(-3.5, 2); ctx.lineTo(0, 4.5); ctx.lineTo(3.5, 2);
-        ctx.moveTo(-3.5, 5.5); ctx.lineTo(0, 8); ctx.lineTo(3.5, 5.5);
-        ctx.stroke();
-      } else {
-        for (var k = 0; k < 3; k++) {
-          var a0 = -Math.PI / 2 + k * Math.PI * 2 / 3;
-          ctx.beginPath();
-          ctx.moveTo(0, 5.5);
-          ctx.arc(0, 5.5, 4, a0 - 0.5, a0 + 0.5);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-      // Beacon: steady glow, gentle pulse (under 3 Hz even when urgent).
-      var pulse = reducedMotion ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * (urgent ? 2.5 : 1)));
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = urgent ? COLORS.buoyWarn : light;
-      ctx.beginPath();
-      ctx.arc(0, -4, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      paintBuoy(b);
       ctx.restore();
 
       // Seconds left.
@@ -1928,6 +1991,71 @@ export function mount(root) {
       ctx.fillStyle = urgent ? COLORS.buoyWarn : '#e6ecf8';
       ctx.fillText(String(Math.ceil(b.timer)), x, y - 31);
     });
+  }
+
+  // A buoy at the origin: countdown ring and capsule (or missile crate).
+  function paintBuoy(b) {
+    var bc = T.buoy;
+    var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles';
+    var light = rapid ? COLORS.rapid : missiles ? COLORS.missile : COLORS.buoyLight;
+    var t = performance.now() / 1000;
+    var frac = Math.max(0, b.timer / bc.lifetime);
+    var urgent = b.timer <= bc.warnTime;
+
+    // Countdown ring.
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 19, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = urgent ? COLORS.buoyWarn : light;
+    ctx.beginPath();
+    ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(reducedMotion ? 0 : Math.sin(t * 1.5) * 0.25);
+    if (missiles) {
+      drawMissileCrate(urgent, t);
+      ctx.restore();
+      return;
+    }
+    // Capsule body.
+    ctx.fillStyle = COLORS.buoyShell;
+    ctx.strokeStyle = COLORS.alienLight;
+    ctx.lineWidth = 1.4;
+    roundRect(-7, -11, 14, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    // Emblem on the lower half of the capsule.
+    ctx.strokeStyle = light;
+    ctx.fillStyle = light;
+    ctx.lineWidth = 1.3;
+    if (rapid) {
+      ctx.beginPath();
+      ctx.moveTo(-3.5, 2); ctx.lineTo(0, 4.5); ctx.lineTo(3.5, 2);
+      ctx.moveTo(-3.5, 5.5); ctx.lineTo(0, 8); ctx.lineTo(3.5, 5.5);
+      ctx.stroke();
+    } else {
+      for (var k = 0; k < 3; k++) {
+        var a0 = -Math.PI / 2 + k * Math.PI * 2 / 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 5.5);
+        ctx.arc(0, 5.5, 4, a0 - 0.5, a0 + 0.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // Beacon: steady glow, gentle pulse (under 3 Hz even when urgent).
+    var pulse = reducedMotion ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * (urgent ? 2.5 : 1)));
+    var baseAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = baseAlpha * pulse;
+    ctx.fillStyle = urgent ? COLORS.buoyWarn : light;
+    ctx.beginPath();
+    ctx.arc(0, -4, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = baseAlpha;
+    ctx.restore();
   }
 
   // Jagged ring of electric arcs: redrawn with fresh jitter each frame so it
@@ -2032,28 +2160,35 @@ export function mount(root) {
     forWrapped(p.x, p.y, 24, function (x, y) {
       ctx.save();
       ctx.translate(x, y + bob);
-      var g = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
-      g.addColorStop(0, 'rgba(232, 251, 255, 0.5)');
-      g.addColorStop(1, 'rgba(159, 232, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(159, 232, 255, 0.4)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.stroke();
-      for (var k = 0; k < 3; k++) {
-        var a = spin + k * Math.PI * 2 / 3;
-        ctx.save();
-        ctx.translate(Math.cos(a) * 12, Math.sin(a) * 12);
-        ctx.rotate(a + Math.PI / 2);
-        haloGem(5.5);
-        ctx.restore();
-      }
+      paintHaloPickup(spin);
       ctx.restore();
     });
+  }
+
+  // A halo pickup at the origin.
+  function paintHaloPickup(spin) {
+    ctx.save();
+    var g = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+    g.addColorStop(0, 'rgba(232, 251, 255, 0.5)');
+    g.addColorStop(1, 'rgba(159, 232, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(159, 232, 255, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    for (var k = 0; k < 3; k++) {
+      var a = spin + k * Math.PI * 2 / 3;
+      ctx.save();
+      ctx.translate(Math.cos(a) * 12, Math.sin(a) * 12);
+      ctx.rotate(a + Math.PI / 2);
+      haloGem(5.5);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   function drawShieldPickup(p) {
@@ -2063,35 +2198,42 @@ export function mount(root) {
     forWrapped(p.x, p.y, 24, function (x, y) {
       ctx.save();
       ctx.translate(x, y + bob);
-      var g = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
-      g.addColorStop(0, 'rgba(228, 243, 255, 0.55)');
-      g.addColorStop(1, 'rgba(122, 184, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = COLORS.shield;
-      ctx.lineWidth = 1.5;
-      electricRing(13, 1.8, 18, t);
-      ctx.stroke();
-      // Shield emblem.
-      ctx.beginPath();
-      ctx.moveTo(0, -7.5);
-      ctx.lineTo(6, -5);
-      ctx.quadraticCurveTo(6, 4, 0, 8);
-      ctx.quadraticCurveTo(-6, 4, -6, -5);
-      ctx.closePath();
-      ctx.fillStyle = '#1b3a66';
-      ctx.fill();
-      ctx.strokeStyle = COLORS.shieldArc;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.strokeStyle = COLORS.shield;
-      ctx.beginPath();
-      ctx.moveTo(-1.5, -4); ctx.lineTo(1.5, -0.5); ctx.lineTo(-1, 0.5); ctx.lineTo(1.5, 4.5);
-      ctx.stroke();
+      paintShieldPickup(t);
       ctx.restore();
     });
+  }
+
+  // An electric shield pickup at the origin.
+  function paintShieldPickup(t) {
+    ctx.save();
+    var g = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+    g.addColorStop(0, 'rgba(228, 243, 255, 0.55)');
+    g.addColorStop(1, 'rgba(122, 184, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = COLORS.shield;
+    ctx.lineWidth = 1.5;
+    electricRing(13, 1.8, 18, t);
+    ctx.stroke();
+    // Shield emblem.
+    ctx.beginPath();
+    ctx.moveTo(0, -7.5);
+    ctx.lineTo(6, -5);
+    ctx.quadraticCurveTo(6, 4, 0, 8);
+    ctx.quadraticCurveTo(-6, 4, -6, -5);
+    ctx.closePath();
+    ctx.fillStyle = '#1b3a66';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.shieldArc;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.strokeStyle = COLORS.shield;
+    ctx.beginPath();
+    ctx.moveTo(-1.5, -4); ctx.lineTo(1.5, -0.5); ctx.lineTo(-1, 0.5); ctx.lineTo(1.5, 4.5);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawBlasts() {
