@@ -258,7 +258,7 @@ export function createCockpit(opts) {
     }
     g.setTransform(scale, 0, 0, scale, sx * scale, sy * scale);
 
-    drawSky(t, rm);
+    drawSky(t, rm, scene.sky);
     var items = [];
     if (run) collectRun(run, scene, items, t, rm);
     else collectRocks(scene.decoRocks, items);
@@ -272,7 +272,7 @@ export function createCockpit(opts) {
     drawFrame();
   }
 
-  function drawSky(t, rm) {
+  function drawSky(t, rm, sky) {
     var a = camera.state.a;
     // The nebula glow: warm, soft, fixed in the sky.
     var ts = wrapAngle(SUN - a);
@@ -300,6 +300,27 @@ export function createCockpit(opts) {
       g.fillRect(sx, sy, s.size, s.size);
     }
     g.globalAlpha = 1;
+    if (sky) drawSkyBodies(sky, a, t, rm);
+  }
+
+  // The wave's planet or star (sky.js), infinitely far: it sits in the sky
+  // at the bearing from the arena's middle to where it is drawn there, so
+  // it swings across the view as the ship turns but never comes closer.
+  function drawSkyBodies(sky, a, t, rm) {
+    var list = sky.visible();
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i], b = p.body.bounds;
+      var th = wrapAngle(Math.atan2(p.y - H / 2, p.x - W / 2) - a);
+      if (Math.abs(th) > Math.PI / 2 + 0.4) continue;
+      var tc = clamp(th, -1.5, 1.5), sv = camera.sv(tc);
+      var ext = Math.max(-b[0], -b[1], b[2], b[3]);
+      var k = Math.min(0.3, 26 / ext) * sv;
+      g.save();
+      g.translate(CW / 2 + camera.px(th), HZ - K * 0.12 * sv);
+      g.scale(k, k);
+      sky.paint(g, p, p.alpha, t, rm);
+      g.restore();
+    }
   }
 
   // Draw list: { d: distance (far first), kind, o: object, p: projection, … }.

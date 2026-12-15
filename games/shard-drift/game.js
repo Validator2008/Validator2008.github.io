@@ -29,6 +29,7 @@ import { createHud } from './hud.js';
 import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor } from './nuke.js';
+import { createSky } from './sky.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -109,6 +110,8 @@ export function mount(root) {
     return { cfg: layer, list: list };
   });
   var decoRocks = makeDecoRocks();
+  var sky = createSky({ W: W, H: H }); // the wave's planet or star (sky.js)
+  sky.title();
 
   if (reducedMotionQuery) {
     on(reducedMotionQuery, 'change', function (e) { reducedMotion = e.matches; });
@@ -458,6 +461,7 @@ export function mount(root) {
     shake = 0;
     banner = null;
     clearInputs();
+    sky.newRun();
     mode = 'playing';
     showOverlay(null);
     pauseBtn.textContent = 'Pause';
@@ -808,6 +812,7 @@ export function mount(root) {
           announce('Wave ' + e.wave + ' clear.');
           break;
         case 'waveStart':
+          sky.wave(e.wave);
           banner = { text: 'Wave ' + e.wave, sub: e.rocks + ' large rocks', t: 0, max: FX.waveBannerTime };
           if (e.wave > 1) announce('Wave ' + e.wave + ' begins.');
           break;
@@ -1045,6 +1050,7 @@ export function mount(root) {
       audio.musicTick();
     }
 
+    sky.update(dt, mode === 'playing' ? 3 : 6);
     render();
     updateHud();
 
@@ -1349,6 +1355,7 @@ export function mount(root) {
       run: run, cam: cockpitCam, time: t, reducedMotion: reducedMotion, shake: shake,
       particles: particles, missileBooms: missileBooms, blastFx: blastFx, nukeFx: nukeFx,
       decoRocks: decoRocks, haloPositions: Sim.haloPositions,
+      sky: sky,
       nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
   }
@@ -1376,6 +1383,7 @@ export function mount(root) {
       }
     }
     ctx.globalAlpha = 1;
+    sky.draw(ctx, t, reducedMotion, cam);
   }
 
   function getRockShape(rock) {
@@ -2538,6 +2546,7 @@ export function mount(root) {
     // Read-only hooks used by automated checks.
     get mode() { return mode; },
     get run() { return run; },
+    get sky() { return sky; },
     get loopActive() { return rafId !== 0; }
   };
   root.__shardDrift = instance;

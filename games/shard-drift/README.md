@@ -56,6 +56,12 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
     - the compass along the top gives your heading (0° = up on the arena).
   - **Status:** the view's edge glows cyan while you're invulnerable after a respawn and blue with the electric shield. While you have no ship, it shows "Signal lost".
   - It's for information only: the controls and the rules don't change.
+- **Backdrop:** every wave plays out in front of a different celestial body, kept dim so it never competes with the rocks.
+  - **The twelve:** a rust-red desert world, an ocean world with clouds and city lights on its night side, a banded gas giant with a great storm, a ringed giant, an ice giant, a cratered moon, a lava world, a red giant star, a pulsar sweeping its beams inside a supernova remnant, a comet, an alien cube megastructure with blinking lights, and a black hole with its glowing disc.
+  - **Order:** each run visits them in a fresh shuffled order, so no two waves in a row share one. The title screen shows one too.
+  - **Change-over:** when a wave starts, the old body fades out and the new one fades in, somewhere away from the middle of the arena.
+  - **In the cockpit view:** it hangs low in the sky at its bearing from the middle of the arena. It's infinitely far, so it swings across the view as you turn but never comes closer.
+  - It's purely scenery: you fly straight through it and it never hides anything you can hit.
 - **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again** and the **global leaderboard** (see 2.16).
@@ -317,6 +323,7 @@ games/shard-drift/
 ├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
 ├── cockpit.js         Cockpit view: first-person projection of the arena under it
 ├── nuke.js            The nuke's explosion: timing, shape and fire colours for both views
+├── sky.js             The wave's backdrop body: twelve planets, stars and other objects
 ├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
 ├── supabase/leaderboard.sql  Leaderboard backend: access rules, submit_score() and set_pilot_name()
@@ -473,7 +480,7 @@ The design rests on a **strict split between rules and presentation**:
 - **Canvas setup:** one `<canvas>`. Its backing store is sized to the arena box × `devicePixelRatio` (capped at 2) and kept in sync by a `ResizeObserver`.
 - **Coordinates:** everything is drawn in the 960 × 720 logical space through a single transform.
 - **Draw order** keeps the important objects readable:
-  1. background gradient and starfield,
+  1. background gradient, starfield and the wave's backdrop body,
   2. debris,
   3. rocks,
   4. buoys, shield pickups and shockwaves,
@@ -501,6 +508,13 @@ The design rests on a **strict split between rules and presentation**:
 - **Homing missiles:** one small missile shape (white body, orange band, red nose and fins) is used for both armed missiles under the ship's flanks and flying ones, which add a flickering flame. Boosting missiles shed flame and smoke particles. Each locked target gets one red crosshair that zooms in on lock and turns slowly (held still under reduced motion).
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
+- **Backdrop body** (`sky.js`): one per wave, from twelve kinds, in an order shuffled per run.
+  - **Painting:** planets and the red giant are shaded pixel by pixel from 3D value noise on the sphere, so nothing tiles or stretches. The light comes from the upper left, as it does for the rocks, with atmosphere rims, ocean glints and night-side city lights. The rings, comet, pulsar remnant, cube and black hole are drawn with canvas paths.
+  - **Cost:** each body is painted once into an offscreen canvas, a few milliseconds per frame (3 ms while playing, 6 ms on the title screen), so painting never stalls a frame. The next wave's body is painted ahead of time. Each frame then draws one image, plus small live touches: pulsar beams, the cube's lights, clumps orbiting the black hole and the red giant's breathing corona.
+  - **Dimming:** a dark silhouette hides the stars behind solid bodies. The body itself is drawn at about half strength.
+  - **Movement:** it drifts slightly with the ship, far less than the stars, and never by more than 24 units.
+  - **Change-over:** 1.5 s fade out, 2.5 s fade in.
+  - **Cockpit view:** the cockpit draws the same painting at a fixed elevation and its arena bearing.
 - **Nuke** (`nuke.js`): one description of the explosion that both views draw from, so they always match.
   - **Timing:** the flash is gone in 0.3 s. The fire ring reaches the arena's farthest corner from the blast in 2.2 s, its radius growing as t^0.55, so it bursts out fast and slows as it spreads, like a real blast wave. The fireball cools away over 2 s.
   - **Colour:** `fireColor(heat)` runs from white-hot through yellow, orange and red to dark smoke. Fire is drawn additively, so it lights up what it passes over; cooled smoke is drawn normally, so it dims.
@@ -569,6 +583,7 @@ The design rests on a **strict split between rules and presentation**:
   - turns off starfield parallax and twinkle, screen shake and smooth scrolling,
   - cuts exhaust, trails and debris to 30%,
   - softens the nuke flash and holds its flames' flicker still,
+  - holds the backdrop body still: no drift, pulsar beams, orbiting clumps or breathing corona, and the cube's lights stay steady,
   - keeps score popups from floating,
   - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle,
   - stills the cockpit view's look-around on the title screen, its star twinkle, its shake and its "Signal lost" static.
@@ -614,6 +629,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   1. Add an entry to `TUNING.rocks.materials` (`weight`, `hits`, `pointsScale`).
   2. Add a palette to `MATERIALS` (and a surface to `SURFACES`) in `config.js`.
   3. Optionally add a sound branch in `impact` in `audio.js`.
+- **Add a backdrop body:** add a factory to `FACTORIES` in `sky.js` that returns `{ kind, R, bounds, job }`, plus optional `under`, `occlude` and `live`. Then add its name to `SKY_KINDS`.
 - **Add a new mechanic:**
   1. Implement the rule in `sim.js` and push an event for anything the player should see or hear.
   2. Handle that event in `handleEvents` in `game.js`.
