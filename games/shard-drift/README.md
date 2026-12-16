@@ -82,7 +82,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
 - **Kinetic halo:** its diamonds sweep round you once every 2 seconds. Drift close to a rock to let a diamond smash it, but don't count on it as armour, because rocks can slip between the diamonds.
-- **Shields:** break a large diamond early in a wave to get a shield that lasts the rest of the wave. It only lasts until the wave is cleared, so a shield picked up just before the last rock breaks won't last long.
+- **Power-ups carry over:** clear a wave and you keep everything you're holding, so a shield or halo saved for later is worth having. Losing your ship is what costs you the halo, missiles and rapid fire.
 
 ---
 
@@ -149,7 +149,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Speed:** rocks drift faster each wave, by **+7%** per wave, up to **1.6×** the base speed.
 - **Safe spawning:** new rocks spawn away from the ship (and away from the respawn point if the ship is down), so you have time to react.
 - **Between waves:** when the last fragment is gone, a "Wave N clear" banner and chime play, and the next wave starts **2 seconds** later.
-- **Each wave starts clean:** completing a wave removes your add-ons: the electric shield and kinetic halo (see 2.12), rapid fire (see 2.13) and unlaunched homing missiles (see 2.14). Only **nukes** carry over. Buoys already on screen stay, along with their timers.
+- **Power-ups carry over:** completing a wave keeps everything you have: the electric shield and kinetic halo (see 2.12), rapid fire (see 2.13), unlaunched homing missiles (see 2.14) and nukes. Each is still used up in the normal way: the shield by a hit, halo diamonds by rocks, missiles and nukes when launched, and rapid fire by its timer, which keeps running between waves. Shield pickups you haven't collected and buoys already on screen stay too, buoys along with their timers.
 
 ### 2.7 Lives and respawn
 
@@ -239,12 +239,12 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 #### Electric shield
 
-- **Pick it up:** fly into it. Your ship becomes surrounded by crackling electric energy, a quiet buzz plays, and the score bar shows **Shield ON**.
+- **Pick it up:** fly into it. Your ship becomes surrounded by crackling electric energy, a soft low energy hum plays, and the score bar shows **Shield ON**.
 - **What it does:** the shield absorbs **one** hit from a rock, an alien ram or a buoy blast, then disappears with a loud *bzzzzt*.
   - Whatever hit you behaves as it would without a shield, but you keep your life: a rock still breaks with no points, and an alien is destroyed with no points and drops its buoy.
   - You get **0.75 seconds** of invulnerability straight after, so the fragments of the rock you just hit can't kill you on the next frame.
 - **Picking up another while shielded:** you get only the usual **+1,000** pickup points. You still have only one shield.
-- **End of the wave:** when the wave is completed, an equipped shield disappears, and so do any shield pickups you didn't collect.
+- **End of the wave:** an equipped shield carries over to the next wave until it absorbs a hit. Shield pickups you didn't collect stay where they are, still collectable.
 - **Respawn:** a respawned ship always starts without a shield.
 
 #### Kinetic halo
@@ -256,7 +256,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - It only hits rocks. It ignores the alien, buoys and pickups.
 - **It isn't armour:** the diamonds only hit what they touch. A rock that slips between them and reaches the hull still costs a life, or the electric shield if you have one.
 - **Picking up another halo:** if diamonds are missing, the halo is restored to three. If it's already full, you get only the usual **+1,000** pickup points.
-- **Ends when:** all three diamonds are used, the wave is completed, or your ship is lost.
+- **Ends when:** all three diamonds are used or your ship is lost. Completing a wave keeps it, with however many diamonds are left.
 
 ### 2.13 Rapid fire
 
@@ -267,7 +267,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - The score bar shows the seconds left under **Rapid**. An overclock whine plays on pickup and a power-down when it ends.
 - **Picking up another while active:** the timer restarts at 10 seconds. It doesn't stack beyond that.
 - **Works alongside everything else:** you can have rapid fire, a shield and any number of nukes at the same time. A shield absorbing a hit doesn't end it.
-- **End of the wave:** completing a wave ends rapid fire, with a power-down sound, however much time was left.
+- **End of the wave:** rapid fire carries over to the next wave. Its timer doesn't pause, so the 2 seconds between waves count.
 - **Losing your ship:** rapid fire ends, and a respawned ship starts without it.
 
 ### 2.14 Homing missiles
@@ -420,7 +420,7 @@ The design rests on a **strict split between rules and presentation**:
 9. Buoy and shield pickup, then shockwave growth and its hits.
 10. Remove dead shots, rocks and buoys.
 11. Respawn or game-over handling.
-12. Wave clear (which also removes the shield, kinetic halo, shield pickups, rapid fire and unlaunched missiles through `clearWaveAddOns()`) and next-wave countdown.
+12. Wave clear and next-wave countdown. Power-ups are left as they are.
 
 ### 3.5 Simulation events
 
@@ -440,12 +440,11 @@ The design rests on a **strict split between rules and presentation**:
 | `missileLaunch` / `missileBoost` | a missile is pushed out / its engine ignites | air hiss and puff / rocket roar |
 | `missileLock` | a missile picks a target (`retarget` when it changes in flight) | lock beep, crosshair zoom |
 | `missileHit` / `missileFizzle` | a missile hits its target / expires | explosion, sparks, shake / smoke puff |
-| `missilesLost` | unlaunched missiles are removed (wave cleared or ship lost) | (HUD reads state directly) |
-| `rapidFireEnd` | rapid fire runs out, the wave is completed or the ship is lost (`reason`) | power-down sound (not when the ship is lost), announcement (when it runs out) |
+| `missilesLost` | unlaunched missiles are removed (ship lost) | (HUD reads state directly) |
+| `rapidFireEnd` | rapid fire runs out or the ship is lost (`reason`) | power-down sound and announcement (when it runs out) |
 | `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle (`kind` is `electric` or `halo`) | chime, "SHIELD" popup plus "+1,000", or "+1,000" alone for a duplicate (`points`), announcement |
-| `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent, wave cleared or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", clink and sparks, fade |
+| `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", clink and sparks, fade |
 | `shieldAbsorbed` | a shield took a hit | *bzzzzt*, electric sparks, small shake, announcement |
-| `shieldLost` | the wave is completed while shielded | fizzle sound |
 | `gameOver` | the run ends | Run over screen |
 
 ### 3.6 Public interfaces
@@ -544,7 +543,8 @@ The design rests on a **strict split between rules and presentation**:
 
 - **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
-- **Continuous sounds:** the thruster rumble, the alien hum and the shield buzz are loops that run constantly and are switched on and off with gain nodes. The shield buzz is a sawtooth through a bandpass filter, chopped by a fast tremolo.
+- **Continuous sounds:** the thruster rumble, the alien hum and the shield hum are loops that run constantly and are switched on and off with gain nodes. The shield hum is two slightly detuned low sawtooths through a low-pass filter at 340 Hz, with a slow, gentle shimmer, kept quiet so it stays in the background.
+- **Shots:** a soft falling triangle tone (760 to 210 Hz) with a short muffled puff of noise. Rapid fire uses a shorter, lighter version so 30 shots a second don't whine.
 - **Title music:** an original looping track synthesised in code: 132 BPM, eight bars in E Phrygian/minor, about 14.5 seconds per loop.
   - **Parts:** kick, snare and hi-hats from tones and filtered noise; a pulsing 16th-note sawtooth bass through a resonant lowpass; a square-wave arpeggio through a slowly sweeping filter; a theremin-style sine lead that glides between notes with vibrato; and an "alien warble" sweep every four bars. The first two bars play bass and hats only, as an intro.
   - **Scheduling:** notes are queued 0.3 s ahead of the audio clock from the animation loop (`audio.musicTick()`), so it uses no timers. If the loop stalls, it skips ahead instead of playing a burst of late notes.

@@ -769,9 +769,6 @@ export function mount(root) {
           sparks(e.x, e.y, 8, COLORS.halo);
           if (e.left === 0) announce('Kinetic halo spent.');
           break;
-        case 'haloLost':
-          if (e.reason === 'waveClear') audio.shieldFade();
-          break;
         case 'shieldEquipped':
           audio.shieldUp();
           popups.push({ x: e.x, y: e.y, t: 0, text: 'SHIELD', hot: true });
@@ -789,9 +786,6 @@ export function mount(root) {
           sparks(e.x, e.y, Math.round(FX.debris.shield / 2), COLORS.shield);
           addShake(FX.shake.rock * 1.5);
           announce('Shield absorbed the hit.');
-          break;
-        case 'shieldLost':
-          audio.shieldFade();
           break;
         case 'buoySpawn':
           audio.buoyDrop();
@@ -862,8 +856,6 @@ export function mount(root) {
           if (e.reason === 'expired') {
             audio.rapidDown();
             announce('Rapid fire ended.');
-          } else if (e.reason === 'waveClear') {
-            audio.rapidDown();
           }
           break;
         case 'buoyExploded':

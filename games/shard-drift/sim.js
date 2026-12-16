@@ -938,30 +938,6 @@
     state.shieldPickups = state.shieldPickups.filter(function (o) { return !o.dead; });
   }
 
-  // Shields (equipped and uncollected) last only until the wave is completed.
-  // Completing a wave strips the ship's add-ons so every wave starts clean:
-  // the shield (and uncollected shield pickups) and rapid fire. Nukes in the
-  // arsenal are kept.
-  function clearWaveAddOns(state) {
-    if (state.ship.shield) {
-      state.ship.shield = false;
-      state.events.push({ type: 'shieldLost', reason: 'waveClear' });
-    }
-    state.shieldPickups = [];
-    if (state.ship.halo) {
-      state.ship.halo = null;
-      state.events.push({ type: 'haloLost', reason: 'waveClear' });
-    }
-    if (state.ship.missiles > 0) {
-      state.ship.missiles = 0;
-      state.events.push({ type: 'missilesLost', reason: 'waveClear' });
-    }
-    if (state.ship.rapidFire > 0) {
-      state.ship.rapidFire = 0;
-      state.events.push({ type: 'rapidFireEnd', reason: 'waveClear' });
-    }
-  }
-
   // Fills the repair meter; every time it fills the player gains a life
   // (or, at the lives cap, a points bonus) and the leftover carries over.
   function addRepair(state, units, x, y) {
@@ -1267,8 +1243,9 @@
     if (state.rocks.length === 0 && state.lives > 0) {
       if (state.waveTimer < 0) {
         state.waveTimer = cfg.waves.clearDelay;
+        // Power-ups (shield, halo, rapid fire, missiles, nukes, uncollected
+        // pickups) carry over to the next wave; only use or a lost ship ends them.
         state.events.push({ type: 'waveClear', wave: state.wave });
-        clearWaveAddOns(state);
       } else {
         state.waveTimer -= dt;
         if (state.waveTimer <= 0) startWave(state);

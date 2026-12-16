@@ -54,27 +54,31 @@ export function createAudio(initiallyMuted) {
     hum.connect(alienGain); hum2.connect(alienGain); alienGain.connect(master);
     hum.start(); hum2.start(); lfo.start();
 
-    // Shield: low electric buzz (sawtooth through a bandpass, chopped by a
-    // fast tremolo), gated like the thruster.
+    // Shield: a soft, low energy hum in the background (two slightly detuned
+    // saws, low-passed well below the harsh range, with a slow gentle
+    // shimmer), gated like the thruster.
     var buzz = ctx.createOscillator();
     buzz.type = 'sawtooth';
-    buzz.frequency.value = 96;
-    var bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 900;
-    bp.Q.value = 1.4;
+    buzz.frequency.value = 82;
+    var buzz2 = ctx.createOscillator();
+    buzz2.type = 'sawtooth';
+    buzz2.frequency.value = 82.7;
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 340;
+    lp.Q.value = 0.6;
     var trem = ctx.createGain();
-    trem.gain.value = 0.6;
+    trem.gain.value = 0.8;
     var tremLfo = ctx.createOscillator();
-    tremLfo.type = 'square';
-    tremLfo.frequency.value = 23;
+    tremLfo.type = 'sine';
+    tremLfo.frequency.value = 5.5;
     var tremDepth = ctx.createGain();
-    tremDepth.gain.value = 0.4;
+    tremDepth.gain.value = 0.2;
     tremLfo.connect(tremDepth); tremDepth.connect(trem.gain);
     shieldGain = ctx.createGain();
     shieldGain.gain.value = 0;
-    buzz.connect(bp); bp.connect(trem); trem.connect(shieldGain); shieldGain.connect(master);
-    buzz.start(); tremLfo.start();
+    buzz.connect(lp); buzz2.connect(lp); lp.connect(trem); trem.connect(shieldGain); shieldGain.connect(master);
+    buzz.start(); buzz2.start(); tremLfo.start();
     return true;
   }
 
@@ -293,9 +297,10 @@ export function createAudio(initiallyMuted) {
     shot: function () {
       if (!live()) return;
       var t = ctx.currentTime;
-      // Crisp descending "tick": distinct from the noisy impacts.
-      tone(t, 'triangle', 1900, 520, 0.16, 0.075);
-      tone(t, 'sine', 3800, 2400, 0.04, 0.03);
+      // Soft, rounded "pew": a mid-range falling tone with a short muffled
+      // puff of air for body. No high partials, so it stays easy on the ear.
+      tone(t, 'triangle', 760, 210, 0.115, 0.09);
+      noiseBurst(t, 'lowpass', 1400, 0.7, 0.05, 0.04);
     },
     impact: function (size, material) {
       if (!live()) return;
@@ -325,8 +330,9 @@ export function createAudio(initiallyMuted) {
     rapidShot: function () {
       if (!live()) return;
       var t = ctx.currentTime;
-      // Lighter, shorter tick so 30 shots a second read as a buzzing stream.
-      tone(t, 'square', 2600, 900, 0.05, 0.035);
+      // Lighter, shorter version of the shot so 30 a second read as a soft
+      // stream rather than a whine.
+      tone(t, 'triangle', 880, 330, 0.06, 0.035);
     },
     rapidUp: function () {
       if (!live()) return;
@@ -464,11 +470,6 @@ export function createAudio(initiallyMuted) {
       tone(t, 'sine', 1568, 1568, 0.08, 0.14);
       tone(t + 0.1, 'sine', 2093, 2093, 0.08, 0.2);
     },
-    shieldFade: function () {
-      if (!live()) return;
-      var t = ctx.currentTime;
-      tone(t, 'sawtooth', 300, 60, 0.07, 0.4);
-    },
     lifeUp: function () {
       if (!live()) return;
       var t = ctx.currentTime;
@@ -486,7 +487,7 @@ export function createAudio(initiallyMuted) {
     },
     setShield: function (on) {
       if (!ctx || !shieldGain) return;
-      shieldGain.gain.setTargetAtTime(on ? 0.05 : 0, ctx.currentTime, 0.05);
+      shieldGain.gain.setTargetAtTime(on ? 0.009 : 0, ctx.currentTime, 0.12);
     },
     chip: function () {
       if (!live()) return;
