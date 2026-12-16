@@ -88,74 +88,131 @@ function paintArchitect(g, a, t, rm) {
   circle(g, -3, -14.5, 1.1); g.fill();
 }
 
-// ── Hunter: black claw-winged hull, red seams, twin glowing gun arms ───────
+// ── Hunter: a black dagger hull with pincer blades, serrated wings, red
+// slit eyes and twin exhausts. Its pincers glow and a plasma orb swells
+// between them while it charges a bolt.
 function paintHunter(g, a, t, rm) {
-  glow(g, 4, 26, '255, 40, 60', 0.26);
+  var charge = a.charge > 0 && a.chargeTotal ? 1 - a.charge / a.chargeTotal : 0;
+  var hunting = a.mode === 'stalk' || a.mode === 'evade';
+  var throb = rm ? 0.5 : 0.5 + 0.5 * Math.sin(t * (hunting ? 9 : 4));
+  glow(g, 3, 28 + charge * 6, '255, 30, 50', 0.22 + 0.12 * throb + charge * 0.3);
   g.rotate(a.heading);
-  var flick = rm ? 1 : 0.7 + 0.3 * Math.sin(t * 22);
-  g.lineJoin = 'round';
-  // Gun arms, forward either side of the nose.
-  g.fillStyle = '#121216';
-  g.strokeStyle = '#4a4a55';
-  g.lineWidth = 0.8;
+  g.lineJoin = 'miter';
+  var edge = '#a3202e';
+
+  // Serrated swept wings.
   [-1, 1].forEach(function (s) {
-    g.beginPath();
-    g.moveTo(-2, s * 4);
-    g.lineTo(14, s * 6.5);
-    g.lineTo(14, s * 9);
-    g.lineTo(-3, s * 8);
-    g.closePath();
-    g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(255, 50, 70,' + (0.6 + 0.4 * flick) + ')';
-    g.lineWidth = 1.1;
-    g.beginPath(); g.moveTo(3, s * 6.4); g.lineTo(13, s * 7.7); g.stroke();
-    g.fillStyle = 'rgba(255, 90, 100,' + flick + ')';
-    circle(g, 15, s * 7.8, 1.6); g.fill();
-    g.fillStyle = '#121216';
-    g.strokeStyle = '#4a4a55';
+    var wing = g.createLinearGradient(0, 0, -15, s * 18);
+    wing.addColorStop(0, '#4a121a');
+    wing.addColorStop(1, '#1c1c22');
+    g.fillStyle = wing;
+    g.strokeStyle = edge;
     g.lineWidth = 0.8;
-  });
-  // Swept claw wings.
-  g.fillStyle = '#1b1b21';
-  [-1, 1].forEach(function (s) {
     g.beginPath();
-    g.moveTo(2, s * 3);
-    g.quadraticCurveTo(-2, s * 15, -14, s * 17);
-    g.quadraticCurveTo(-6, s * 10, -8, s * 3);
+    g.moveTo(1, s * 4.5);
+    g.lineTo(-16, s * 19);
+    g.lineTo(-13, s * 14.5);
+    g.lineTo(-15.5, s * 13);
+    g.lineTo(-11.5, s * 10);
+    g.lineTo(-13.5, s * 8);
+    g.lineTo(-9, s * 4);
     g.closePath();
     g.fill(); g.stroke();
-    g.strokeStyle = '#ff2b3a';
+    g.strokeStyle = '#ff2236';
+    g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(-1, s * 5.5); g.lineTo(-14, s * 17); g.stroke();
+  });
+
+  // Pincer blades reaching past the nose.
+  [-1, 1].forEach(function (s) {
+    g.fillStyle = '#2e2e36';
+    g.strokeStyle = edge;
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.moveTo(0, s * 5);
+    g.quadraticCurveTo(10, s * 12, 19, s * 7.5);
+    g.lineTo(13.5, s * 6.2);
+    g.quadraticCurveTo(8, s * 7.5, 3, s * 3);
+    g.closePath();
+    g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(255, 40, 60,' + (0.55 + 0.45 * Math.max(throb * 0.6, charge)) + ')';
     g.lineWidth = 1;
-    g.beginPath(); g.moveTo(0, s * 5); g.quadraticCurveTo(-4, s * 13, -12, s * 15.5); g.stroke();
-    g.fillStyle = '#ff3b4a';
-    circle(g, -14, s * 17, 0.9); g.fill();
-    g.fillStyle = '#1b1b21';
-    g.strokeStyle = '#4a4a55';
-    g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(3, s * 6); g.quadraticCurveTo(10, s * 10.5, 17.5, s * 7.6); g.stroke();
+    g.fillStyle = 'rgba(255, 120, 130,' + (0.6 + 0.4 * charge) + ')';
+    circle(g, 19, s * 7.5, 1.1 + charge * 0.9); g.fill();
   });
-  // Fuselage.
-  var body = g.createLinearGradient(-10, -5, 8, 5);
-  body.addColorStop(0, '#0c0c10');
-  body.addColorStop(0.6, '#2a2a33');
-  body.addColorStop(1, '#101014');
+
+  // Dagger hull.
+  var body = g.createLinearGradient(-10, -6, 14, 6);
+  body.addColorStop(0, '#16161b');
+  body.addColorStop(0.55, '#45454f');
+  body.addColorStop(1, '#1a1a20');
   g.fillStyle = body;
+  g.strokeStyle = '#3c3c46';
+  g.lineWidth = 0.8;
   g.beginPath();
-  g.moveTo(10, 0);
-  g.quadraticCurveTo(6, -5, -9, -5);
-  g.lineTo(-9, 5);
-  g.quadraticCurveTo(6, 5, 10, 0);
+  g.moveTo(16, 0);
+  g.lineTo(3, -6);
+  g.lineTo(-11, -4.2);
+  g.lineTo(-8, 0);
+  g.lineTo(-11, 4.2);
+  g.lineTo(3, 6);
   g.closePath();
   g.fill(); g.stroke();
-  g.strokeStyle = '#ff2b3a';
-  g.lineWidth = 0.9;
-  g.beginPath(); g.moveTo(8, -0.8); g.lineTo(-4, -3.2); g.moveTo(8, 0.8); g.lineTo(-4, 3.2); g.stroke();
-  // Rear engine drum.
-  pod(g, -9, 0, 4.6, '#0a0a0d', '#33333d', '#55555f');
-  g.strokeStyle = 'rgba(255, 50, 70,' + (0.7 + 0.3 * flick) + ')';
-  g.lineWidth = 1.3;
-  circle(g, -9, 0, 2.6); g.stroke();
-  g.fillStyle = '#ff6070';
-  circle(g, -9, 0, 1); g.fill();
+  // Spine and seams.
+  g.strokeStyle = '#ff2236';
+  g.lineWidth = 0.8;
+  g.beginPath();
+  g.moveTo(13, 0); g.lineTo(-6, 0);
+  g.moveTo(3, -4.6); g.lineTo(-8, -3.2);
+  g.moveTo(3, 4.6); g.lineTo(-8, 3.2);
+  g.stroke();
+  // Slit eyes.
+  g.fillStyle = 'rgba(255, 60, 70,' + (0.75 + 0.25 * throb) + ')';
+  [-1, 1].forEach(function (s) {
+    g.beginPath();
+    g.moveTo(10.5, s * 0.9); g.lineTo(5.5, s * 3.4); g.lineTo(6.5, s * 1.4);
+    g.closePath(); g.fill();
+  });
+  // Twin exhausts.
+  var ex = rm ? 0.8 : 0.6 + 0.4 * Math.sin(t * 25);
+  g.fillStyle = 'rgba(255, 70, 50,' + ex + ')';
+  circle(g, -11, -2.4, 1.3); g.fill();
+  circle(g, -11, 2.4, 1.3); g.fill();
+
+  // Charging plasma between the pincers.
+  if (charge > 0) {
+    var R = 1.5 + charge * 4.5;
+    var orb = g.createRadialGradient(20, 0, 0, 20, 0, R * 2.2);
+    orb.addColorStop(0, 'rgba(255, 235, 240, 1)');
+    orb.addColorStop(0.35, 'rgba(255, 60, 80, 0.9)');
+    orb.addColorStop(1, 'rgba(255, 30, 50, 0)');
+    g.fillStyle = orb;
+    circle(g, 20, 0, R * 2.2); g.fill();
+  }
+}
+
+// The Hunter's bolt at the origin: a red plasma orb with a streak behind it.
+export function paintBolt(g, b, t, rm) {
+  var sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp;
+  var pulse = rm ? 1 : 0.85 + 0.15 * Math.sin(t * 30);
+  g.save();
+  g.lineCap = 'round';
+  var tail = g.createLinearGradient(0, 0, -ux * 22, -uy * 22);
+  tail.addColorStop(0, 'rgba(255, 60, 80, 0.85)');
+  tail.addColorStop(1, 'rgba(255, 30, 50, 0)');
+  g.strokeStyle = tail;
+  g.lineWidth = 5;
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(-ux * 22, -uy * 22); g.stroke();
+  var h = g.createRadialGradient(0, 0, 0, 0, 0, 11 * pulse);
+  h.addColorStop(0, 'rgba(255, 240, 245, 1)');
+  h.addColorStop(0.3, 'rgba(255, 70, 90, 0.95)');
+  h.addColorStop(1, 'rgba(255, 30, 50, 0)');
+  g.fillStyle = h;
+  circle(g, 0, 0, 11 * pulse); g.fill();
+  g.fillStyle = '#ffffff';
+  circle(g, 0, 0, 2.2); g.fill();
+  g.restore();
 }
 
 // ── Phantom: a glowing violet dart, forked tail, wavering like a mirage ────

@@ -175,23 +175,49 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - The first one comes 6–14 seconds into a wave, then again 12–24 seconds after the previous one leaves or is destroyed.
   - Only one is on screen at a time.
   - None appear while your ship is down or between waves.
-- **Five types:** each flyby is one of five ships, picked at random with equal odds. For now they all behave the same and differ only in look:
+- **Five types:** each appearance is one of five ships, picked at random with equal odds. The **Hunter** has its own behaviour (below). The other four behave the same and differ only in look:
 
   | Type | Look |
   |---|---|
   | **Architect** | a cluster of dark drum modules with broken cyan rings and ember lights, slowly turning |
-  | **Hunter** | a black claw-winged hull with red seams and two glowing gun arms, nose first |
+  | **Hunter** | a black dagger hull with pincer blades, serrated swept wings, red slit eyes and twin exhausts; it always turns to face you |
   | **Phantom** | a glowing violet dart with a forked tail that wavers like a mirage |
   | **Saboteur** | an orange four-armed cross round a domed hub with red marks and green eyes, slowly spinning |
   | **Scavenger** | a chrome saucer with a glass dome, a green pilot, turning cyan portholes and two claw arms |
 
   Its debris, engine trail and far dot in the cockpit take the ship's colours, and the announcement names the type ("Alien Hunter incoming.").
-- **Movement:** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
+- **Movement (all but the Hunter):** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
   - It flies at half the speed of the smallest rock fragments (including the per-wave speed increase), so a typical crossing takes about 16 seconds.
   - It doesn't wrap: once it leaves the arena, it's gone.
 - **Shooting it:** a single shot destroys it for a flat **+1,000** points. The streak doesn't multiply this bonus, and it doesn't extend the streak.
 - **Being rammed:** you lose a life and the alien is destroyed without points.
 - **Buoy drop:** however it's destroyed, the alien leaves a **buoy** where it was.
+
+#### The Hunter
+
+The Hunter doesn't fly past: it hunts you.
+
+- **Sneaking up:** it works its way round to a point behind your tail, out of your line of sight.
+  - It weaves rather than flying straight.
+  - It hops between medium and large rocks that hide it from your nose.
+- **Being looked at:** if you turn your nose towards it (within about 24° either side) with no rock in between, it breaks off and runs for the nearest rock to hide behind. With no rock nearby, it dodges sideways out of your sight. It stays hidden for half a second before it starts stalking again.
+- **Firing:** when it's within **25% of the arena's width** (240 units) and you aren't looking at it:
+  1. **Charge:** its pincers glow and a plasma orb swells between them for about a third of a second, with a rising whine.
+  2. **Shot:** it fires a red **bolt**. The bolt doesn't aim where you are. It aims where your drift will carry you, so **if you do nothing, it hits you**.
+  - It only fires with a clear line of fire (no rock between it and you), never in the first 2.5 seconds after it appears, and with at least 1.6 seconds between bolts.
+- **Defending against a bolt:**
+  - **Electric shield:** absorbs it, like any other hit.
+  - **Kinetic halo:** a diamond that touches the bolt destroys it and is used up. The diamonds orbit, so a bolt can slip between them.
+  - **Homing missiles:** a bolt in flight is a missile's first target, even ahead of the alien. A missile launched as the bolt leaves intercepts it.
+  - **Rocks:** a rock in its way stops the bolt. The rock isn't harmed.
+  - **Dodging:** thrust or turn away, and the bolt misses and fizzles out after 2.4 seconds.
+  - Your own shots pass through bolts.
+- **Leaving:** it withdraws by the nearest edge (announced) when any of these happens:
+  - it has fired **two bolts** and neither cost you a life (a bolt the shield absorbs counts as a miss);
+  - a bolt costs you a life;
+  - your ship is lost to anything else;
+  - 45 seconds have passed.
+- **Points, ramming and the buoy:** the same as every other alien: +1,000 for shooting it down, and it drops a buoy.
 
 ### 2.9 Buoys
 
@@ -253,7 +279,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 #### Electric shield
 
 - **Pick it up:** fly into it. Your ship becomes surrounded by crackling electric energy, a soft low energy hum plays, and the score bar shows **Shield ON**.
-- **What it does:** the shield absorbs **one** hit from a rock, an alien ram or a buoy blast, then disappears with a loud *bzzzzt*.
+- **What it does:** the shield absorbs **one** hit from a rock, an alien ram, a Hunter's bolt or a buoy blast, then disappears with a loud *bzzzzt*.
   - Whatever hit you behaves as it would without a shield, but you keep your life: a rock still breaks with no points, and an alien is destroyed with no points and drops its buoy.
   - You get **0.75 seconds** of invulnerability straight after, so the fragments of the rock you just hit can't kill you on the next frame.
 - **Picking up another while shielded:** you get only the usual **+1,000** pickup points. You still have only one shield.
@@ -266,7 +292,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **What it does:** when a diamond touches a rock, it delivers **one hit** to that rock, exactly like a shot, and shatters with a sharp crystal-breaking sound: a crack, a burst of glassy shards and a few fragments tinkling away.
   - The hit scores with the streak and fills the repair meter. It splits the rock, or only chips a diamond rock.
   - The other diamonds keep orbiting in their places, so a halo can hit up to three rocks in total. Each diamond hits one rock, and a rock is hit by at most one diamond at a time.
-  - It only hits rocks. It ignores the alien, buoys and pickups.
+  - It hits rocks, and it destroys a Hunter's bolt (see 2.8). It ignores the alien, buoys and pickups.
 - **It isn't armour:** the diamonds only hit what they touch. A rock that slips between them and reaches the hull still costs a life, or the electric shield if you have one.
 - **Picking up another halo:** if diamonds are missing, the halo is restored to three. If it's already full, you get only the usual **+1,000** pickup points.
 - **Ends when:** all three diamonds are used or your ship is lost. Completing a wave keeps it, with however many diamonds are left.
@@ -292,19 +318,21 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Launching:** press `2` or tap **Missile**. Each press launches one missile, left side first, then the right one. Your ship must be alive.
   1. **Air push:** the missile is pushed sideways with a hiss, out to **two ship lengths** (76 units) from the hull. It keeps your ship's drift while it's pushed.
   2. **Lock-on:** it picks a target, and a red crosshair appears on it with a lock beep.
-     - **The alien comes first** whenever it's on screen.
+     - **A Hunter's bolt in flight comes first** (the nearest, if there were ever more than one): the missile intercepts it.
+     - **Then the alien**, whenever it's on screen.
      - Otherwise it picks the **largest rock** on screen, and the **closest** one if several are the largest size.
   3. **Boost:** the engine ignites with a rocket roar, and the missile accelerates to high speed and homes in, leaving flame and smoke.
 - **Hit:** an explosion, and the target takes **one hit**, exactly like a shot.
   - A rock splits, or a diamond is only chipped. Points, streak and the repair meter apply as usual.
   - The alien is destroyed for the usual +1,000 and drops its buoy.
+  - A bolt is destroyed.
 - **Only the target:** a missile flies over everything else, so a rock in the way never takes a missile meant for the alien.
 - **Changing target in flight:**
   - If the alien leaves the screen, the missile turns to a rock, chosen as above.
   - If its rock is destroyed first, the missile picks a new one.
-  - If an alien appears, the missile switches to it.
+  - If an alien appears, the missile switches to it. If a Hunter fires, the missile switches to the bolt.
 - **Nothing to hit:** a missile with no target fizzles out after **5 seconds**.
-- **End of the wave or losing your ship:** missiles still on your ship are lost. Missiles already flying keep going.
+- **Losing your ship:** missiles still on your ship are lost. Missiles already flying keep going. Completing a wave keeps them.
 - **Works alongside everything else:** shields, rapid fire and nukes.
 
 ### 2.15 Personal best and settings
@@ -427,10 +455,10 @@ The design rests on a **strict split between rules and presentation**:
 2. Ship flight (rotate, thrust, drag, speed cap, move, wrap) and invulnerability countdown.
 3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
 4. Move shots (expire after their lifetime) and rocks (wrap, spin).
-5. Alien update (spawn timer, weave, leave) and buoy timers (ticks, detonation).
+5. Alien update (spawn timer, weave or stalk, charge and fire, leave), bolt flight (rocks stop bolts, timeout), and buoy timers (ticks, detonation).
 6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit.
 7. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
-8. Ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
+8. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
 9. Buoy and shield pickup, then shockwave growth and its hits.
 10. Remove dead shots, rocks and buoys.
 11. Respawn or game-over handling.
@@ -449,6 +477,9 @@ The design rests on a **strict split between rules and presentation**:
 | `lifeGained` / `repairBonus` | the repair meter fills (below / at the lives cap) | fanfare or bonus jingle, "EXTRA LIFE" or "+2,000" popup, green HUD glow, announcement |
 | `repairLost` | a lost life drains the repair meter | red flash on the meter |
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | alien ship lifecycle (`alienType` names the type) | hum, burst in the type's colours, "+1,000" popup, announcement naming the type |
+| `alienCharge` / `boltFired` | the Hunter charges / fires a bolt | rising whine / plasma snap, sparks, announcement |
+| `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
+| `alienLeaving` | a stalker starts withdrawing | announcement |
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid` or `missiles`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE" or "HOMING MISSILES" popup plus "+2,000" (`points`; `full` when missiles were already full), blast effects |
 | `nuke` | a nuke is used | flash, fireball, fire ring and embers, sound, announcement |
 | `missileLaunch` / `missileBoost` | a missile is pushed out / its engine ignites | air hiss and puff / rocket roar |
@@ -678,6 +709,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
 
   - **Give a type a new quality:** add the field to `materialDefaults` with a value that changes nothing, read it through `materialDef()` where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.rocks.materials`, a palette to `MATERIALS` and a surface to `SURFACES`. Optionally add a sound branch in `impact` in `audio.js`.
+- **Alien behaviours:** `updateAlien()` hands each alien to its behaviour: the flyby path, or `updateStalker()` for `'stalk'`. A new behaviour is a new value of `behavior` plus a branch there. Bolts live in `state.bolts`, apart from the alien, so a bolt keeps flying after its alien is gone. The bolt's painter is `paintBolt()` in `aliens.js`.
 - **Alien ship types:** each one's gameplay is in `TUNING.alien.types` in `sim.js`, and its look (painter, colours, display name) is in `ALIEN_LOOKS` in `aliens.js`. Any field a type leaves out comes from `TUNING.alien.typeDefaults`. `Sim.alienDef(name)` returns a type's full settings. A spawned alien carries its own `type`, `radius`, `hitRadius`, `points` and `repairScale`, and the rest of the game reads those from the alien rather than from `TUNING`.
 
   | Field | Default | What it does |
@@ -691,7 +723,8 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   | `dwell` | 2 | flies the same path this many times slower, so it stays on screen that many times longer (1 = the original flyby pace) |
   | `weaveAmplitude` | 0.75 | radians either side of its course |
   | `weaveFrequency` / `courseDrift` | 1.7 / 0.08 | weave and course bend in rad/s, at dwell 1 |
-  | `maxLifetime` | 25 | safety-net lifetime in seconds at dwell 1 |
+  | `maxLifetime` | 25 | safety-net lifetime in seconds at dwell 1 (a stalker withdraws instead of vanishing) |
+  | `behavior` | `'flyby'` | how it moves and fights: `'flyby'` weaves across once; `'stalk'` hunts the ship and fires bolts, using `TUNING.alien.stalk` and `TUNING.alien.bolt` (the Hunter: `{ behavior: 'stalk', dwell: 1, maxLifetime: 45 }`) |
 
   - **Give a type a new quality:** add the field to `typeDefaults` with a value that changes nothing, copy it onto the alien in `spawnAlien()` (or read it through `alienDef(a.type)`), use it where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.alien.types` and a matching entry with a painter to `ALIEN_LOOKS`.
@@ -738,6 +771,10 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Alien | speed / dwell / hit radius / points | small-rock range × wave scale ÷ dwell / 2 / 14 / 1,000 (flat) |
 | Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s ÷ dwell |
 | Alien | max lifetime | 25 s × dwell |
+| Hunter | speed sneaking / running / leaving | 95 / 170 / 150 u/s (× wave scale) |
+| Hunter | fire range / keep-away / sight cone | 0.25 × width (240) / half the range / ±0.42 rad |
+| Hunter | charge / first-shot delay / cooldown / shots | 0.35 s / 2.5 s / 1.6 s / 2 |
+| Hunter bolt | speed / radius / life | 210 u/s / 4 / 2.4 s |
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
 | Buoy | kinds (weights) | nuke 1 / rapid fire 1 / missiles 1 |

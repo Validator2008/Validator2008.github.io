@@ -30,7 +30,7 @@ import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState } from './nuke.js';
 import { createSky } from './sky.js';
-import { ALIEN_LOOKS, alienLook, paintAlienShip } from './aliens.js';
+import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt } from './aliens.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -876,7 +876,28 @@ export function mount(root) {
           announce('Nuke away. ' + e.nukes + ' left.');
           break;
         case 'alienSpawn':
-          announce('Alien ' + alienLook(e.alienType).name + ' incoming.');
+          announce('Alien ' + alienLook(e.alienType).name + ' incoming.' +
+            (e.alienType === 'hunter' ? ' It is stalking you. Face it to drive it off.' : ''));
+          break;
+        case 'alienCharge':
+          audio.hunterCharge();
+          break;
+        case 'boltFired':
+          audio.boltFire();
+          sparks(e.x, e.y, 6, '#ff4b5a');
+          announce('Hunter fired.');
+          break;
+        case 'boltEnd':
+          if (e.reason !== 'ship' && e.reason !== 'shield') {
+            audio.boltPop();
+            sparks(e.x, e.y, 10, '#ff4b5a');
+            sparks(e.x, e.y, 5, '#ffd0d6');
+          }
+          if (e.reason === 'missile') announce('Missile intercepted the bolt.');
+          else if (e.reason === 'halo') announce('Halo blocked the bolt.');
+          break;
+        case 'alienLeaving':
+          announce('Alien ' + alienLook(e.alienType).name + ' is withdrawing.');
           break;
         case 'alienDestroyed':
           audio.alienDestroyed();
@@ -1366,6 +1387,7 @@ export function mount(root) {
       for (i = 0; i < run.shieldPickups.length; i++) drawShieldPickup(run.shieldPickups[i]);
       drawBlasts();
       if (run.alien) drawAlien(run.alien);
+      drawBolts();
       drawShots();
       drawMissiles();
       if (run.ship.alive) {
@@ -1407,6 +1429,7 @@ export function mount(root) {
         });
       },
       alien: function (g, a) { paintOn(g, function () { paintAlien(a); }); },
+      bolt: function (g, b) { paintOn(g, function () { paintBolt(ctx, b, performance.now() / 1000, reducedMotion); }); },
       buoy: function (g, b) { paintOn(g, function () { paintBuoy(b); }); },
       pickup: function (g, p) {
         paintOn(g, function () {
@@ -1980,6 +2003,10 @@ export function mount(root) {
   function missileTargetInfo(tgt) {
     if (!tgt) return null;
     if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: run.alien.radius } : null;
+    if (tgt.kind === 'bolt') {
+      var bl = (run.bolts || []).filter(function (o) { return o.id === tgt.id && !o.dead; })[0];
+      return bl ? { x: bl.x, y: bl.y, r: 8 } : null;
+    }
     for (var i = 0; i < run.rocks.length; i++) {
       var r = run.rocks[i];
       if (r.id === tgt.id) return r.dead ? null : { x: r.x, y: r.y, r: r.radius };
@@ -1993,7 +2020,7 @@ export function mount(root) {
     for (var i = 0; i < list.length; i++) {
       var m = list[i];
       if (!m.target || m.phase !== 'boost') continue;
-      var key = m.target.kind === 'alien' ? 'alien' : 'r' + m.target.id;
+      var key = m.target.kind === 'alien' ? 'alien' : m.target.kind[0] + m.target.id;
       if (seen[key]) continue;
       seen[key] = true;
       var info = missileTargetInfo(m.target);
@@ -2062,6 +2089,20 @@ export function mount(root) {
   // The alien at the origin.
   function paintAlien(a) {
     paintAlienShip(ctx, a, performance.now() / 1000, reducedMotion);
+  }
+
+  // Hunter bolts: they wrap, so they are drawn on every side they touch.
+  function drawBolts() {
+    var t = performance.now() / 1000, list = run.bolts || [];
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      forWrapped(b.x, b.y, 26, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        paintBolt(ctx, b, t, reducedMotion);
+        ctx.restore();
+      });
+    }
   }
 
   // Buoy: a violet capsule with a countdown ring that drains and turns red in

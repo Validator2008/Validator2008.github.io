@@ -628,6 +628,28 @@ export function createAudio(initiallyMuted) {
         tone(t + 0.12 + i * 0.07, 'sine', f, f, 0.16, 0.25);
       });
     },
+    // The Hunter charging a bolt: a quick rising whine.
+    hunterCharge: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sawtooth', 220, 880, 0.035, 0.34);
+      tone(t, 'sine', 440, 1760, 0.05, 0.34);
+    },
+    // The bolt leaving: a hard, low plasma snap.
+    boltFire: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'bandpass', 1800, 1.2, 0.3, 0.06);
+      tone(t, 'square', 620, 90, 0.11, 0.22);
+      tone(t, 'sine', 160, 55, 0.18, 0.25);
+    },
+    // A bolt stopped by a rock, missile or halo, or fizzling out.
+    boltPop: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'highpass', 2200, 0.9, 0.22, 0.09);
+      tone(t, 'triangle', 900, 300, 0.07, 0.12);
+    },
     setAlien: function (on) {
       if (!ctx || !alienGain) return;
       alienGain.gain.setTargetAtTime(on ? 0.07 : 0, ctx.currentTime, 0.08);

@@ -178,7 +178,7 @@ export function predictShotTarget(run, T, wrapDelta) {
 // ── The view ─────────────────────────────────────────────────────────────
 // opts: canvas, W, H, T (sim tuning), wrapDelta, haloPositions, COLORS,
 // MATERIALS (rock types; their dot colour), ALIEN_LOOKS (alien types; their dot colour),
-// art: { rock(g, rock, light), alien(g, a), buoy(g, b), pickup(g, p),
+// art: { rock(g, rock, light), alien(g, a), bolt(g, b), buoy(g, b), pickup(g, p),
 //        gem(g, size), missile(g, flame) }. Each art function draws at the
 // origin of g in arena units; the view sets up position and scale.
 export function createCockpit(opts) {
@@ -361,6 +361,12 @@ export function createCockpit(opts) {
       p = camera.projectCam(c.f, c.l, 0);
       if (p) items.push({ d: p.dist, kind: 'shot', o: s, p: p, c: c });
     }
+    var bolts = run.bolts || [];
+    for (i = 0; i < bolts.length; i++) {
+      var bo = bolts[i];
+      p = camera.sphere(bo.x, bo.y, 0, 8);
+      if (p) items.push({ d: p.dist, kind: 'bolt', o: bo, p: p, R: 8 });
+    }
     var ms = run.missiles || [];
     for (i = 0; i < ms.length; i++) {
       var m = ms[i];
@@ -423,11 +429,13 @@ export function createCockpit(opts) {
     switch (it.kind) {
       case 'rock':
       case 'alien':
+      case 'bolt':
       case 'buoy':
       case 'pickup': {
         var dotColor = it.kind === 'rock' ? ((MATERIALS[o.material] || {}).dot || DOT.rock)
           : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : COLORS.buoyLight)
           : it.kind === 'alien' ? ((ALIEN_LOOKS[o.type] || {}).dot || DOT.alien)
+          : it.kind === 'bolt' ? '#ff4b5a'
           : it.kind === 'pickup' && o.kind === 'halo' ? COLORS.halo : DOT[it.kind];
         if (p.r < 1.6) {
           g.fillStyle = dotColor;
@@ -442,6 +450,7 @@ export function createCockpit(opts) {
         g.scale(k, k);
         if (it.kind === 'rock') art.rock(g, o, lightFor(camera.state.a + p.theta));
         else if (it.kind === 'alien') art.alien(g, o);
+        else if (it.kind === 'bolt') art.bolt(g, o);
         else if (it.kind === 'buoy') art.buoy(g, o);
         else art.pickup(g, o);
         g.restore();
@@ -814,7 +823,7 @@ export function createCockpit(opts) {
     for (var i = 0; i < ms.length; i++) {
       var m = ms[i];
       if (!m.target || m.phase !== 'boost') continue;
-      var key = m.target.kind === 'alien' ? 'alien' : 'r' + m.target.id;
+      var key = m.target.kind === 'alien' ? 'alien' : m.target.kind[0] + m.target.id;
       if (seen[key]) continue;
       seen[key] = true;
       var info = missileTarget(run, m.target);
@@ -845,6 +854,10 @@ export function createCockpit(opts) {
 
   function missileTarget(run, tgt) {
     if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: run.alien.radius } : null;
+    if (tgt.kind === 'bolt') {
+      var bl = (run.bolts || []).filter(function (o) { return o.id === tgt.id && !o.dead; })[0];
+      return bl ? { x: bl.x, y: bl.y, r: 8 } : null;
+    }
     for (var i = 0; i < run.rocks.length; i++) {
       var r = run.rocks[i];
       if (r.id === tgt.id) return r.dead ? null : { x: r.x, y: r.y, r: r.radius };

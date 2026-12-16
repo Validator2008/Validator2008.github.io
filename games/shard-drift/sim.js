@@ -124,14 +124,51 @@
         weaveAmplitude: 0.75, // radians either side of its course
         weaveFrequency: 1.7,  // rad/s of the weave oscillation (at dwell 1)
         courseDrift: 0.08,    // max rad/s its underlying course bends (at dwell 1)
-        maxLifetime: 25       // safety net if it lingers (seconds at dwell 1)
+        maxLifetime: 25,      // safety net if it lingers (seconds at dwell 1)
+        // How it moves and fights: 'flyby' weaves across once and leaves;
+        // 'stalk' hunts the ship and fires bolts (settings in alien.stalk).
+        behavior: 'flyby'
       },
       types: {
         architect: {},
-        hunter:    {},
+        hunter:    { behavior: 'stalk', dwell: 1, maxLifetime: 45 },
         phantom:   {},
         saboteur:  {},
         scavenger: {}
+      },
+
+      // Stalk behaviour (the Hunter). It sneaks up on the ship from behind,
+      // hopping between rocks that hide it from the ship's nose. If the ship
+      // turns towards it with no rock in between, it breaks off and runs for
+      // cover. Within fireRange it charges and fires a bolt at the point the
+      // ship will have drifted to. It leaves after its shots are spent
+      // without a kill, after a kill, or when its time runs out.
+      stalk: {
+        speed: 95,            // u/s while sneaking (× speedScale × wave scale)
+        evadeSpeed: 170,      // u/s while running for cover
+        leaveSpeed: 150,      // u/s while leaving
+        accel: 320,           // u/s² of steering
+        sightCone: 0.42,      // rad either side of the ship's nose that counts as being looked at
+        hideTime: 0.5,        // seconds out of sight before it stops running
+        rethink: 0.35,        // seconds between choices of where to go
+        fireRange: 0.25,      // × arena width (240): fires from this distance or closer
+        keepAway: 0.5,        // × fireRange: backs off if closer than this
+        ambushDistance: 0.8,  // × fireRange behind the ship's tail: where it heads
+        coverGap: 14,         // extra distance behind a rock's edge when hiding
+        chargeTime: 0.35,     // seconds its guns glow before a bolt leaves
+        firstShotDelay: 2.5,  // seconds after it appears before it may charge
+        cooldown: 1.6,        // seconds between bolts
+        shots: 2,             // bolts it fires before leaving (if none kills)
+        weave: 0.45,          // rad of side-to-side weave while sneaking
+        weaveFrequency: 1.3   // rad/s of that weave
+      },
+      // The stalker's bolt. A rock in its way stops it (the rock is unharmed);
+      // an electric shield absorbs it; a halo diamond or a homing missile
+      // destroys it.
+      bolt: {
+        speed: 210,           // u/s
+        radius: 4,
+        life: 2.4             // seconds before it fizzles out
       }
     },
 
@@ -286,6 +323,7 @@
       nukes: 0,
       shieldPickups: [],
       missiles: [],          // homing missiles in flight
+      bolts: [],             // alien bolts in flight
       repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
       events: []
@@ -495,8 +533,24 @@
       phase: 0,
       curve: rand(state.rng, -def.courseDrift, def.courseDrift) / def.dwell,
       age: 0,
-      entered: false
+      entered: false,
+      behavior: def.behavior
     };
+    if (def.behavior === 'stalk') {
+      // Speed comes from alien.stalk; course, weave and drift are unused.
+      a.speedMul = def.speedScale * waveSpeedScale(state.wave);
+      a.speed = ac.stalk.speed * a.speedMul;
+      a.vx = Math.cos(base) * a.speed;
+      a.vy = Math.sin(base) * a.speed;
+      a.mode = 'stalk';       // 'stalk' | 'evade' | 'leave'
+      a.wp = null;            // where it is heading
+      a.think = 0;            // seconds until it chooses again
+      a.hidden = 0;           // seconds out of sight while evading
+      a.charge = 0;           // seconds left charging a bolt (0 = not charging)
+      a.cooldown = ac.stalk.firstShotDelay; // seconds before it may charge
+      a.shotsFired = 0;
+      a.boltsOut = 0;
+    }
     state.alien = a;
     state.events.push({ type: 'alienSpawn', alienType: type, x: a.x, y: a.y });
   }
@@ -680,10 +734,20 @@
     return true;
   }
 
-  // Target choice: the alien while it is on screen, otherwise the largest
-  // rock, the closest one among rocks of that size.
+  // Target choice: an alien bolt in flight (the nearest), then the alien
+  // while it is on screen, otherwise the largest rock, the closest one among
+  // rocks of that size.
   var SIZE_RANK = { large: 3, medium: 2, small: 1 };
+  var TARGET_RANK = { bolt: 3, alien: 2, rock: 1 };
   function pickMissileTarget(state, x, y) {
+    var nb = null, nd = Infinity;
+    for (var bi = 0; bi < state.bolts.length; bi++) {
+      var bo = state.bolts[bi];
+      if (bo.dead) continue;
+      var bd = wrappedDist2(x, y, bo.x, bo.y);
+      if (bd < nd) { nd = bd; nb = bo; }
+    }
+    if (nb) return { kind: 'bolt', id: nb.id };
     var a = state.alien;
     if (a && alienOnScreen(a, 0)) return { kind: 'alien' };
     var best = null, bestRank = 0, bestD = Infinity;
@@ -701,6 +765,13 @@
     if (tgt.kind === 'alien') {
       var a = state.alien;
       return a && alienOnScreen(a, 0) ? { x: a.x, y: a.y, r: a.hitRadius } : null;
+    }
+    if (tgt.kind === 'bolt') {
+      for (var bi = 0; bi < state.bolts.length; bi++) {
+        var bo = state.bolts[bi];
+        if (bo.id === tgt.id) return bo.dead ? null : { x: bo.x, y: bo.y, r: TUNING.alien.bolt.radius, bolt: bo };
+      }
+      return null;
     }
     for (var i = 0; i < state.rocks.length; i++) {
       var r = state.rocks[i];
@@ -728,6 +799,7 @@
     m.dead = true;
     state.events.push({ type: 'missileHit', id: m.id, x: m.x, y: m.y, target: hitKind });
     if (hitKind === 'alien') destroyAlien(state, true);
+    else if (hitKind === 'bolt') endBolt(state, rock, 'missile'); // rock holds the bolt here
     else if (rock) hitRock(state, rock, m.angle, m.x, m.y);
   }
 
@@ -752,10 +824,11 @@
         }
         continue;
       }
-      // Boost: re-check the target (alien first; lost targets are replaced).
-      var alienUp = state.alien && alienOnScreen(state.alien, 0);
+      // Boost: re-check the target (bolt, then alien; lost targets are
+      // replaced, and a higher-priority target takes over).
       var pos = missileTargetPos(state, m.target);
-      if (!pos || (alienUp && (!m.target || m.target.kind !== 'alien'))) {
+      var pref = pickMissileTarget(state, m.x, m.y);
+      if (!pos || (pref && (!m.target || TARGET_RANK[pref.kind] > TARGET_RANK[m.target.kind]))) {
         lockMissile(state, m, true);
         pos = missileTargetPos(state, m.target);
       }
@@ -776,6 +849,9 @@
       // a rock in the way never steals a shot meant for the alien.
       if (m.target && m.target.kind === 'alien') {
         if (alienHits(state, m.x, m.y, mc.hitRadius)) { explodeMissile(state, m, 'alien'); continue; }
+      } else if (pos && pos.bolt) {
+        var rb = pos.r + mc.hitRadius;
+        if (wrappedDist2(m.x, m.y, pos.x, pos.y) <= rb * rb) { explodeMissile(state, m, 'bolt', pos.bolt); continue; }
       } else if (pos && pos.rock) {
         var rr = pos.r + mc.hitRadius;
         if (wrappedDist2(m.x, m.y, pos.x, pos.y) <= rr * rr) explodeMissile(state, m, 'rock', pos.rock);
@@ -801,6 +877,7 @@
       }
       return;
     }
+    if (a.behavior === 'stalk') { updateStalker(state, a, dt); return; }
     a.age += dt;
     a.course += a.curve * dt;
     a.heading = a.course + a.weaveAmplitude * Math.sin(a.weaveFrequency * a.age + a.phase);
@@ -814,6 +891,271 @@
       state.events.push({ type: 'alienLeft', alienType: a.type });
       state.alien = null;
       scheduleAlien(state);
+    }
+  }
+
+  // ── Stalker (the Hunter) ─────────────────────────────────────────────────
+  // Geometry is worked out in the alien's frame: other objects are placed at
+  // their nearest wrapped copy, so it hunts across the arena's edges too.
+  function nearTo(a, x, y) {
+    return { x: a.x + wrapDelta(x - a.x, W), y: a.y + wrapDelta(y - a.y, H) };
+  }
+
+  function clampIn(p, m) {
+    return { x: Math.max(m, Math.min(W - m, p.x)), y: Math.max(m, Math.min(H - m, p.y)) };
+  }
+
+  // True when a rock lies across the segment from p to q.
+  function rockBetween(state, a, p, q) {
+    var dx = q.x - p.x, dy = q.y - p.y, L2 = dx * dx + dy * dy || 1;
+    for (var i = 0; i < state.rocks.length; i++) {
+      var rock = state.rocks[i];
+      if (rock.dead) continue;
+      var c = nearTo(a, rock.x, rock.y), rr = rock.radius * TUNING.rocks.hitScale;
+      var u = Math.max(0, Math.min(1, ((c.x - p.x) * dx + (c.y - p.y) * dy) / L2));
+      var ex = p.x + dx * u - c.x, ey = p.y + dy * u - c.y;
+      if (ex * ex + ey * ey < rr * rr) return true;
+    }
+    return false;
+  }
+
+  // Can the ship, at S facing f, see point p? Inside its nose cone with no
+  // rock in between.
+  function shipSees(state, a, S, f, p) {
+    var vx = p.x - S.x, vy = p.y - S.y, n = Math.sqrt(vx * vx + vy * vy);
+    if (n < 1) return true;
+    var cos = (vx * f.x + vy * f.y) / n;
+    if (cos < Math.cos(TUNING.alien.stalk.sightCone)) return false;
+    return !rockBetween(state, a, S, p);
+  }
+
+  // Hiding places: just behind each medium or large rock, as seen from the ship.
+  function coverPoints(state, a, S) {
+    var sc = TUNING.alien.stalk, out = [], m = a.radius + 6;
+    for (var i = 0; i < state.rocks.length; i++) {
+      var rock = state.rocks[i];
+      if (rock.dead || rock.size === 'small') continue;
+      var c = nearTo(a, rock.x, rock.y), dx = c.x - S.x, dy = c.y - S.y, n = Math.sqrt(dx * dx + dy * dy);
+      if (n < 1) continue;
+      var off = rock.radius * TUNING.rocks.hitScale + a.radius + sc.coverGap;
+      var p = clampIn({ x: c.x + dx / n * off, y: c.y + dy / n * off }, m);
+      if (rockBetween(state, a, S, p)) out.push(p);
+    }
+    return out;
+  }
+
+  // How much of the straight path from p to q the ship can see.
+  function exposure(state, a, S, f, p, q) {
+    var n = 0;
+    for (var k = 1; k <= 4; k++) {
+      var u = k / 4;
+      if (shipSees(state, a, S, f, { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u })) n++;
+    }
+    return n;
+  }
+
+  function dist(p, q) { var dx = q.x - p.x, dy = q.y - p.y; return Math.sqrt(dx * dx + dy * dy); }
+
+  function chooseWaypoint(state, a, S, f) {
+    var sc = TUNING.alien.stalk, A = { x: a.x, y: a.y }, m = a.radius + 6;
+    var range = sc.fireRange * W, covers = coverPoints(state, a, S), best = null, bestScore = Infinity, i, sc2;
+    if (a.mode === 'evade') {
+      for (i = 0; i < covers.length; i++) {
+        sc2 = dist(A, covers[i]);
+        if (sc2 < bestScore) { bestScore = sc2; best = covers[i]; }
+      }
+      if (best) return best;
+      // No cover: break sideways out of the nose cone, and away.
+      var vx = A.x - S.x, vy = A.y - S.y, n = Math.sqrt(vx * vx + vy * vy) || 1;
+      var side = (f.x * vy - f.y * vx) >= 0 ? 1 : -1;
+      return clampIn({ x: A.x - f.y * side * 140 + vx / n * 60, y: A.y + f.x * side * 140 + vy / n * 60 }, m);
+    }
+    // Sneak: head for the ambush point behind the ship's tail, by way of a
+    // rock when the direct route would be seen.
+    var B = clampIn({ x: S.x - f.x * range * sc.ambushDistance, y: S.y - f.y * range * sc.ambushDistance }, m);
+    best = B;
+    bestScore = dist(A, B) + 140 * exposure(state, a, S, f, A, B);
+    var here = dist(A, S);
+    for (i = 0; i < covers.length; i++) {
+      var c = covers[i], cs = dist(c, S);
+      if (cs > here - 20 || cs < range * sc.keepAway) continue; // only cover that gets it closer
+      sc2 = dist(A, c) + 0.8 * dist(c, B) + 140 * exposure(state, a, S, f, A, c);
+      if (sc2 < bestScore) { bestScore = sc2; best = c; }
+    }
+    return best;
+  }
+
+  function stalkerLeave(state, a) {
+    if (a.mode === 'leave') return;
+    a.mode = 'leave';
+    a.charge = 0;
+    state.events.push({ type: 'alienLeaving', alienType: a.type, x: a.x, y: a.y });
+  }
+
+  // Aims a bolt from o at where the ship will be if it does nothing more:
+  // its drift, slowed by drag. The first time the bolt can reach that point.
+  function leadPoint(o, S, s) {
+    var bc = TUNING.alien.bolt, k = TUNING.ship.drag;
+    function at(t) { var g = (1 - Math.exp(-k * t)) / k; return { x: S.x + s.vx * g, y: S.y + s.vy * g }; }
+    for (var t = 0; t <= bc.life; t += 0.01) {
+      var p = at(t);
+      if (dist(o, p) <= bc.speed * t) return p;
+    }
+    return at(dist(o, S) / bc.speed);
+  }
+
+  function fireBolt(state, a, S) {
+    var bc = TUNING.alien.bolt, s = state.ship;
+    var o = { x: a.x + Math.cos(a.heading) * a.radius * 0.9, y: a.y + Math.sin(a.heading) * a.radius * 0.9 };
+    var p = leadPoint(o, S, s), dx = p.x - o.x, dy = p.y - o.y, n = Math.sqrt(dx * dx + dy * dy) || 1;
+    var b = { id: state.nextId++, owner: a.id, x: wrapCoord(o.x, W), y: wrapCoord(o.y, H),
+      vx: dx / n * bc.speed, vy: dy / n * bc.speed, life: bc.life, dead: false };
+    a.heading = Math.atan2(dy, dx);
+    state.bolts.push(b);
+    a.shotsFired += 1;
+    a.boltsOut += 1;
+    a.cooldown = TUNING.alien.stalk.cooldown;
+    state.events.push({ type: 'boltFired', id: b.id, x: b.x, y: b.y, vx: b.vx, vy: b.vy, alienType: a.type });
+  }
+
+  // A bolt is gone. reason: 'ship' (cost a life), 'shield', 'halo',
+  // 'missile', 'rock' or 'expired'. Its stalker leaves after a kill, or once every
+  // shot is spent and resolved.
+  function endBolt(state, b, reason) {
+    if (b.dead) return;
+    b.dead = true;
+    state.events.push({ type: 'boltEnd', id: b.id, x: b.x, y: b.y, reason: reason });
+    var a = state.alien;
+    if (!a || a.id !== b.owner) return;
+    a.boltsOut = Math.max(0, a.boltsOut - 1);
+    if (reason === 'ship') stalkerLeave(state, a);
+    else if (a.shotsFired >= TUNING.alien.stalk.shots && a.boltsOut === 0) stalkerLeave(state, a);
+  }
+
+  function updateBolts(state, dt) {
+    var br = TUNING.alien.bolt.radius;
+    for (var i = 0; i < state.bolts.length; i++) {
+      var b = state.bolts[i];
+      if (b.dead) continue;
+      b.x = wrapCoord(b.x + b.vx * dt, W);
+      b.y = wrapCoord(b.y + b.vy * dt, H);
+      b.life -= dt;
+      if (b.life <= 0) { endBolt(state, b, 'expired'); continue; }
+      for (var j = 0; j < state.rocks.length; j++) {
+        var rock = state.rocks[j];
+        if (rock.dead) continue;
+        var rr = rock.radius * TUNING.rocks.hitScale + br;
+        if (wrappedDist2(b.x, b.y, rock.x, rock.y) <= rr * rr) { endBolt(state, b, 'rock'); break; }
+      }
+    }
+  }
+
+  function cullBolts(state) {
+    state.bolts = state.bolts.filter(function (o) { return !o.dead; });
+  }
+
+  function updateStalker(state, a, dt) {
+    var sc = TUNING.alien.stalk, s = state.ship;
+    a.age += dt;
+    if (alienOnScreen(a, -a.radius)) a.entered = true;
+    if (!s.alive || a.age > a.maxLifetime) stalkerLeave(state, a);
+
+    var S = nearTo(a, s.x, s.y), f = { x: Math.cos(s.angle), y: Math.sin(s.angle) };
+    var A = { x: a.x, y: a.y }, toShip = dist(A, S), range = sc.fireRange * W;
+    var want, speed;
+
+    if (a.mode === 'leave') {
+      // Out by the nearest edge.
+      var dl = a.x, dr = W - a.x, du = a.y, dd = H - a.y, mn = Math.min(dl, dr, du, dd), out = a.radius + 40;
+      want = mn === dl ? { x: -out, y: a.y } : mn === dr ? { x: W + out, y: a.y }
+        : mn === du ? { x: a.x, y: -out } : { x: a.x, y: H + out };
+      speed = sc.leaveSpeed * a.speedMul;
+    } else {
+      // Looked at with nothing in between: run for cover until hidden a while.
+      var seen = a.entered && shipSees(state, a, S, f, A);
+      if (seen && a.mode !== 'evade') { a.mode = 'evade'; a.hidden = 0; a.think = 0; a.charge = 0; }
+      else if (a.mode === 'evade') {
+        a.hidden = seen ? 0 : a.hidden + dt;
+        if (a.hidden >= sc.hideTime) { a.mode = 'stalk'; a.think = 0; }
+      }
+      a.think -= dt;
+      if (a.think <= 0 || !a.wp) { a.wp = chooseWaypoint(state, a, S, f); a.think = sc.rethink; }
+      want = a.wp;
+      speed = (a.mode === 'evade' ? sc.evadeSpeed : sc.speed) * a.speedMul;
+
+      // Fire: in range, unseen, guns cool, no bolt of its own still flying,
+      // and no rock between it and where the ship is drifting.
+      a.cooldown = Math.max(0, a.cooldown - dt);
+      if (a.charge > 0) {
+        a.charge -= dt;
+        if (a.charge <= 0) { a.charge = 0; if (s.alive) fireBolt(state, a, S); }
+      } else if (a.mode === 'stalk' && a.entered && s.alive && toShip <= range && a.cooldown <= 0 &&
+                 a.boltsOut === 0 && a.shotsFired < sc.shots &&
+                 !rockBetween(state, a, A, S) && !rockBetween(state, a, A, leadPoint(A, S, s))) {
+        a.charge = a.chargeTotal = sc.chargeTime;
+        state.events.push({ type: 'alienCharge', alienType: a.type, x: a.x, y: a.y });
+      }
+    }
+
+    // Steering towards the waypoint, easing in near it.
+    var dx = want.x - a.x, dy = want.y - a.y, n = Math.sqrt(dx * dx + dy * dy) || 1;
+    var ux = dx / n, uy = dy / n;
+    if (a.mode === 'stalk') {
+      var w = sc.weave * Math.sin(sc.weaveFrequency * a.age), cw = Math.cos(w), sw = Math.sin(w);
+      var rx = ux * cw - uy * sw; uy = ux * sw + uy * cw; ux = rx;
+    }
+    var sp = a.mode === 'leave' ? speed : speed * Math.min(1, n / 40);
+    var dvx = ux * sp, dvy = uy * sp;
+    if (a.mode !== 'leave' && toShip < range * sc.keepAway && toShip > 0.01) {
+      // Too close: back off.
+      dvx += (A.x - S.x) / toShip * speed;
+      dvy += (A.y - S.y) / toShip * speed;
+    }
+    var ax = dvx - a.vx, ay = dvy - a.vy, am = Math.sqrt(ax * ax + ay * ay), lim = sc.accel * dt;
+    if (am > lim) { ax *= lim / am; ay *= lim / am; }
+    a.vx += ax; a.vy += ay;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    if (a.entered && a.mode !== 'leave') {
+      var c = clampIn(a, a.radius);
+      if (c.x !== a.x) { a.x = c.x; a.vx = 0; }
+      if (c.y !== a.y) { a.y = c.y; a.vy = 0; }
+    }
+
+    // Facing: at the ship while hunting near it or charging, else where it flies.
+    var face = (a.mode === 'stalk' && toShip < range * 1.6) || a.charge > 0
+      ? Math.atan2(S.y - a.y, S.x - a.x) : Math.atan2(a.vy, a.vx);
+    var diff = Math.atan2(Math.sin(face - a.heading), Math.cos(face - a.heading)), tr = 7 * dt;
+    a.heading += Math.max(-tr, Math.min(tr, diff));
+
+    if (a.mode === 'leave' && !alienOnScreen(a, a.radius + 4)) {
+      state.events.push({ type: 'alienLeft', alienType: a.type });
+      state.alien = null;
+      scheduleAlien(state);
+    }
+  }
+
+  // Halo diamonds stop bolts: each diamond that touches one is used up.
+  function haloBlocksBolts(state) {
+    var s = state.ship, hc = TUNING.halo, bc = TUNING.alien.bolt;
+    var pos = haloPositions(s);
+    for (var i = 0; i < pos.length; i++) {
+      var d = pos[i];
+      for (var j = 0; j < state.bolts.length; j++) {
+        var b = state.bolts[j];
+        if (b.dead) continue;
+        var rr = hc.hitRadius + bc.radius;
+        if (wrappedDist2(d.x, d.y, b.x, b.y) > rr * rr) continue;
+        s.halo.slots[d.slot] = false;
+        var left = s.halo.slots.filter(Boolean).length;
+        state.events.push({ type: 'haloHit', x: d.x, y: d.y, rockId: null, bolt: true, left: left });
+        endBolt(state, b, 'halo');
+        break;
+      }
+    }
+    if (s.halo && !s.halo.slots.some(Boolean)) {
+      s.halo = null;
+      state.events.push({ type: 'haloLost', reason: 'spent' });
     }
   }
 
@@ -1079,6 +1421,10 @@
       var needB = TUNING.buoy.blastRadius + safe;
       if (wrappedDist2(x, y, bl.x, bl.y) < needB * needB) return false;
     }
+    for (i = 0; i < state.bolts.length; i++) {
+      var bo = state.bolts[i];
+      if (!bo.dead && wrappedDist2(x, y, bo.x, bo.y) < safe * safe) return false;
+    }
     var a = state.alien;
     if (a) {
       var needA = a.radius + safe;
@@ -1194,8 +1540,9 @@
       r.rot += r.spin * dt;
     }
 
-    // Alien and buoys.
+    // Alien, its bolts and buoys.
     updateAlien(state, dt);
+    updateBolts(state, dt);
     updateBuoys(state, dt);
 
     // Shots vs alien and rocks: each shot hits at most one target, each rock is destroyed
@@ -1238,8 +1585,23 @@
     // Homing missiles (push, lock, boost, hit).
     updateMissiles(state, dt);
 
-    // Kinetic halo vs rocks (before the ship, so it can protect it).
+    // Kinetic halo vs rocks and bolts (before the ship, so it can protect it).
     if (s.alive && s.halo) haloHits(state, rockCount);
+    if (s.alive && s.halo) haloBlocksBolts(state);
+
+    // Ship vs bolts: a shield absorbs one, otherwise it costs a life.
+    if (s.alive && s.invulnerable <= 0) {
+      for (i = 0; i < state.bolts.length; i++) {
+        var bolt = state.bolts[i];
+        if (bolt.dead) continue;
+        var brr = cfg.ship.hitRadius + cfg.alien.bolt.radius;
+        if (wrappedDist2(s.x, s.y, bolt.x, bolt.y) <= brr * brr) {
+          var died = hurtShip(state, 'bolt');
+          endBolt(state, bolt, died ? 'ship' : 'shield');
+          break;
+        }
+      }
+    }
 
     // Ship vs rocks.
     if (s.alive && s.invulnerable <= 0) {
@@ -1266,6 +1628,7 @@
     state.buoys = state.buoys.filter(function (o) { return !o.dead; });
 
     // Cull.
+    cullBolts(state);
     state.shots = state.shots.filter(function (o) { return !o.dead; });
     state.rocks = state.rocks.filter(function (o) { return !o.dead; });
 
