@@ -129,3 +129,37 @@ export function fireColor(heat, alpha) {
   }
   return 'rgba(255, 250, 236, ' + a.toFixed(3) + ')';
 }
+
+// ── Buoy blasts ─────────────────────────────────────────────────────────
+// A shot or expired buoy goes up as a small fireball. While the shockwave
+// grows (grow seconds) the fireball's edge follows its hit radius exactly;
+// then it swells a little, cools from white-hot to red and fades as smoke.
+export const BLAST = {
+  cool: 1.1,           // s after the shockwave has finished
+  edge: 1.15           // drawn radius / hit radius (the glow fades to its rim)
+};
+
+export function createBlastFire(x, y) {
+  var fx = createNuke(x, y, 0, 0);
+  fx.t = 0;
+  return fx;
+}
+
+// Same shape as nukeState(), with only a fireball: drawn by the same code.
+export function blastFireState(fx, radius, grow, reducedMotion) {
+  var t = fx.t, fireball = null;
+  if (t < grow + BLAST.cool) {
+    var after = Math.max(0, t - grow), c = after / BLAST.cool;
+    fireball = {
+      R: radius * BLAST.edge * (t < grow ? Math.max(0.08, t / grow) : 1 + 0.18 * Math.sqrt(c)),
+      heat: t < grow ? 1 : Math.pow(1 - c, 0.9),
+      alpha: Math.min(1, (grow + BLAST.cool - t) / 0.45)
+    };
+  }
+  var drift = reducedMotion ? 0 : t;
+  return {
+    t: t, flash: 0, ring: null, fireball: fireball,
+    noise: function (phi) { return nukeNoise(fx, phi, drift); },
+    tongue: function (phi) { return nukeTongue(fx, phi, drift); }
+  };
+}

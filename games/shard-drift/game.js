@@ -28,7 +28,7 @@ import { TEMPLATE } from './template.js';
 import { createHud } from './hud.js';
 import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
-import { NUKE, createNuke, nukeState, fireColor } from './nuke.js';
+import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState } from './nuke.js';
 import { createSky } from './sky.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ export function mount(root) {
   var missileBooms = [];     // short fireballs where missiles hit
   var lockFx = [];           // crosshair "lock-on" zoom per missile
   var missileTrailCarry = {};
-  var blastFx = [];          // fading after-glow of buoy shockwaves
+  var blastFx = [];          // buoy blasts drawn as fireballs (nuke.js); each has .st, this frame's state
   var nukeFx = null;
   var exhaustCarry = 0;
   var stars = FX.stars.map(function (layer) {
@@ -708,7 +708,7 @@ export function mount(root) {
           if (e.rapid) audio.rapidShot(); else audio.shot();
           break;
         case 'rockDamaged':
-          audio.chip();
+          audio.chip(e.material);
           rockFlash.set(e.id, FX.chipFlash);
           sparks(e.x, e.y, FX.chipSparks, (MATERIALS[e.material] || MATERIALS.stone).spark);
           break;
@@ -862,7 +862,10 @@ export function mount(root) {
           audio.blast();
           addShake(FX.shake.ship * 0.7);
           burst(e.x, e.y, 0, 0, FX.debris.alien, 'alien');
-          blastFx.push({ x: e.x, y: e.y, t: 0 });
+          var bf = createBlastFire(e.x, e.y);
+          bf.fireColor = fireColor;
+          bf.st = blastFireState(bf, T.buoy.blastRadius, T.buoy.blastDuration, reducedMotion);
+          blastFx.push(bf);
           break;
         case 'nuke':
           audio.nuke();
@@ -1067,7 +1070,7 @@ export function mount(root) {
     }
     for (i = blastFx.length - 1; i >= 0; i--) {
       blastFx[i].t += dt;
-      if (blastFx[i].t > T.buoy.blastDuration + 0.35) blastFx.splice(i, 1);
+      if (blastFx[i].t > T.buoy.blastDuration + BLAST.cool) blastFx.splice(i, 1);
     }
     if (nukeFx) {
       nukeFx.t += dt;
@@ -1335,6 +1338,9 @@ export function mount(root) {
     bakeBudget = 6;
     if (!canvas.width) return;
     nukeNow = nukeFx ? nukeState(nukeFx, reducedMotion) : null;
+    for (var bi = 0; bi < blastFx.length; bi++) {
+      blastFx[bi].st = blastFireState(blastFx[bi], T.buoy.blastRadius, T.buoy.blastDuration, reducedMotion);
+    }
     var k = scale * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = COLORS.space;
@@ -2369,39 +2375,16 @@ export function mount(root) {
     ctx.restore();
   }
 
+  // Buoy blasts: fireballs whose edge tracks the shockwave's hit radius
+  // while it grows, then cool to smoke (see blastFireState in nuke.js).
   function drawBlasts() {
-    var bc = T.buoy;
-    // Live shockwaves from the simulation (exact hit radius) …
-    for (var i = 0; i < run.blasts.length; i++) {
-      var bl = run.blasts[i];
-      forWrapped(bl.x, bl.y, bl.radius + 4, function (x, y) {
-        var g = ctx.createRadialGradient(x, y, bl.radius * 0.2, x, y, Math.max(1, bl.radius));
-        g.addColorStop(0, 'rgba(198, 255, 107, 0.05)');
-        g.addColorStop(0.75, 'rgba(155, 92, 255, 0.22)');
-        g.addColorStop(1, 'rgba(230, 215, 255, 0.5)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x, y, bl.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = COLORS.blast;
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      });
-    }
-    // … then a short fading ring once each has finished.
-    for (i = 0; i < blastFx.length; i++) {
-      var fx = blastFx[i];
-      var after = fx.t - bc.blastDuration;
-      if (after < 0) continue;
-      var a = 1 - after / 0.35;
-      forWrapped(fx.x, fx.y, bc.blastRadius + 8, function (x, y) {
-        ctx.globalAlpha = Math.max(0, a) * 0.6;
-        ctx.strokeStyle = COLORS.blast;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(x, y, bc.blastRadius + after * 20, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+    for (var i = 0; i < blastFx.length; i++) {
+      var st = blastFx[i].st;
+      if (!st || !st.fireball) continue;
+      forWrapped(blastFx[i].x, blastFx[i].y, st.fireball.R + 4, function (x, y) {
+        ctx.save();
+        drawFireball(x, y, st);
+        ctx.restore();
       });
     }
   }

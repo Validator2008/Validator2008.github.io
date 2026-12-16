@@ -287,6 +287,105 @@ export function createAudio(initiallyMuted) {
     o.stop(t0 + decay + 0.05);
   }
 
+  // A long low rumble: looping noise through two low-passes whose cutoff
+  // sinks from f0 to f1, with a soft attack (distance blurs the onset).
+  // wobble > 0 adds a slow, uneven swell, the "rolling" of far thunder.
+  function rumble(t0, f0, f1, peak, attack, decay, wobble) {
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    var a = ctx.createBiquadFilter(), b = ctx.createBiquadFilter();
+    a.type = b.type = 'lowpass';
+    a.Q.value = 0.7; b.Q.value = 0.5;
+    [a, b].forEach(function (f) {
+      f.frequency.setValueAtTime(f0, t0);
+      f.frequency.exponentialRampToValueAtTime(f1, t0 + attack + decay);
+    });
+    var g = ctx.createGain();
+    env(g, t0, peak, attack, decay);
+    src.connect(a); a.connect(b);
+    var out = b, stops = [src];
+    if (wobble) {
+      var roll = ctx.createGain();
+      roll.gain.value = 1 - wobble;
+      [[2.3, 0.6], [3.7, 0.4]].forEach(function (w) {
+        var lfo = ctx.createOscillator(), d = ctx.createGain();
+        lfo.frequency.value = w[0];
+        d.gain.value = wobble * w[1];
+        lfo.connect(d); d.connect(roll.gain);
+        lfo.start(t0); stops.push(lfo);
+      });
+      b.connect(roll); out = roll;
+    }
+    out.connect(g); g.connect(master);
+    src.start(t0, Math.random() * 0.9);
+    stops.forEach(function (n) { n.stop(t0 + attack + decay + 0.1); });
+  }
+
+  // A sine with a soft attack and slow pitch fall (sub-bass for big blasts).
+  function sub(t0, f0, f1, peak, attack, decay) {
+    var o = ctx.createOscillator();
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(f1, t0 + attack + decay);
+    var g = ctx.createGain();
+    env(g, t0, peak, attack, decay);
+    o.connect(g); g.connect(master);
+    o.start(t0);
+    o.stop(t0 + attack + decay + 0.05);
+  }
+
+  // A rock being hit, voiced by its material. size sets pitch and length;
+  // v scales the volume (chips use a quieter voice); body adds the crunch of
+  // the rock breaking apart.
+  function rockVoice(t, size, material, v, body) {
+    var k = size === 'large' ? 0 : size === 'medium' ? 1 : 2;
+    var up = [1, 1.6, 2.5][k], len = [1, 0.75, 0.55][k];
+    var f, i;
+    if (body && material !== 'stone') {
+      noiseBurst(t, 'bandpass', [240, 520, 1100][k], 1.1, 0.22 * v, [0.3, 0.22, 0.15][k]);
+    }
+    switch (material) {
+      case 'iron': // a heavy metallic clang: inharmonic ringing partials
+        noiseBurst(t, 'lowpass', 900 * up, 0.8, 0.35 * v, 0.07 * len);
+        f = 170 * up;
+        [[1, 0.15, 0.7], [2.76, 0.08, 0.45], [5.4, 0.04, 0.26], [8.93, 0.018, 0.14]].forEach(function (p) {
+          tone(t, 'sine', f * p[0], f * p[0] * 0.995, p[1] * v, p[2] * len);
+        });
+        break;
+      case 'copper': // a warm, duller bong: near-harmonic partials, slower decay
+        noiseBurst(t, 'lowpass', 1100 * up, 0.7, 0.26 * v, 0.06 * len);
+        f = 140 * up;
+        [[1, 0.17, 0.95], [2.02, 0.08, 0.7], [3.01, 0.035, 0.45], [4.16, 0.015, 0.3]].forEach(function (p) {
+          tone(t, 'sine', f * p[0], f * p[0] * 0.99, p[1] * v, p[2] * len);
+        });
+        break;
+      case 'diamond': // crystal shattering: a sparkle of glassy pings
+        noiseBurst(t, 'highpass', 4500, 0.7, 0.18 * v, 0.16 * len);
+        tone(t, 'sine', 150 * up, 75 * up, 0.16 * v, 0.14 * len);
+        for (i = 0; i < 6; i++) {
+          f = (1900 + Math.random() * 2400) * Math.pow(up, 0.3);
+          tone(t + i * 0.024 + Math.random() * 0.012, 'sine', f, f * 0.97, 0.05 * v, 0.1 + Math.random() * 0.14);
+        }
+        break;
+      case 'uranium': // a dense, muffled thump, then a Geiger counter's crackle
+        noiseBurst(t, 'lowpass', 520 * up, 0.9, 0.45 * v, 0.24 * len);
+        tone(t, 'sine', 95 * up, 42 * up, 0.3 * v, 0.28 * len);
+        for (i = 0; i < 9; i++) {
+          tone(t + 0.03 + Math.random() * 0.38 * len, 'square', 2600 + Math.random() * 1400, 2000, 0.03 * v, 0.008);
+        }
+        break;
+      case 'obsidian': // volcanic glass cracking with an electric snap
+        noiseBurst(t, 'highpass', 2800, 0.9, 0.34 * v, 0.045 * len);
+        noiseBurst(t + 0.008, 'bandpass', 1700 * up, 2.2, 0.2 * v, 0.2 * len);
+        tone(t, 'triangle', 1300 * up, 110, 0.09 * v, 0.2 * len);
+        break;
+      default: // stone: a dry, gritty crunch and a dull thud
+        noiseBurst(t, 'bandpass', [240, 520, 1100][k], 1.1, 0.55 * v, [0.42, 0.3, 0.2][k]);
+        tone(t, 'sine', [110, 160, 240][k], [55, 80, 120][k], 0.35 * v, [0.34, 0.24, 0.16][k]);
+        noiseBurst(t, 'lowpass', 2400, 0.7, 0.12 * v, 0.06 * len);
+    }
+  }
+
   return {
     ensure: ensure,
     musicStart: musicStart,
@@ -304,28 +403,7 @@ export function createAudio(initiallyMuted) {
     },
     impact: function (size, material) {
       if (!live()) return;
-      var t = ctx.currentTime;
-      var p = { large: [240, 0.42, 110], medium: [520, 0.3, 160], small: [1100, 0.2, 240] }[size];
-      noiseBurst(t, 'bandpass', p[0], 1.1, 0.55, p[1]);
-      tone(t, 'sine', p[2], p[2] * 0.5, 0.35, p[1] * 0.8);
-      // Material colour on top of the base crunch.
-      if (material === 'iron') {
-        tone(t, 'square', p[2] * 1.6, p[2] * 1.1, 0.07, 0.18);      // dull clank
-      } else if (material === 'copper') {
-        tone(t, 'triangle', p[2] * 4, p[2] * 3.8, 0.1, 0.35);       // soft bell
-      } else if (material === 'diamond') {
-        [2093, 2637, 3136].forEach(function (f, i) {                 // glassy shimmer
-          tone(t + i * 0.035, 'sine', f, f * 0.98, 0.07, 0.22);
-        });
-      } else if (material === 'uranium') {
-        for (var c = 0; c < 7; c++) {                                // Geiger crackle
-          var at = t + 0.02 + c * 0.03 + Math.random() * 0.025;
-          tone(at, 'square', 3200 + Math.random() * 1600, 2400, 0.045, 0.012);
-        }
-      } else if (material === 'obsidian') {
-        tone(t, 'sawtooth', p[2] * 6, p[2] * 1.2, 0.06, 0.16);       // electric zap
-        noiseBurst(t, 'highpass', 4200, 0.8, 0.18, 0.09);            // glassy crack
-      }
+      rockVoice(ctx.currentTime, size, material, 1, true);
     },
     rapidShot: function () {
       if (!live()) return;
@@ -376,10 +454,15 @@ export function createAudio(initiallyMuted) {
     nuke: function () {
       if (!live()) return;
       var t = ctx.currentTime;
-      var f = noiseBurst(t, 'lowpass', 5000, 0.6, 0.9, 1.4);
-      f.frequency.exponentialRampToValueAtTime(90, t + 1.3);
-      tone(t, 'sawtooth', 220, 30, 0.3, 1.2);
-      tone(t, 'sine', 90, 28, 0.5, 1.3);
+      // A distant, massive blast: no sharp crack (distance swallows the
+      // highs), a deep muffled boom with a sub-bass drop, then the sound
+      // rolling on for seconds as far-off echoes, each lower and fainter.
+      rumble(t, 700, 110, 0.85, 0.06, 1.8, 0);
+      sub(t, 58, 24, 0.6, 0.04, 2.4);
+      rumble(t + 0.1, 320, 70, 0.55, 0.5, 4.2, 0.55);
+      [[0.5, 520, 0.42], [1.15, 400, 0.32], [1.9, 300, 0.22], [2.8, 230, 0.14]].forEach(function (e, i) {
+        rumble(t + e[0], e[1], e[1] * 0.35, e[2], 0.12, 1.3 + i * 0.25, 0.3);
+      });
     },
     bzzzt: function () {
       if (!live()) return;
@@ -489,9 +572,14 @@ export function createAudio(initiallyMuted) {
       if (!ctx || !shieldGain) return;
       shieldGain.gain.setTargetAtTime(on ? 0.009 : 0, ctx.currentTime, 0.12);
     },
-    chip: function () {
+    chip: function (material) {
       if (!live()) return;
       var t = ctx.currentTime;
+      if (material && material !== 'diamond') {
+        // A tough rock of another material: a quiet, short voice of its own.
+        rockVoice(t, 'small', material, 0.5, false);
+        return;
+      }
       // Hard crystalline "tink": clearly not a break.
       tone(t, 'sine', 2600, 2500, 0.16, 0.12);
       tone(t, 'sine', 3900, 3850, 0.07, 0.08);

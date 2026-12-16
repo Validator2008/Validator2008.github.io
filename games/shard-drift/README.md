@@ -131,7 +131,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **At least one diamond per wave:** if the draw gives a wave no diamond, one of its large rocks, chosen at random, becomes a diamond instead. So every wave has a shield to win (see 2.12).
   - Counting the guaranteed one, about 14% of large rocks in waves 1 to 10 are diamonds (more in the small early waves). Diamond is still the rarest.
 
-- **The first hit on a diamond chips it:** you see a flash, sparks and fracture lines, and hear a "tink".
+- **The first hit on a diamond chips it:** you see a flash, sparks and fracture lines, and hear a "tink". A tough rock of another material (if one is tuned to need more hits) chips with a quiet version of its own impact sound.
   - A chip scores nothing, doesn't split the rock and doesn't affect the streak.
   - The second hit breaks the rock and scores it.
 - **Crashing into a diamond:** if your ship crashes into one, it breaks immediately, whatever its damage.
@@ -209,6 +209,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Your ship:** you lose a life if you're inside it, unless you're invulnerable.
 - **The alien:** an alien caught in it is destroyed for the usual +1,000 and drops its own buoy.
 - **Other buoys:** they explode too.
+- **What you see:** a fireball. While the shockwave grows, the fireball's white-hot body swells with it to the full hit radius. Then it cools through orange and red and fades as smoke over about a second. The cockpit view shows the same fireball.
 
 ### 2.11 Nuke
 
@@ -224,6 +225,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - a ring of fire racing across the arena and slowing as it spreads, lighting up the rocks as it passes.
 
   The hits themselves land at once: the fire ring is only the visible blast front. In the cockpit view you're at ground zero, so you see a wall of flame receding towards the horizon all round you.
+- **What you hear:** a distant, massive blast. A deep, muffled boom with a sub-bass drop (no sharp crack, as if heard from far away), then the sound rolls on for about four seconds as far-off echoes, each lower and fainter.
 - **Carrying nukes:** they stack without a limit and last across lives. A new run starts with none.
 
 ### 2.12 Shields: electric shield and kinetic halo
@@ -428,7 +430,7 @@ The design rests on a **strict split between rules and presentation**:
 |---|---|---|
 | `waveStart` / `waveClear` | a wave begins / its last rock is gone | banner, chime, announcement |
 | `shot` | a shot is fired | shot sound |
-| `rockDamaged` | a tough rock is chipped | flash, sparks, "tink" |
+| `rockDamaged` | a tough rock is chipped | flash, sparks, chip sound by material ("tink" for diamond) |
 | `rockDestroyed` | a rock breaks | impact sound by size and material, debris, score popup, shake |
 | `streakEnd` | the multiplier drops back to ×1 | (HUD reads state directly) |
 | `shipDestroyed` / `respawn` / `respawnBlocked` | life lost / ship back / no safe point yet | explosion, chime, announcement |
@@ -528,6 +530,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Colour:** `fireColor(heat)` runs from white-hot through yellow, orange and red to dark smoke. Fire is drawn additively, so it lights up what it passes over; cooled smoke is drawn normally, so it dims.
   - **Shape:** a few random waves per blast make the ring ragged. A second, finer set (four unrelated frequencies, one-sided) makes the flame tongues, irregular and flickering. Both drift over time, except under reduced motion.
   - **On the arena:** layers from the inside out: a fading afterglow, the burning band (deep red to yellow), the flame tongues and a white-hot leading edge. The fireball is a glowing core with billows that fade as it cools.
+  - **Buoy blasts** reuse the fireball: `createBlastFire()` and `blastFireState()` give the same state shape as the nuke, holding only a fireball. Its drawn edge follows the shockwave's hit radius (× 1.15, since the glow fades towards its rim) while it grows, then swells slightly and cools over `BLAST.cool` (1.1 s).
   - **In the cockpit view:** for each bearing, the view line is intersected with the ring to find how far away the front is. The flame wall stands there, its height following the same tongue shape as on the arena, over a dull red glow on the near side. It's depth-sorted with everything else, and being inside the fireball tints the whole view.
 - **Cockpit view** (`cockpit.js`): a second canvas under the arena, the same width and 20% of its height (960 × 144 logical units). It's drawn after the arena, from the same state.
   - **Camera:** at the ship's centre, 8 units above the plane of play, looking along the nose. In-plane objects therefore sit below the horizon, by an amount that falls off with distance.
@@ -544,6 +547,14 @@ The design rests on a **strict split between rules and presentation**:
 - **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
 - **Continuous sounds:** the thruster rumble, the alien hum and the shield hum are loops that run constantly and are switched on and off with gain nodes. The shield hum is two slightly detuned low sawtooths through a low-pass filter at 340 Hz, with a slow, gentle shimmer, kept quiet so it stays in the background.
+- **Rock impacts** (`rockVoice()`): each material has its own voice, pitched up and shortened for smaller rocks, over a light shared crunch when the rock breaks.
+  - **Stone:** a dry, gritty crunch and a dull thud.
+  - **Iron:** a heavy metallic clang, from ringing inharmonic partials.
+  - **Copper:** a warmer, duller bong, from near-harmonic partials that decay more slowly.
+  - **Diamond:** crystal shattering, a sparkle of glassy pings.
+  - **Uranium:** a dense, muffled thump, then a Geiger counter's crackle.
+  - **Obsidian:** volcanic glass cracking, with an electric snap.
+- **Nuke:** layered low rumbles (looping noise through falling low-passes, soft attacks), a sub-bass drop, and four delayed echoes with slow uneven swells, for about four seconds.
 - **Shots:** a soft falling triangle tone (760 to 210 Hz) with a short muffled puff of noise. Rapid fire uses a shorter, lighter version so 30 shots a second don't whine.
 - **Title music:** an original looping track synthesised in code: 132 BPM, eight bars in E Phrygian/minor, about 14.5 seconds per loop.
   - **Parts:** kick, snare and hi-hats from tones and filtered noise; a pulsing 16th-note sawtooth bass through a resonant lowpass; a square-wave arpeggio through a slowly sweeping filter; a theremin-style sine lead that glides between notes with vibrato; and an "alien warble" sweep every four bars. The first two bars play bass and hats only, as an intro.

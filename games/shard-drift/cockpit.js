@@ -387,11 +387,6 @@ export function createCockpit(opts) {
       p = camera.sphere(mb.x, mb.y, 0, 8 + u * 34);
       if (p) items.push({ d: p.dist, kind: 'boom', o: mb, p: p, u: u });
     }
-    for (i = 0; i < run.blasts.length; i++) {
-      var bl = run.blasts[i];
-      p = camera.sphere(bl.x, bl.y, 0, Math.max(1, bl.radius));
-      if (p) items.push({ d: p.dist, kind: 'blast', o: bl, p: p });
-    }
     // The nuke: its fire wall (sorted by how far the blast front is) and,
     // once the ship has left it, the fireball.
     var nk = scene.nuke;
@@ -404,12 +399,12 @@ export function createCockpit(opts) {
       }
       if (nk.st.ring) items.push({ d: nk.st.ring.R, kind: 'firewall', o: nk });
     }
+    // Buoy blasts: fireballs, the same as the nuke's (each carries .st).
     for (i = 0; i < scene.blastFx.length; i++) {
-      var fx = scene.blastFx[i];
-      var after = fx.t - T.buoy.blastDuration;
-      if (after < 0) continue;
-      p = camera.sphere(fx.x, fx.y, 0, T.buoy.blastRadius + after * 20);
-      if (p) items.push({ d: p.dist, kind: 'blastRing', o: fx, p: p, u: after / 0.35 });
+      var fx = scene.blastFx[i], bfb = fx.st && fx.st.fireball;
+      if (!bfb || bfb.R < 1 || bfb.alpha <= 0) continue;
+      p = camera.sphere(fx.x, fx.y, 0, bfb.R);
+      if (p && !p.inside) items.push({ d: p.dist, kind: 'fireball', o: fx, p: p });
     }
   }
 
@@ -475,28 +470,6 @@ export function createCockpit(opts) {
         g.fill();
         break;
       }
-      case 'blast': {
-        var bg = g.createRadialGradient(p.x, p.y, p.r * 0.2, p.x, p.y, Math.max(1, p.r));
-        bg.addColorStop(0, 'rgba(198, 255, 107, 0.05)');
-        bg.addColorStop(0.75, 'rgba(155, 92, 255, 0.22)');
-        bg.addColorStop(1, 'rgba(230, 215, 255, 0.5)');
-        g.fillStyle = bg;
-        g.beginPath();
-        g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = COLORS.blast;
-        g.lineWidth = 2;
-        g.stroke();
-        break;
-      }
-      case 'blastRing':
-        g.globalAlpha = fade * Math.max(0, 1 - it.u) * 0.6;
-        g.strokeStyle = COLORS.blast;
-        g.lineWidth = 1.5;
-        g.beginPath();
-        g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        g.stroke();
-        break;
     }
     g.globalAlpha = 1;
   }
