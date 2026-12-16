@@ -424,6 +424,58 @@
       text-align: center;
     }
     /* Start-screen hero animation */
+    /* Full view: the toggle in the arena's top-left corner. */
+    .sd-full-btn {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      z-index: 3;
+      min-width: 0;
+      min-height: 32px;
+      width: 36px;
+      padding: 0;
+      background: rgba(5, 7, 13, 0.5);
+      color: var(--muted);
+      opacity: 0.85;
+    }
+    .sd-root .sd-btn.sd-full-btn { padding: 0; }
+    .sd-full-btn:hover { opacity: 1; }
+    .sd-touch-mode .sd-full-btn { min-height: 36px; width: 40px; }
+    .sd-full-btn svg { width: 18px; height: 18px; flex: none; }
+    .sd-full-btn .sd-full-exit,
+    .sd-full .sd-full-btn .sd-full-enter { display: none; }
+    .sd-full .sd-full-btn .sd-full-exit { display: inline; }
+
+    /* Full view: the game alone fills the browser window (or the whole
+       screen). The score bar stays on top; the arena and the cockpit view
+       keep sharing one width, sized from the space left so both fit, the
+       cockpit always under the arena and never over it. */
+    html.sd-full-page, html.sd-full-page body { overflow: hidden; }
+    #shard-drift.sd-full {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      gap: 8px;
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+               max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+      background: radial-gradient(circle at 20% 20%, rgba(16, 217, 161, 0.06), transparent 30%),
+                  linear-gradient(160deg, var(--bg), var(--bg-2));
+      overflow: hidden;
+    }
+    #shard-drift.sd-full .sd-hud { flex: none; }
+    #shard-drift.sd-full .sd-play {
+      flex: 1 1 auto;
+      min-height: 0;
+      container-type: size;
+      align-content: center;
+    }
+    #shard-drift.sd-full .sd-arena,
+    #shard-drift.sd-full .sd-cockpit {
+      width: min(100%, calc((100vh - var(--sd-hud) - var(--sd-controls) - 34px) * 10 / 9));
+      width: min(100%, calc((100cqh - var(--sd-controls) - 10px) * 10 / 9));
+    }
+    #shard-drift.sd-full .sd-title-board-page { display: none !important; }
+
     .sd-hero {
       display: block;
       width: 380px;
@@ -893,20 +945,20 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-15-sky",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-15-sky",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-15-sky",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-15-sky",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-15-sky",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-15-sky",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-15-sky",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-15-sky",
-    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-15-sky",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-15-sky",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-15-sky",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-15-sky",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-15-sky",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-15-sky"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-16-full",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-16-full",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-16-full",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-16-full",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-16-full",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-16-full",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-16-full",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-16-full",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-16-full",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-16-full",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-16-full",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-16-full",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-16-full",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-16-full"
   }
 }
 </script>

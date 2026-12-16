@@ -41,6 +41,10 @@ export const TEMPLATE =
         '<path class="sd-silent-on" d="M13 7.5l5 5M18 7.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/>' +
         '<path class="sd-silent-off" d="M13 7a4 4 0 0 1 0 6M15.2 5a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>' +
         '<span>Silent</span></button>' +
+      '<button type="button" class="sd-btn sd-btn-small sd-full-btn" data-action="fullview" aria-pressed="false">' +
+        '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path class="sd-full-enter" d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/>' +
+        '<path class="sd-full-exit" d="M6.5 2.5v4h-4M13.5 2.5v4h4M13.5 17.5v-4h4M6.5 17.5v-4h-4"/></svg></button>' +
 
       '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
         '<button type="button" class="sd-btn sd-btn-small sd-music-btn" data-action="music" aria-pressed="false">' +

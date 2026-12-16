@@ -61,6 +61,7 @@ export function mount(root) {
   var pauseBtn = hudUi.pauseBtn;
   var muteBtn = $('[data-action="mute"]');
   var silentBtn = $('[data-action="silent"]');
+  var fullBtn = $('[data-action="fullview"]');
 
   // State.
   var best = parseInt(storage.get(STORAGE_KEYS.best), 10) || 0;
@@ -119,6 +120,7 @@ export function mount(root) {
 
   // ── Layout ─────────────────────────────────────────────────────────────
   function resize() {
+    fitFullView();
     var rect = arena.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -128,9 +130,82 @@ export function mount(root) {
     scale = rect.width / W;
     // Small arenas have no room for the title screen's top 10 beside the
     // card, so it moves onto the page under the game instead.
-    root.classList.toggle('sd-board-on-page', rect.width < 760);
+    root.classList.toggle('sd-board-on-page', rect.width < 760 && !fullView);
     if (mode !== 'playing') render(); // keep static screens drawn
   }
+
+  // ── Full view ──────────────────────────────────────────────────────────
+  // The game alone fills the screen: true full screen where the browser
+  // allows it, otherwise the whole browser window (e.g. iPhone Safari).
+  // The layout itself is CSS (.sd-full); the arena and cockpit canvases
+  // follow through the ResizeObserver.
+  var fullView = false;
+  var inFullscreen = false; // we hold the browser's full screen
+  function fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function canFullscreen() {
+    return !!((root.requestFullscreen || root.webkitRequestFullscreen) &&
+      (document.fullscreenEnabled || document.webkitFullscreenEnabled));
+  }
+  function syncFullButton() {
+    var label = fullView ? (canFullscreen() ? 'Leave full screen' : 'Back to the page')
+      : (canFullscreen() ? 'Full screen' : 'Fill the browser window');
+    fullBtn.setAttribute('aria-pressed', fullView ? 'true' : 'false');
+    fullBtn.setAttribute('aria-label', label + ' (F)');
+    fullBtn.title = label + ' (F)';
+  }
+  function setFullView(on) {
+    if (on === fullView) return;
+    fullView = on;
+    root.classList.toggle('sd-full', on);
+    document.documentElement.classList.toggle('sd-full-page', on);
+    if (on && canFullscreen() && !fullscreenElement()) {
+      try {
+        var req = root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : root.webkitRequestFullscreen();
+        if (req && req.catch) req.catch(function () { /* refused: the window fill stays */ });
+      } catch (err) { /* the window fill stays */ }
+    } else if (!on && fullscreenElement() === root) {
+      inFullscreen = false; // our own exit: no pause
+      try {
+        var ex = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+        if (ex && ex.catch) ex.catch(function () {});
+      } catch (err) { /* nothing to undo */ }
+    }
+    syncFullButton();
+    resize();
+    if (!on) bringIntoView();
+    announce(on ? 'Full view.' : 'Back to the page.');
+  }
+  // In full view on touch screens, the space under the cockpit for the
+  // control row is measured rather than estimated, so the arena never
+  // runs under the score bar nor the cockpit under the arena.
+  var playEl = $('.sd-play');
+  function fitFullView() {
+    if (!fullView) { root.style.removeProperty('--sd-controls'); return; }
+    var below = 0;
+    if (/"left mid right"\s*$/.test(getComputedStyle(playEl).gridTemplateAreas || '')) {
+      root.querySelectorAll('.sd-touch').forEach(function (el) {
+        if (getComputedStyle(el).display !== 'none') below = Math.max(below, el.getBoundingClientRect().height);
+      });
+      if (below) below += parseFloat(getComputedStyle(playEl).rowGap) || 0;
+    }
+    var want = Math.ceil(below) + 'px';
+    if (root.style.getPropertyValue('--sd-controls') !== want) root.style.setProperty('--sd-controls', want);
+  }
+  function onFullscreenChange() {
+    if (fullscreenElement() === root) {
+      inFullscreen = true;
+    } else if (inFullscreen) {
+      // Left full screen from the browser (Esc, a gesture): leave full view
+      // too, pausing first so the jump in layout costs nothing.
+      inFullscreen = false;
+      if (mode === 'playing') pause('user');
+      setFullView(false);
+    }
+  }
+  on(document, 'fullscreenchange', onFullscreenChange);
+  on(document, 'webkitfullscreenchange', onFullscreenChange);
+  syncFullButton();
+
   var ro = null;
   if (window.ResizeObserver) {
     ro = new ResizeObserver(resize);
@@ -187,6 +262,11 @@ export function mount(root) {
   on(root, 'keydown', function (e) {
     if (isTyping(e)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyF' || e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      if (!e.repeat) setFullView(!fullView);
+      return;
+    }
     if (e.key === 'Escape' || e.key === 'Esc') {
       if (e.repeat) return;
       if (mode === 'playing') { e.preventDefault(); pause('user'); }
@@ -304,6 +384,10 @@ export function mount(root) {
           else if (mode === 'paused') resume();
           break;
         case 'mute': setMuted(!muted); break;
+        case 'fullview':
+          setFullView(!fullView);
+          if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
+          break;
         case 'silent':
           setMuted(!muted);
           if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
@@ -2539,8 +2623,10 @@ export function mount(root) {
       hudUi.destroy();
       if (ro) ro.disconnect();
       audio.close();
+      if (fullscreenElement() === root) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (err) {} }
+      document.documentElement.classList.remove('sd-full-page');
       root.innerHTML = '';
-      root.classList.remove('sd-root', 'sd-touch-mode', 'sd-overlay-open', 'sd-has-focus', 'sd-streak-on', 'sd-repair-gain', 'sd-repair-loss');
+      root.classList.remove('sd-root', 'sd-touch-mode', 'sd-overlay-open', 'sd-has-focus', 'sd-streak-on', 'sd-repair-gain', 'sd-repair-loss', 'sd-full');
       delete root.__shardDrift;
     },
     // Read-only hooks used by automated checks.

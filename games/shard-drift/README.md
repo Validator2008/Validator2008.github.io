@@ -33,6 +33,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 | Launch a homing missile | `2` | **Missile** button (also in the score bar on desktop) |
 | Pause / resume | `Esc` | **Pause** |
 | Switch all sound off / on | `M` | **Silent** (top-right corner of the arena) |
+| Full view on / off | `F` | **⛶** (top-left corner of the arena) |
 
 - **Keyboard focus:** the game only reads the keyboard while it has focus. Click the arena if you see the "Click the arena to use the keyboard" hint. Outside the game, Space and the arrow keys scroll the page as usual.
 - **Touch:** the touch buttons appear on touch screens. You can hold Left/Right, Thrust and Fire at the same time.
@@ -62,6 +63,10 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Change-over:** when a wave starts, the old body fades out and the new one fades in, somewhere away from the middle of the arena.
   - **In the cockpit view:** it hangs low in the sky at its bearing from the middle of the arena. It's infinitely far, so it swings across the view as you turn but never comes closer.
   - It's purely scenery: you fly straight through it and it never hides anything you can hit.
+- **Full view:** the **⛶** button in the arena's top-left corner (or `F`) gives the game the whole screen. Press it again to return to the page.
+  - **Full screen or window:** it uses true full screen where the browser allows it. Where it doesn't (iPhone Safari, for one), the game fills the browser window instead.
+  - **What stays:** the site's header and the page around the game disappear. The score bar stays along the top, and the arena and the cockpit view grow together. The cockpit view always sits under the arena, never over it, so nothing in play is covered. On touch screens the controls stay below or beside them.
+  - **Leaving:** leaving full screen from the browser itself (`Esc`, or a swipe on a phone) also ends full view and pauses a run in progress, so the jump in layout costs you nothing. Leaving with the button or `F` doesn't pause.
 - **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
 - **Run over:** your final score, personal best and the wave you reached, plus **Play again** and the **global leaderboard** (see 2.16).
@@ -563,6 +568,12 @@ The design rests on a **strict split between rules and presentation**:
 - **Touch layouts:**
   - Portrait puts the arena on top and a single row of controls below: Left, Right | Pause/Nuke | Thrust, Fire.
   - Short landscape screens put the controls in columns either side of the arena.
+- **Full view** (`.sd-full` on the game's root):
+  - The root becomes a fixed layer over the whole viewport, and page scrolling is locked.
+  - Where the Fullscreen API is available (standard or `webkit` prefixed), the root also asks for full screen.
+  - The play area becomes a size container. The shared width then comes from the height actually left under the score bar, `min(100%, (100cqh − controls − 10px) × 10/9)`, with a `vh` fallback.
+  - In the portrait touch layout, the control row's height is measured rather than estimated, so the arena never runs under the score bar and the cockpit never runs under the arena.
+  - The page copy of the title top 10 is hidden, and the in-arena one is used at every size.
 - **Overlay text:** overlays use container queries to shorten their text in small arenas.
 - **Scrolling:** when a run starts, the game block scrolls into view if any of it is cut off.
 
