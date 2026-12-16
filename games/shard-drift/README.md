@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien scouts, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
+A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien ships, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
@@ -169,14 +169,25 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - **Feedback:** an "EXTRA LIFE" popup with a rising fanfare, and the meter and lives glow green. A crash flashes the meter red as it drains.
 - **Game over:** the run ends shortly after your last ship is lost. **Play again** starts a new run and keeps your personal best.
 
-### 2.8 Alien scouts (from wave 3)
+### 2.8 Alien ships (from wave 3)
 
-- **When they appear:** from wave 3, an alien scout flies through the arena at random intervals.
+- **When they appear:** from wave 3, an alien ship flies through the arena at random intervals.
   - The first one comes 6–14 seconds into a wave, then again 12–24 seconds after the previous one leaves or is destroyed.
   - Only one is on screen at a time.
   - None appear while your ship is down or between waves.
+- **Five types:** each flyby is one of five ships, picked at random with equal odds. For now they all behave the same and differ only in look:
+
+  | Type | Look |
+  |---|---|
+  | **Architect** | a cluster of dark drum modules with broken cyan rings and ember lights, slowly turning |
+  | **Hunter** | a black claw-winged hull with red seams and two glowing gun arms, nose first |
+  | **Phantom** | a glowing violet dart with a forked tail that wavers like a mirage |
+  | **Saboteur** | an orange four-armed cross round a domed hub with red marks and green eyes, slowly spinning |
+  | **Scavenger** | a chrome saucer with a glass dome, a green pilot, turning cyan portholes and two claw arms |
+
+  Its debris, engine trail and far dot in the cockpit take the ship's colours, and the announcement names the type ("Alien Hunter incoming.").
 - **Movement:** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
-  - Its speed matches the smallest rock fragments, including the per-wave speed increase.
+  - It flies at half the speed of the smallest rock fragments (including the per-wave speed increase), so a typical crossing takes about 16 seconds.
   - It doesn't wrap: once it leaves the arena, it's gone.
 - **Shooting it:** a single shot destroys it for a flat **+1,000** points. The streak doesn't multiply this bonus, and it doesn't extend the streak.
 - **Being rammed:** you lose a life and the alien is destroyed without points.
@@ -328,6 +339,7 @@ games/shard-drift/
 ├── storage.js         localStorage wrapper with an in-memory fallback
 ├── audio.js           Every sound effect and the title music (Web Audio)
 ├── rocks.js           Rock outlines and procedural surface textures
+├── aliens.js          Alien ship types' looks: painters, colours and names
 ├── template.js        The game's markup (score bar, arena, overlays, panels)
 ├── hud.js             Score bar and its action buttons
 ├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
@@ -436,7 +448,7 @@ The design rests on a **strict split between rules and presentation**:
 | `shipDestroyed` / `respawn` / `respawnBlocked` | life lost / ship back / no safe point yet | explosion, chime, announcement |
 | `lifeGained` / `repairBonus` | the repair meter fills (below / at the lives cap) | fanfare or bonus jingle, "EXTRA LIFE" or "+2,000" popup, green HUD glow, announcement |
 | `repairLost` | a lost life drains the repair meter | red flash on the meter |
-| `alienSpawn` / `alienDestroyed` / `alienLeft` | scout lifecycle | hum, burst, "+1,000" popup, announcement |
+| `alienSpawn` / `alienDestroyed` / `alienLeft` | alien ship lifecycle (`alienType` names the type) | hum, burst in the type's colours, "+1,000" popup, announcement naming the type |
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid` or `missiles`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE" or "HOMING MISSILES" popup plus "+2,000" (`points`; `full` when missiles were already full), blast effects |
 | `nuke` | a nuke is used | flash, fireball, fire ring and embers, sound, announcement |
 | `missileLaunch` / `missileBoost` | a missile is pushed out / its engine ignites | air hiss and puff / rocket roar |
@@ -463,7 +475,7 @@ The design rests on a **strict split between rules and presentation**:
 - `TUNING`: every gameplay constant (see [section 5](#5-tuning-reference)).
 - `createRun({ seed?, startWave? })`, `step(state, input, dt)`, `advance(state, input, frameDt)`.
 - `useNuke(state)` and `launchMissile(state)` return `false` when they can't fire.
-- Helpers used by the shell and tests: `startWave`, `spawnAlien`, `detonateBuoy`, `addRock`, `pickMaterial`, `destroyRock`, `findSafePoint`, `waveRockCount`, `waveSpeedScale`, `wrapCoord`, `wrapDelta`, `wrappedDist2`, `mulberry32`.
+- Helpers used by the shell and tests: `startWave`, `spawnAlien` (optionally with a type), `alienDef`, `pickAlienType`, `detonateBuoy`, `addRock`, `pickMaterial`, `destroyRock`, `findSafePoint`, `waveRockCount`, `waveSpeedScale`, `wrapCoord`, `wrapDelta`, `wrappedDist2`, `mulberry32`.
 
 ---
 
@@ -537,7 +549,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Projection:** a Panini projection (d = 1). The horizontal position is `2K·tan(θ/2)` for bearing θ, so ±90° lands on the panel edges (K = 240). Its vertical scale matches the horizontal one at every bearing, so balls stay round across the whole 180° field. A flat-lens projection on a panel this wide and short would either make everything fill the height or smear objects near the edges.
   - **Sizes:** each object is drawn as a ball of its own radius. Its width comes from the two bearings that just graze it, so apparent size falls off as 1 / distance and the gunsight's overlap is exact.
   - **Wraparound:** each object is drawn at its nearest copy across the seams. Objects fade out between 150 and 360 units (half the arena's height). The nearest copy can only switch at 360 units or more, so nothing pops in or out.
-  - **Artwork:** rocks, the alien, buoys, pickups, halo diamonds and missiles use the arena's own paint functions (`paintTexturedRock()`, `paintAlien()`, `paintBuoy()` and so on). `game.js` points the shared drawing context at the cockpit canvas while they draw. The panel scales them, and missiles and halo diamonds are foreshortened along their direction of travel. Far objects shrink to a dot of their colour rather than vanishing.
+  - **Artwork:** rocks, the alien, buoys, pickups, halo diamonds and missiles use the arena's own paint functions (`paintTexturedRock()`, `paintAlien()` (which calls `paintAlienShip()` from `aliens.js`), `paintBuoy()` and so on). `game.js` points the shared drawing context at the cockpit canvas while they draw. The panel scales them, and missiles and halo diamonds are foreshortened along their direction of travel. Far objects shrink to a dot of their colour rather than vanishing.
   - **Light:** the warm nebula glow in the arena's upper left is treated as a sun at that bearing. Rocks are lit from its direction relative to your line of sight: lit head-on with it behind you, half-lit from the side, a thin rim when it's ahead.
   - **Gunsight lock:** `predictShotTarget()` checks a shot fired now: from the muzzle, with the shot's speed plus the ship's velocity, against each rock's, the alien's and each buoy's drift and hit radius. That's the simulation's own collision rule, with straight-line motion.
   - **Checks:** `cockpit.js` has no imports, so `createCamera()` and `predictShotTarget()` can be loaded in Node. During development they were checked there: directions, wraparound, 1 / distance sizes, roundness, no pops at the seams, and the gunsight lock against the real simulation (see 4.10).
@@ -611,7 +623,7 @@ The design rests on a **strict split between rules and presentation**:
   - softens the nuke flash and holds its flames' flicker still,
   - holds the backdrop body still: no drift, pulsar beams, orbiting clumps or breathing corona, and the cube's lights stay steady,
   - keeps score popups from floating,
-  - holds steady the decorative pulses and sway (alien core, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle,
+  - holds steady the decorative pulses and sway (alien ship spin, lights and shimmer, buoy beacon and sway, diamond glint, shield-pickup bob), the thruster flicker and the shield crackle,
   - stills the cockpit view's look-around on the title screen, its star twinkle, its shake and its "Signal lost" static.
 
   The repair meter jumps straight to its new length and its glow is cut to an instant change.
@@ -666,6 +678,23 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
 
   - **Give a type a new quality:** add the field to `materialDefaults` with a value that changes nothing, read it through `materialDef()` where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.rocks.materials`, a palette to `MATERIALS` and a surface to `SURFACES`. Optionally add a sound branch in `impact` in `audio.js`.
+- **Alien ship types:** each one's gameplay is in `TUNING.alien.types` in `sim.js`, and its look (painter, colours, display name) is in `ALIEN_LOOKS` in `aliens.js`. Any field a type leaves out comes from `TUNING.alien.typeDefaults`. `Sim.alienDef(name)` returns a type's full settings. A spawned alien carries its own `type`, `radius`, `hitRadius`, `points` and `repairScale`, and the rest of the game reads those from the alien rather than from `TUNING`.
+
+  | Field | Default | What it does |
+  |---|---|---|
+  | `weight` | 1 | relative chance in the draw for a flyby |
+  | `fromWave` | 1 | first wave the type can appear in (flybys themselves start at `alien.fromWave`, 3) |
+  | `points` | 1000 | flat bonus for shooting it down |
+  | `repairScale` | 1 | multiplies `repair.alienUnits` (25) when shot down |
+  | `radius` / `hitRadius` | 17 / 14 | drawn size and collision radius |
+  | `speedScale` | 1 | multiplies the drawn speed |
+  | `dwell` | 2 | flies the same path this many times slower, so it stays on screen that many times longer (1 = the original flyby pace) |
+  | `weaveAmplitude` | 0.75 | radians either side of its course |
+  | `weaveFrequency` / `courseDrift` | 1.7 / 0.08 | weave and course bend in rad/s, at dwell 1 |
+  | `maxLifetime` | 25 | safety-net lifetime in seconds at dwell 1 |
+
+  - **Give a type a new quality:** add the field to `typeDefaults` with a value that changes nothing, copy it onto the alien in `spawnAlien()` (or read it through `alienDef(a.type)`), use it where the rule lives, then set it on the types that differ.
+  - **Add a type:** add an entry to `TUNING.alien.types` and a matching entry with a painter to `ALIEN_LOOKS`.
 - **Add a backdrop body:** add a factory to `FACTORIES` in `sky.js` that returns `{ kind, R, bounds, job }`, plus optional `under`, `occlude` and `live`. Then add its name to `SKY_KINDS`.
 - **Add a new mechanic:**
   1. Implement the rule in `sim.js` and push an event for anything the player should see or hear.
@@ -705,8 +734,10 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Repair | lives cap / bonus for a full meter at the cap | 5 / 2,000 (flat) |
 | Streak | window / step / max | 2.0 s / +1 / ×3 |
 | Alien | from wave / first delay / repeat delay | 3 / 6–14 s / 12–24 s |
-| Alien | speed / hit radius / points | small-rock range × wave scale / 14 / 1,000 (flat) |
-| Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s |
+| Alien | types | architect, hunter, phantom, saboteur, scavenger (equal weight, same settings) |
+| Alien | speed / dwell / hit radius / points | small-rock range × wave scale ÷ dwell / 2 / 14 / 1,000 (flat) |
+| Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s ÷ dwell |
+| Alien | max lifetime | 25 s × dwell |
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
 | Buoy | kinds (weights) | nuke 1 / rapid fire 1 / missiles 1 |

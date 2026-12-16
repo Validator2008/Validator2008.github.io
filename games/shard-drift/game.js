@@ -30,6 +30,7 @@ import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState } from './nuke.js';
 import { createSky } from './sky.js';
+import { ALIEN_LOOKS, alienLook, paintAlienShip } from './aliens.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -875,14 +876,14 @@ export function mount(root) {
           announce('Nuke away. ' + e.nukes + ' left.');
           break;
         case 'alienSpawn':
-          announce('Alien scout incoming.');
+          announce('Alien ' + alienLook(e.alienType).name + ' incoming.');
           break;
         case 'alienDestroyed':
           audio.alienDestroyed();
-          burst(e.x, e.y, e.vx, e.vy, FX.debris.alien, 'alien');
+          burst(e.x, e.y, e.vx, e.vy, FX.debris.alien, 'alien', e.alienType);
           if (e.points) {
             popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
-            announce('Alien scout destroyed. ' + e.points + ' bonus points.');
+            announce('Alien ' + alienLook(e.alienType).name + ' destroyed. ' + e.points + ' bonus points.');
           }
           break;
         case 'waveClear':
@@ -928,7 +929,11 @@ export function mount(root) {
       var sp = 40 + Math.random() * (kind === 'ship' ? 220 : 160);
       var isShard = Math.random() < 0.55;
       var color;
-      if (kind === 'alien') color = isShard ? COLORS.alien : (Math.random() < 0.5 ? COLORS.alienCore : COLORS.alienLight);
+      if (kind === 'alien') {
+        // A buoy blast has no type and keeps the violet buoy colours.
+        var look = material ? alienLook(material) : { body: COLORS.alien, core: COLORS.alienCore, light: COLORS.alienLight };
+        color = isShard ? look.body : (Math.random() < 0.5 ? look.core : look.light);
+      }
       else if (kind === 'ship') color = isShard ? COLORS.copper : (Math.random() < 0.5 ? COLORS.cyan : COLORS.copperLight);
       else color = isShard
         ? 'hsl(' + mat.hue + ', ' + mat.sat + '%, ' + (mat.lMin + 4 + Math.random() * mat.lRange * 0.7) + '%)'
@@ -1040,7 +1045,7 @@ export function mount(root) {
         y: a.y - Math.sin(a.heading) * 10 + (Math.random() - 0.5) * 6,
         vx: -a.vx * 0.2, vy: -a.vy * 0.2,
         life: 0.45, max: 0.45, size: 1.8, shard: false, exhaust: true,
-        rot: 0, spin: 0, color: COLORS.alien, drag: 2
+        rot: 0, spin: 0, color: alienLook(a.type).dot, drag: 2
       });
     }
   }
@@ -1388,7 +1393,7 @@ export function mount(root) {
     try { fn(); } finally { ctx = mainCtx; }
   }
   var cockpit = createCockpit({
-    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, COLORS: COLORS, MATERIALS: MATERIALS, wrapDelta: Sim.wrapDelta,
+    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, COLORS: COLORS, MATERIALS: MATERIALS, ALIEN_LOOKS: ALIEN_LOOKS, wrapDelta: Sim.wrapDelta,
     art: {
       rock: function (g, rock, light) {
         paintOn(g, function () {
@@ -1974,7 +1979,7 @@ export function mount(root) {
   // Red crosshair on every locked target (once per target).
   function missileTargetInfo(tgt) {
     if (!tgt) return null;
-    if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: T.alien.radius } : null;
+    if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: run.alien.radius } : null;
     for (var i = 0; i < run.rocks.length; i++) {
       var r = run.rocks[i];
       if (r.id === tgt.id) return r.dead ? null : { x: r.x, y: r.y, r: r.radius };
@@ -2045,8 +2050,8 @@ export function mount(root) {
     }
   }
 
-  // Alien scout: three violet petals turning round a lime core. It never
-  // wraps, so it is drawn once at its true position.
+  // Alien ship: its type's look from aliens.js. It never wraps, so it is
+  // drawn once at its true position.
   function drawAlien(a) {
     ctx.save();
     ctx.translate(a.x, a.y);
@@ -2056,49 +2061,7 @@ export function mount(root) {
 
   // The alien at the origin.
   function paintAlien(a) {
-    var t = performance.now() / 1000;
-    ctx.save();
-
-    var halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
-    halo.addColorStop(0, 'rgba(155, 92, 255, 0.35)');
-    halo.addColorStop(1, 'rgba(155, 92, 255, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.rotate(a.age * 2.2);
-    for (var i = 0; i < 3; i++) {
-      ctx.rotate(Math.PI * 2 / 3);
-      ctx.beginPath();
-      ctx.moveTo(5, 0);
-      ctx.quadraticCurveTo(12, -10, 19, -2);
-      ctx.lineTo(16, 1);
-      ctx.quadraticCurveTo(12, 7, 5, 0);
-      ctx.closePath();
-      ctx.fillStyle = COLORS.alien;
-      ctx.fill();
-      ctx.strokeStyle = COLORS.alienLight;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = 'rgba(198, 255, 107, 0.65)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    var pulse = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(t * 8);
-    ctx.fillStyle = COLORS.alienCore;
-    ctx.beginPath();
-    ctx.arc(0, 0, 5.5 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(-1, -1, 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    paintAlienShip(ctx, a, performance.now() / 1000, reducedMotion);
   }
 
   // Buoy: a violet capsule with a countdown ring that drains and turns red in

@@ -167,7 +167,7 @@ export function predictShotTarget(run, T, wrapDelta) {
     if (!r.dead) test('rock', r, r.vx, r.vy, r.radius * T.rocks.hitScale);
   }
   var a = run.alien;
-  if (a && a.x >= 0 && a.x <= W && a.y >= 0 && a.y <= H) test('alien', a, a.vx, a.vy, T.alien.hitRadius);
+  if (a && a.x >= 0 && a.x <= W && a.y >= 0 && a.y <= H) test('alien', a, a.vx, a.vy, a.hitRadius);
   for (i = 0; i < run.buoys.length; i++) {
     var b = run.buoys[i];
     if (!b.dead) test('buoy', b, 0, 0, T.buoy.hitRadius);
@@ -177,7 +177,7 @@ export function predictShotTarget(run, T, wrapDelta) {
 
 // ── The view ─────────────────────────────────────────────────────────────
 // opts: canvas, W, H, T (sim tuning), wrapDelta, haloPositions, COLORS,
-// MATERIALS (rock types; their dot colour),
+// MATERIALS (rock types; their dot colour), ALIEN_LOOKS (alien types; their dot colour),
 // art: { rock(g, rock, light), alien(g, a), buoy(g, b), pickup(g, p),
 //        gem(g, size), missile(g, flame) }. Each art function draws at the
 // origin of g in arena units; the view sets up position and scale.
@@ -185,6 +185,7 @@ export function createCockpit(opts) {
   var canvas = opts.canvas, g = canvas.getContext('2d');
   var W = opts.W, H = opts.H, T = opts.T, COLORS = opts.COLORS, art = opts.art;
   var MATERIALS = opts.MATERIALS || {};
+  var ALIEN_LOOKS = opts.ALIEN_LOOKS || {};
   var CW = W, CH = Math.round(H * 0.2);                // 960 × 144
   var camera = createCamera({
     W: W, H: H, wrapDelta: opts.wrapDelta, width: CW, height: CH,
@@ -339,9 +340,9 @@ export function createCockpit(opts) {
     collectRocks(run.rocks, items);
     var p, i;
     var a = run.alien;
-    if (a && a.x >= -T.alien.radius && a.x <= W + T.alien.radius && a.y >= -T.alien.radius && a.y <= H + T.alien.radius) {
-      p = camera.sphere(a.x, a.y, 0, T.alien.radius);
-      if (p) items.push({ d: p.dist, kind: 'alien', o: a, p: p, R: T.alien.radius });
+    if (a && a.x >= -a.radius && a.x <= W + a.radius && a.y >= -a.radius && a.y <= H + a.radius) {
+      p = camera.sphere(a.x, a.y, 0, a.radius);
+      if (p) items.push({ d: p.dist, kind: 'alien', o: a, p: p, R: a.radius });
     }
     for (i = 0; i < run.buoys.length; i++) {
       var b = run.buoys[i];
@@ -426,6 +427,7 @@ export function createCockpit(opts) {
       case 'pickup': {
         var dotColor = it.kind === 'rock' ? ((MATERIALS[o.material] || {}).dot || DOT.rock)
           : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : COLORS.buoyLight)
+          : it.kind === 'alien' ? ((ALIEN_LOOKS[o.type] || {}).dot || DOT.alien)
           : it.kind === 'pickup' && o.kind === 'halo' ? COLORS.halo : DOT[it.kind];
         if (p.r < 1.6) {
           g.fillStyle = dotColor;
@@ -788,7 +790,7 @@ export function createCockpit(opts) {
     drawReticle(target ? COLORS.amber : base);
     if (target) {
       var tp = camera.sphere(target.obj.x, target.obj.y, 0,
-        target.kind === 'rock' ? target.obj.radius : target.kind === 'alien' ? T.alien.radius : T.buoy.radius);
+        target.kind === 'rock' ? target.obj.radius : target.kind === 'alien' ? target.obj.radius : T.buoy.radius);
       if (tp && camera.fog(tp.rho) > 0.05) brackets(tp.x, tp.y, Math.max(tp.r + 4, 7), COLORS.amber);
     }
 
@@ -842,7 +844,7 @@ export function createCockpit(opts) {
   }
 
   function missileTarget(run, tgt) {
-    if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: T.alien.radius } : null;
+    if (tgt.kind === 'alien') return run.alien ? { x: run.alien.x, y: run.alien.y, r: run.alien.radius } : null;
     for (var i = 0; i < run.rocks.length; i++) {
       var r = run.rocks[i];
       if (r.id === tgt.id) return r.dead ? null : { x: r.x, y: r.y, r: r.radius };

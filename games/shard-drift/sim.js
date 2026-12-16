@@ -100,18 +100,39 @@
       firstDelayMax: 14,
       repeatDelayMin: 12,     // gap after an alien leaves or is destroyed
       repeatDelayMax: 24,
-      // Speed is drawn from the small rock's range (and wave scaling), so it
-      // moves at the pace of the smallest fragments.
+      // Speed is drawn from the small rock's range (and wave scaling), then
+      // multiplied by the type's speedScale and divided by its dwell.
       speedFrom: 'small',
-      radius: 17,             // visual radius
-      hitRadius: 14,
-      points: 1000,           // flat bonus, not multiplied by the streak
-      weaveAmplitude: 0.75,   // radians either side of its course
-      weaveFrequency: 1.7,    // rad/s of the weave oscillation
-      courseDrift: 0.08,      // max rad/s its underlying course bends
       entryJitter: 0.35,      // radians of random entry angle
       spawnClearance: 220,    // entry point must be this far from the ship
-      maxLifetime: 25         // safety net if it lingers
+
+      // Alien ship types. Each flyby draws one by weight among the types
+      // allowed in the wave. A type lists only what differs from
+      // typeDefaults; alienDef(name) gives its full settings. The look of
+      // each type lives in aliens.js.
+      typeDefaults: {
+        weight: 1,            // relative chance of being drawn
+        fromWave: 1,          // first wave this type can appear in (flybys start at alien.fromWave)
+        points: 1000,         // flat bonus, not multiplied by the streak
+        repairScale: 1,       // × repair.alienUnits when shot down
+        radius: 17,           // visual radius
+        hitRadius: 14,
+        speedScale: 1,        // × the drawn speed
+        // How long it stays: the same path flown 'dwell' times slower, so it
+        // is on screen that many times longer (1 = the original flyby).
+        dwell: 2,
+        weaveAmplitude: 0.75, // radians either side of its course
+        weaveFrequency: 1.7,  // rad/s of the weave oscillation (at dwell 1)
+        courseDrift: 0.08,    // max rad/s its underlying course bends (at dwell 1)
+        maxLifetime: 25       // safety net if it lingers (seconds at dwell 1)
+      },
+      types: {
+        architect: {},
+        hunter:    {},
+        phantom:   {},
+        saboteur:  {},
+        scavenger: {}
+      }
     },
 
     // Points for collecting a drop, flat (not multiplied by the streak).
@@ -322,6 +343,32 @@
     return pool.length ? pool[pool.length - 2] : 'stone';
   }
 
+  // Full settings of an alien type: typeDefaults with the type's own fields
+  // on top. Built on each call, so changes to TUNING apply at once.
+  function alienDef(name) {
+    var ac = TUNING.alien, own = ac.types[name] || {}, def = {}, k;
+    for (k in ac.typeDefaults) def[k] = ac.typeDefaults[k];
+    for (k in own) def[k] = own[k];
+    return def;
+  }
+
+  // Draws an alien type by weight among those allowed in this wave.
+  function pickAlienType(rng, wave) {
+    var pool = [], total = 0, k;
+    for (k in TUNING.alien.types) {
+      var def = alienDef(k);
+      if (wave && def.fromWave > wave) continue;
+      pool.push(k, def.weight);
+      total += def.weight;
+    }
+    var roll = rng() * total;
+    for (var i = 0; i < pool.length; i += 2) {
+      roll -= pool[i + 1];
+      if (roll < 0) return pool[i];
+    }
+    return pool.length ? pool[pool.length - 2] : Object.keys(TUNING.alien.types)[0];
+  }
+
   function addRock(state, size, x, y, heading, speedScale, material) {
     var def = TUNING.rocks.sizes[size];
     material = material || pickMaterial(state.rng, state.wave);
@@ -402,14 +449,17 @@
   // ── Alien flyby ───────────────────────────────────────────────────────────
   // Enters from just outside one edge and weaves across. It does not wrap:
   // it leaves for good once it exits the arena.
-  function alienSpeed(state) {
-    var def = TUNING.rocks.sizes[TUNING.alien.speedFrom];
-    return rand(state.rng, def.speedMin, def.speedMax) * waveSpeedScale(state.wave);
+  function alienSpeed(state, def) {
+    var sz = TUNING.rocks.sizes[TUNING.alien.speedFrom];
+    return rand(state.rng, sz.speedMin, sz.speedMax) * waveSpeedScale(state.wave) * def.speedScale / def.dwell;
   }
 
-  function spawnAlien(state) {
+  // type: optional, otherwise drawn by weight for the wave.
+  function spawnAlien(state, type) {
     var ac = TUNING.alien;
-    var m = ac.radius + 2;
+    type = type && ac.types[type] ? type : pickAlienType(state.rng, state.wave);
+    var def = alienDef(type);
+    var m = def.radius + 2;
     var start = Math.floor(state.rng() * 4);
     var entry = null;
     for (var k = 0; k < 4; k++) {
@@ -424,21 +474,31 @@
       if (!state.ship.alive || wrappedDist2(e.x, e.y, state.ship.x, state.ship.y) >= clear * clear) break;
     }
     var base = entry.heading + rand(state.rng, -ac.entryJitter, ac.entryJitter);
+    // The type's settings are copied onto the alien, so the rest of the
+    // game reads them from the alien itself.
     var a = {
       id: state.nextId++,
+      type: type,
+      radius: def.radius,
+      hitRadius: def.hitRadius,
+      points: def.points,
+      repairScale: def.repairScale,
       x: entry.x, y: entry.y, vx: 0, vy: 0,
       course: base,
       heading: base,
-      speed: alienSpeed(state),
-      phase: state.rng() * Math.PI * 2,
-      curve: rand(state.rng, -ac.courseDrift, ac.courseDrift),
+      speed: alienSpeed(state, def),
+      // Weave and drift slowed by dwell, so the path keeps its shape.
+      weaveAmplitude: def.weaveAmplitude,
+      weaveFrequency: def.weaveFrequency / def.dwell,
+      maxLifetime: def.maxLifetime * def.dwell,
+      // Start the weave at zero offset so it enters heading inwards.
+      phase: 0,
+      curve: rand(state.rng, -def.courseDrift, def.courseDrift) / def.dwell,
       age: 0,
       entered: false
     };
-    // Start the weave at zero offset so it enters heading inwards.
-    a.phase = 0;
     state.alien = a;
-    state.events.push({ type: 'alienSpawn', x: a.x, y: a.y });
+    state.events.push({ type: 'alienSpawn', alienType: type, x: a.x, y: a.y });
   }
 
   function alienOnScreen(a, pad) {
@@ -454,10 +514,10 @@
   function destroyAlien(state, awardPoints) {
     var a = state.alien;
     if (!a) return;
-    var points = awardPoints ? TUNING.alien.points : 0;
+    var points = awardPoints ? a.points : 0;
     state.score += points;
-    state.events.push({ type: 'alienDestroyed', x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints });
-    if (awardPoints) addRepair(state, TUNING.repair.alienUnits, a.x, a.y);
+    state.events.push({ type: 'alienDestroyed', alienType: a.type, x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints });
+    if (awardPoints) addRepair(state, TUNING.repair.alienUnits * a.repairScale, a.x, a.y);
     state.alien = null;
     scheduleAlien(state);
     // It leaves a buoy where it was destroyed.
@@ -640,7 +700,7 @@
     if (!tgt) return null;
     if (tgt.kind === 'alien') {
       var a = state.alien;
-      return a && alienOnScreen(a, 0) ? { x: a.x, y: a.y, r: TUNING.alien.hitRadius } : null;
+      return a && alienOnScreen(a, 0) ? { x: a.x, y: a.y, r: a.hitRadius } : null;
     }
     for (var i = 0; i < state.rocks.length; i++) {
       var r = state.rocks[i];
@@ -729,7 +789,6 @@
   }
 
   function updateAlien(state, dt) {
-    var ac = TUNING.alien;
     var a = state.alien;
     if (!a) {
       if (state.alienTimer >= 0) {
@@ -744,15 +803,15 @@
     }
     a.age += dt;
     a.course += a.curve * dt;
-    a.heading = a.course + ac.weaveAmplitude * Math.sin(ac.weaveFrequency * a.age + a.phase);
+    a.heading = a.course + a.weaveAmplitude * Math.sin(a.weaveFrequency * a.age + a.phase);
     a.vx = Math.cos(a.heading) * a.speed;
     a.vy = Math.sin(a.heading) * a.speed;
     a.x += a.vx * dt;
     a.y += a.vy * dt;
-    if (alienOnScreen(a, -ac.radius)) a.entered = true; // fully inside once
-    var gone = a.entered && !alienOnScreen(a, ac.radius + 4);
-    if (gone || a.age > ac.maxLifetime) {
-      state.events.push({ type: 'alienLeft' });
+    if (alienOnScreen(a, -a.radius)) a.entered = true; // fully inside once
+    var gone = a.entered && !alienOnScreen(a, a.radius + 4);
+    if (gone || a.age > a.maxLifetime) {
+      state.events.push({ type: 'alienLeft', alienType: a.type });
       state.alien = null;
       scheduleAlien(state);
     }
@@ -761,8 +820,8 @@
   // Collisions only count while part of the alien is inside the arena.
   function alienHits(state, x, y, r) {
     var a = state.alien;
-    if (!a || !alienOnScreen(a, TUNING.alien.hitRadius)) return false;
-    var rr = TUNING.alien.hitRadius + r;
+    if (!a || !alienOnScreen(a, a.hitRadius)) return false;
+    var rr = a.hitRadius + r;
     return wrappedDist2(x, y, a.x, a.y) <= rr * rr;
   }
 
@@ -1022,7 +1081,7 @@
     }
     var a = state.alien;
     if (a) {
-      var needA = TUNING.alien.radius + safe;
+      var needA = a.radius + safe;
       if (wrappedDist2(x, y, a.x, a.y) < needA * needA) return false;
     }
     return true;
@@ -1279,6 +1338,8 @@
     addRock: addRock,
     pickMaterial: pickMaterial,
     materialDef: materialDef,
+    alienDef: alienDef,
+    pickAlienType: pickAlienType,
     destroyRock: destroyRock,
     addRepair: addRepair,
     findSafePoint: findSafePoint,
