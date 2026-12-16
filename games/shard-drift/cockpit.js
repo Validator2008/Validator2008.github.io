@@ -177,12 +177,14 @@ export function predictShotTarget(run, T, wrapDelta) {
 
 // ── The view ─────────────────────────────────────────────────────────────
 // opts: canvas, W, H, T (sim tuning), wrapDelta, haloPositions, COLORS,
+// MATERIALS (rock types; their dot colour),
 // art: { rock(g, rock, light), alien(g, a), buoy(g, b), pickup(g, p),
 //        gem(g, size), missile(g, flame) }. Each art function draws at the
 // origin of g in arena units; the view sets up position and scale.
 export function createCockpit(opts) {
   var canvas = opts.canvas, g = canvas.getContext('2d');
   var W = opts.W, H = opts.H, T = opts.T, COLORS = opts.COLORS, art = opts.art;
+  var MATERIALS = opts.MATERIALS || {};
   var CW = W, CH = Math.round(H * 0.2);                // 960 × 144
   var camera = createCamera({
     W: W, H: H, wrapDelta: opts.wrapDelta, width: CW, height: CH,
@@ -427,7 +429,7 @@ export function createCockpit(opts) {
       case 'alien':
       case 'buoy':
       case 'pickup': {
-        var dotColor = it.kind === 'rock' && o.material === 'diamond' ? '#bff3ff'
+        var dotColor = it.kind === 'rock' ? ((MATERIALS[o.material] || {}).dot || DOT.rock)
           : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : COLORS.buoyLight)
           : it.kind === 'pickup' && o.kind === 'halo' ? COLORS.halo : DOT[it.kind];
         if (p.r < 1.6) {

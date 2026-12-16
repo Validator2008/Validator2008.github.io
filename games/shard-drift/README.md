@@ -120,13 +120,16 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 | Material | Drawn chance | Shots to break | Points | Look |
 |---|---|---|---|---|
-| Stone | ≈ 30% | 1 | base | Charcoal with amber seams |
-| Iron | ≈ 30% | 1 | base | Blue-grey steel with rust seams |
-| Copper | ≈ 30% | 1 | base | Reddish copper with verdigris (green) seams |
-| Diamond | ≈ 10% (rarest) | 2 (every size) | base × 1.5 | Pale ice-blue crystal, white seams and a glint |
+| Stone | ≈ 23% | 1 | base | Charcoal with amber seams |
+| Iron | ≈ 23% | 1 | base | Dark polished meteoritic iron with thumbprint dimples and rust spots |
+| Copper | ≈ 23% | 1 | base | Bright salmon native copper, granular, with malachite-green patches |
+| Uranium | ≈ 11.5% | 1 | base | Dark ore glowing green from inside, with a soft green halo |
+| Obsidian | ≈ 11.5% | 1 | base | Black glass split by flickering violet lightning cracks |
+| Diamond | ≈ 8% (rarest) | 2 (every size) | base × 1.5 | Aquamarine crystal, white seams and a glint |
 
+- **Uranium and obsidian** play exactly like stone for now. Their special qualities are still to come, and every setting a type can have is listed in 4.11.
 - **At least one diamond per wave:** if the draw gives a wave no diamond, one of its large rocks, chosen at random, becomes a diamond instead. So every wave has a shield to win (see 2.12).
-  - Counting the guaranteed one, about 17% of large rocks over a run are diamonds (more in the small early waves). Diamond is still the rarest, and the other three stay equally likely.
+  - Counting the guaranteed one, about 14% of large rocks in waves 1 to 10 are diamonds (more in the small early waves). Diamond is still the rarest.
 
 - **The first hit on a diamond chips it:** you see a flash, sparks and fracture lines, and hear a "tink".
   - A chip scores nothing, doesn't split the rock and doesn't affect the streak.
@@ -497,15 +500,16 @@ The design rests on a **strict split between rules and presentation**:
   10. score popups,
   11. banners.
 - **Rocks** are generated procedurally from each rock's seed, size and material, then cached by rock ID.
-  - **Stone, iron and copper** are lumpy bodies. Their outline is a smooth radius function built from a few random harmonics (plus an impact bite on large rocks), stretched more the smaller the rock. The mean radius stays close to the gameplay radius, so collisions still look fair.
+  - **Every material except diamond** is a lumpy body. Their outline is a smooth radius function built from a few random harmonics (plus an impact bite on large rocks), stretched more the smaller the rock. The mean radius stays close to the gameplay radius, so collisions still look fair.
   - **Surface texture:** on a rock's first draw, `bakeRockTexture()` paints its surface into an offscreen canvas, pixel by pixel:
     - albedo from layered value noise (mottling plus fine grain),
     - impact craters with dark floors and bright raised rims,
-    - mineral patches (pale dust on stone, rust on iron, verdigris on copper),
+    - mineral patches (pale dust on stone, rust on iron, malachite on copper),
     - speckles, darkening towards the edge, and thin mineral veins.
 
-    Colours per material are in `SURFACES`. The texture is baked at up to 1.6 texture pixels per arena unit. A full wave bakes within one normal frame.
-  - **Lighting:** each frame, the texture is drawn rotated with the rock. Then a light from the upper left, fixed on screen, is drawn over it: a warm highlight fading to a deep shadow on the far side. Iron and copper also get a metallic glint. So the craters turn with the rock while the light stays put.
+    Colours and texture settings per material are in `SURFACES` (crater count, depth and size, grain, speckle, sheen, rim). The texture is baked at up to 1.6 texture pixels per arena unit. A full wave bakes within one normal frame.
+  - **Lighting:** each frame, the texture is drawn rotated with the rock. Then a light from the upper left, fixed on screen, is drawn over it: a warm highlight fading to a deep shadow on the far side. Iron, copper, uranium and obsidian also get a metallic or glassy glint. So the craters turn with the rock while the light stays put.
+  - **Glowing rocks:** a material with `glow` in `SURFACES` also gets a self-lit layer, baked with the texture and added over the lighting (additive blending), so it shines on the shadow side too. Uranium uses the `ore` mode: the glow follows the light parts of the noise, leaving dark round inclusions. Obsidian uses `bolts`: branching lightning cracks. The layer breathes (uranium) or flickers in surges (obsidian), and an optional `aura` adds a faint halo outside the rim. Under reduced motion the glow holds steady.
   - **Diamonds** stay faceted crystals: a triangle fan with white seams, an inner refraction glow, the same fixed light (softer, since the crystal is translucent), fracture lines once chipped, and a glint.
 - **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
 - **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's claws glow with a pulse under 3 Hz, held steady under reduced motion.
@@ -636,10 +640,21 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
 ### 4.11 Extending the game
 
 - **Retune gameplay:** edit `TUNING` in `sim.js`. Visual-only constants are in `FX` and `COLORS` in `config.js`.
-- **Add a rock material:**
-  1. Add an entry to `TUNING.rocks.materials` (`weight`, `hits`, `pointsScale`).
-  2. Add a palette to `MATERIALS` (and a surface to `SURFACES`) in `config.js`.
-  3. Optionally add a sound branch in `impact` in `audio.js`.
+- **Rock types (materials):** each one's gameplay is in `TUNING.rocks.materials` in `sim.js`, and its look is in `MATERIALS` and `SURFACES` in `config.js`. Any field a type leaves out comes from `TUNING.rocks.materialDefaults`. `Sim.materialDef(name)` returns a type's full settings.
+
+  | Field | Default | What it does |
+  |---|---|---|
+  | `weight` | 1 | relative chance in the draw for a wave's large rocks |
+  | `fromWave` | 1 | first wave the type can be drawn in |
+  | `hits` | 1 | shots needed to break a rock (and each of its fragments) |
+  | `pointsScale` | 1 | multiplies the size's base points (before the streak) |
+  | `repairScale` | 1 | multiplies the repair-meter units a kill earns (diamond 1.5) |
+  | `speedScale` | 1 | multiplies the drift speed, fragments included |
+  | `spinScale` | 1 | multiplies the spin |
+  | `splitCount` | 2 | fragments a large or medium rock breaks into |
+
+  - **Give a type a new quality:** add the field to `materialDefaults` with a value that changes nothing, read it through `materialDef()` where the rule lives, then set it on the types that differ.
+  - **Add a type:** add an entry to `TUNING.rocks.materials`, a palette to `MATERIALS` and a surface to `SURFACES`. Optionally add a sound branch in `impact` in `audio.js`.
 - **Add a backdrop body:** add a factory to `FACTORIES` in `sky.js` that returns `{ kind, R, bounds, job }`, plus optional `under`, `occlude` and `live`. Then add its name to `SKY_KINDS`.
 - **Add a new mechanic:**
   1. Implement the rule in `sim.js` and push an event for anything the player should see or hear.

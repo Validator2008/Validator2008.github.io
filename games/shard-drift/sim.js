@@ -46,16 +46,30 @@
         medium: { radius: 26, speedMin: 50, speedMax: 90,  spin: 1.0,  points: 75,  splitInto: 'small' },
         small:  { radius: 14, speedMin: 78, speedMax: 132, spin: 1.7,  points: 150, splitInto: null }
       },
-      // Material of each large rock, picked by weight; fragments inherit it.
-      // hits = shots needed to break a rock (and each of its fragments).
-      // pointsScale multiplies the size's base points (before the streak).
-      materials: {
-        stone:   { weight: 1,    hits: 1, pointsScale: 1 },
-        iron:    { weight: 1,    hits: 1, pointsScale: 1 },
-        copper:  { weight: 1,    hits: 1, pointsScale: 1 },
-        diamond: { weight: 0.35, hits: 2, pointsScale: 1.5 }  // rarest: ≈ 10% of draws (waves.minDiamonds tops it up)
+      // Rock types. Each large rock gets one, picked by weight; fragments
+      // inherit it. Every field is optional except weight; a missing field
+      // takes its value from materialDefaults, so a new quality can be added
+      // there once and then tuned per type.
+      //   weight       relative chance in the draw for a wave's large rocks
+      //   fromWave     first wave the type can be drawn in
+      //   hits         shots needed to break a rock (and each of its fragments)
+      //   pointsScale  multiplies the size's base points (before the streak)
+      //   repairScale  multiplies the repair-meter units a kill earns
+      //   speedScale   multiplies the drift speed (fragments too)
+      //   spinScale    multiplies the spin
+      //   splitCount   fragments a large or medium rock breaks into
+      materialDefaults: {
+        weight: 1, fromWave: 1, hits: 1, pointsScale: 1, repairScale: 1,
+        speedScale: 1, spinScale: 1, splitCount: 2
       },
-      splitCount: 2,
+      materials: {
+        stone:    { weight: 1 },
+        iron:     { weight: 1 },
+        copper:   { weight: 1 },
+        diamond:  { weight: 0.35, hits: 2, pointsScale: 1.5, repairScale: 1.5 }, // rarest (waves.minDiamonds tops it up)
+        uranium:  { weight: 0.5 },
+        obsidian: { weight: 0.5 }
+      },
       hitScale: 0.9,        // collision circle relative to drawn radius
       childSpread: 1.1,     // radians between the two fragments' headings
       childJitter: 0.35     // random heading variation per fragment
@@ -169,7 +183,7 @@
     // Repair meter: kills fill it; when full the player gains a life.
     repair: {
       sizeUnits: { large: 3, medium: 2, small: 1 }, // per scored rock, × streak
-      diamondScale: 1.5,      // diamonds fill it 1.5× faster
+                              // × the rock type's repairScale (diamonds 1.5×)
       alienUnits: 25,         // shooting down an alien
       firstTarget: 200,       // units for the first extra life
       targetGrowth: 1.25,     // each earned life makes the next meter longer
@@ -281,22 +295,39 @@
     if (hadStreak) state.events.push({ type: 'streakEnd' });
   }
 
-  function pickMaterial(rng) {
-    var mats = TUNING.rocks.materials, total = 0, k;
-    for (k in mats) total += mats[k].weight;
-    var roll = rng() * total;
-    for (k in mats) {
-      roll -= mats[k].weight;
-      if (roll < 0) return k;
+  // A rock type's full settings: its own entry over materialDefaults.
+  // Built on each call (it is cheap), so a change to TUNING applies at once.
+  function materialDef(name) {
+    var own = TUNING.rocks.materials[name] || TUNING.rocks.materials.stone, def = {}, k;
+    for (k in TUNING.rocks.materialDefaults) def[k] = TUNING.rocks.materialDefaults[k];
+    for (k in own) def[k] = own[k];
+    return def;
+  }
+
+  // Draws a type by weight among those allowed in this wave (all of them
+  // when wave is left out).
+  function pickMaterial(rng, wave) {
+    var pool = [], total = 0, k;
+    for (k in TUNING.rocks.materials) {
+      var def = materialDef(k);
+      if (wave && def.fromWave > wave) continue;
+      pool.push(k, def.weight);
+      total += def.weight;
     }
-    return k;
+    var roll = rng() * total;
+    for (var i = 0; i < pool.length; i += 2) {
+      roll -= pool[i + 1];
+      if (roll < 0) return pool[i];
+    }
+    return pool.length ? pool[pool.length - 2] : 'stone';
   }
 
   function addRock(state, size, x, y, heading, speedScale, material) {
     var def = TUNING.rocks.sizes[size];
-    material = material || pickMaterial(state.rng);
-    var hits = TUNING.rocks.materials[material].hits;
-    var speed = rand(state.rng, def.speedMin, def.speedMax) * speedScale;
+    material = material || pickMaterial(state.rng, state.wave);
+    var mat = materialDef(material);
+    var hits = mat.hits;
+    var speed = rand(state.rng, def.speedMin, def.speedMax) * speedScale * mat.speedScale;
     var rock = {
       id: state.nextId++,
       size: size,
@@ -306,7 +337,7 @@
       vx: Math.cos(heading) * speed,
       vy: Math.sin(heading) * speed,
       rot: state.rng() * Math.PI * 2,
-      spin: (state.rng() < 0.5 ? -1 : 1) * def.spin * rand(state.rng, 0.6, 1.2),
+      spin: (state.rng() < 0.5 ? -1 : 1) * def.spin * mat.spinScale * rand(state.rng, 0.6, 1.2),
       seed: (state.rng() * 0xffffffff) >>> 0,
       material: material,
       hp: hits,
@@ -344,7 +375,7 @@
     // Materials are drawn first; if the draw gives too few diamonds, random
     // non-diamond rocks are upgraded so every wave has its guaranteed share.
     var materials = [];
-    for (var m = 0; m < count; m++) materials.push(pickMaterial(state.rng));
+    for (var m = 0; m < count; m++) materials.push(pickMaterial(state.rng, state.wave));
     var need = Math.min(count, TUNING.waves.minDiamonds) -
       materials.filter(function (k) { return k === 'diamond'; }).length;
     while (need > 0) {
@@ -766,14 +797,14 @@
       st.mult = st.sinceKill <= cfg.window ? Math.min(cfg.max, st.mult + cfg.step) : 1;
       st.sinceKill = 0;
       mult = st.mult;
-      var base = Math.round(def.points * TUNING.rocks.materials[rock.material].pointsScale);
+      var base = Math.round(def.points * materialDef(rock.material).pointsScale);
       points = base * mult;
       state.score += points;
     }
     var rockUnits = 0;
     if (awardPoints) {
       var rc = TUNING.repair;
-      rockUnits = rc.sizeUnits[rock.size] * mult * (rock.material === 'diamond' ? rc.diamondScale : 1);
+      rockUnits = rc.sizeUnits[rock.size] * mult * materialDef(rock.material).repairScale;
     }
     state.events.push({
       type: 'rockDestroyed', id: rock.id, size: rock.size, material: rock.material,
@@ -794,8 +825,9 @@
       var cfgR = TUNING.rocks;
       var base = heading != null ? heading : Math.atan2(rock.vy, rock.vx);
       var scale = waveSpeedScale(state.wave);
-      for (var i = 0; i < cfgR.splitCount; i++) {
-        var side = cfgR.splitCount === 1 ? 0 : (i / (cfgR.splitCount - 1)) * 2 - 1;
+      var split = materialDef(rock.material).splitCount;
+      for (var i = 0; i < split; i++) {
+        var side = split === 1 ? 0 : (i / (split - 1)) * 2 - 1;
         var h = base + side * cfgR.childSpread / 2 + rand(state.rng, -cfgR.childJitter, cfgR.childJitter);
         var off = childDef.radius * 0.6;
         children.push(addRock(state, def.splitInto,
@@ -1269,6 +1301,7 @@
     detonateBuoy: detonateBuoy,
     addRock: addRock,
     pickMaterial: pickMaterial,
+    materialDef: materialDef,
     destroyRock: destroyRock,
     addRepair: addRepair,
     findSafePoint: findSafePoint,

@@ -1163,7 +1163,7 @@ export function mount(root) {
       }
     });
   })();
-  var HERO_MATS = ['stone', 'iron', 'copper', 'diamond'];
+  var HERO_MATS = ['stone', 'iron', 'copper', 'uranium', 'obsidian', 'diamond']; // diamond last: rare
 
   function heroShip() {
     var t = reducedMotion ? 0.9 : hero.t;
@@ -1176,7 +1176,7 @@ export function mount(root) {
   }
 
   function spawnHeroShard() {
-    var mat = HERO_MATS[Math.random() < 0.15 ? 3 : Math.floor(Math.random() * 3)];
+    var mat = HERO_MATS[Math.random() < 0.15 ? HERO_MATS.length - 1 : Math.floor(Math.random() * (HERO_MATS.length - 1))];
     var r = 9 + Math.random() * 5, n = 7, pts = [];
     for (var i = 0; i < n; i++) {
       var a = i / n * Math.PI * 2, d = r * (0.72 + Math.random() * 0.36);
@@ -1390,7 +1390,7 @@ export function mount(root) {
     try { fn(); } finally { ctx = mainCtx; }
   }
   var cockpit = createCockpit({
-    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, COLORS: COLORS, wrapDelta: Sim.wrapDelta,
+    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, COLORS: COLORS, MATERIALS: MATERIALS, wrapDelta: Sim.wrapDelta,
     art: {
       rock: function (g, rock, light) {
         paintOn(g, function () {
@@ -1540,7 +1540,8 @@ export function mount(root) {
   function drawTexturedRock(rock, shape) {
     ensureRockTexture(rock, shape);
     var R = Math.max(shape.extentX, shape.extentY);
-    forWrapped(rock.x, rock.y, R + 4, function (x, y) {
+    var surf = SURFACES[rock.material] || SURFACES.stone;
+    forWrapped(rock.x, rock.y, R * (surf.glow && surf.glow.aura ? 1.45 : 1) + 4, function (x, y) {
       ctx.save();
       ctx.translate(x, y);
       paintTexturedRock(rock, shape);
@@ -1553,6 +1554,15 @@ export function mount(root) {
   function paintTexturedRock(rock, shape, light) {
     var tex = shape.tex, surf = SURFACES[rock.material] || SURFACES.stone;
     var R = Math.max(shape.extentX, shape.extentY);
+    var glow = tex.glow ? glowLevel(surf.glow, rock.seed) : 0;
+    if (glow && surf.glow.aura) {
+      // Soft halo just outside the rim, swelling with the glow.
+      var ag = ctx.createRadialGradient(0, 0, R * 0.7, 0, 0, R * 1.45);
+      ag.addColorStop(0, surf.glow.aura + ', ' + (0.2 * glow).toFixed(3) + ')');
+      ag.addColorStop(1, surf.glow.aura + ', 0)');
+      ctx.fillStyle = ag;
+      ctx.fillRect(-R * 1.45, -R * 1.45, R * 2.9, R * 2.9);
+    }
     ctx.save();
     ctx.rotate(rock.rot);
     ctx.drawImage(tex.canvas, -tex.hw, -tex.hh, tex.hw * 2, tex.hh * 2);
@@ -1567,13 +1577,35 @@ export function mount(root) {
     ctx.rotate(-rock.rot); // lighting stays fixed on screen
     if (light) rockLightingFrom(R, surf.sheen, light);
     else rockLighting(R, surf.sheen);
+    if (glow) {
+      // Self-lit layer: added over the shading, so it shines on the dark side too.
+      ctx.rotate(rock.rot);
+      var baseAlpha = ctx.globalAlpha;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = baseAlpha * surf.glow.alpha * glow;
+      ctx.drawImage(tex.glow, -tex.hw, -tex.hh, tex.hw * 2, tex.hh * 2);
+      ctx.globalAlpha = baseAlpha;
+      ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.restore();
     // A faint rim keeps rocks readable against debris and the dark sky.
     tracePoly(shape.pts);
-    ctx.strokeStyle = 'rgba(210, 216, 228, 0.22)';
+    ctx.strokeStyle = surf.rim || 'rgba(210, 216, 228, 0.22)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
+  }
+
+  // Strength of a glowing rock's light, 0–1, at this moment. 'breathe' swells
+  // slowly; 'flicker' crackles with short surges. Steady under reduced motion.
+  function glowLevel(g, seed) {
+    if (reducedMotion) return 0.85;
+    var t = performance.now() / 1000 + (seed % 1000) * 0.37;
+    if (g.pulse === 'flicker') {
+      var surge = Math.max(0, Math.sin(t * 2.3) * Math.sin(t * 5.9 + 1.3) * Math.sin(t * 0.7));
+      return 0.55 + 0.12 * Math.sin(t * 31) * Math.sin(t * 17) + 0.45 * Math.min(1, surge * 3);
+    }
+    return 0.72 + 0.28 * Math.sin(t * 1.7);
   }
 
   function drawRock(rock) {
@@ -2592,7 +2624,7 @@ export function mount(root) {
   function makeDecoRocks() {
     var rng = Sim.mulberry32(20081979);
     var sizes = ['large', 'large', 'medium', 'small', 'medium', 'small'];
-    var mats = ['stone', 'iron', 'copper', 'diamond', 'stone', 'copper'];
+    var mats = ['stone', 'iron', 'copper', 'diamond', 'uranium', 'obsidian'];
     return sizes.map(function (size, i) {
       return {
         material: mats[i], hp: 1, maxHp: 1,

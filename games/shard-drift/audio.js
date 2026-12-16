@@ -312,6 +312,14 @@ export function createAudio(initiallyMuted) {
         [2093, 2637, 3136].forEach(function (f, i) {                 // glassy shimmer
           tone(t + i * 0.035, 'sine', f, f * 0.98, 0.07, 0.22);
         });
+      } else if (material === 'uranium') {
+        for (var c = 0; c < 7; c++) {                                // Geiger crackle
+          var at = t + 0.02 + c * 0.03 + Math.random() * 0.025;
+          tone(at, 'square', 3200 + Math.random() * 1600, 2400, 0.045, 0.012);
+        }
+      } else if (material === 'obsidian') {
+        tone(t, 'sawtooth', p[2] * 6, p[2] * 1.2, 0.06, 0.16);       // electric zap
+        noiseBurst(t, 'highpass', 4200, 0.8, 0.18, 0.09);            // glassy crack
       }
     },
     rapidShot: function () {

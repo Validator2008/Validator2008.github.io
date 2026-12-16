@@ -77,7 +77,11 @@ export const STORAGE_KEYS = {
 };
 
 // ── Rock materials: facet shading, seam and rim colours ──────────────────
-// facet: hue / saturation / lightness range (+ alpha) for the faceted body.
+// The look of each rock type; its gameplay is in TUNING.rocks.materials
+// (sim.js). Every type needs an entry here; lumpy types also need SURFACES.
+// facet: hue / saturation / lightness range (+ alpha) for the faceted body,
+// also used for debris shards. seam / spark: debris and chip colours.
+// dot: colour of the rock as a far dot in the cockpit view (optional).
 export const MATERIALS = {
   stone: {   // charcoal with amber mineral seams
     hue: 220, sat: 7, lMin: 22, lRange: 16, alpha: 1,
@@ -85,39 +89,75 @@ export const MATERIALS = {
     rim: 'rgba(175, 182, 196, 0.55)', ridge: 'rgba(150, 156, 170, 0.18)',
     spark: '#ffb347', crack: 'rgba(255, 225, 170, 0.9)'
   },
-  iron: {    // cool blued steel with rust seams; strong metallic contrast
-    hue: 212, sat: 16, lMin: 22, lRange: 28, alpha: 1,
-    seam: '#d9622f', seamGlow: 'rgba(170, 60, 25, 0.4)',
-    rim: 'rgba(196, 210, 230, 0.75)', ridge: 'rgba(210, 222, 240, 0.25)',
+  iron: {    // dark polished meteoritic iron, thumbprint dimples, rust spots
+    hue: 218, sat: 8, lMin: 16, lRange: 34, alpha: 1,
+    seam: '#c0562b', seamGlow: 'rgba(150, 60, 25, 0.4)',
+    rim: 'rgba(200, 208, 222, 0.75)', ridge: 'rgba(210, 222, 240, 0.25)',
     spark: '#ffd2a8', crack: 'rgba(255, 210, 180, 0.9)'
   },
-  copper: {  // reddish native copper with verdigris seams
-    hue: 16, sat: 48, lMin: 22, lRange: 22, alpha: 1,
+  copper: {  // bright salmon native copper, granular, malachite-green patches
+    hue: 14, sat: 62, lMin: 38, lRange: 26, alpha: 1,
     seam: '#46d6a8', seamGlow: 'rgba(40, 170, 130, 0.35)',
-    rim: 'rgba(238, 160, 120, 0.6)', ridge: 'rgba(255, 190, 150, 0.2)',
-    spark: '#7cf0c8', crack: 'rgba(200, 255, 235, 0.9)'
+    rim: 'rgba(250, 175, 140, 0.6)', ridge: 'rgba(255, 190, 150, 0.2)',
+    spark: '#ffc9a8', crack: 'rgba(200, 255, 235, 0.9)', dot: '#e8987a'
   },
-  diamond: { // pale ice-blue crystal, white seams and glints
-    hue: 192, sat: 70, lMin: 56, lRange: 30, alpha: 0.86,
+  diamond: { // aquamarine crystal, white seams and glints
+    hue: 190, sat: 66, lMin: 54, lRange: 30, alpha: 0.86,
     seam: '#ffffff', seamGlow: 'rgba(150, 230, 255, 0.55)',
     rim: 'rgba(225, 250, 255, 0.95)', ridge: 'rgba(255, 255, 255, 0.45)',
-    spark: '#e8fbff', crack: 'rgba(255, 255, 255, 0.95)'
+    spark: '#e8fbff', crack: 'rgba(255, 255, 255, 0.95)', dot: '#bff3ff'
+  },
+  uranium: { // dark ore lit from inside by a radioactive green glow
+    hue: 122, sat: 70, lMin: 14, lRange: 34, alpha: 1,
+    seam: '#5dff7a', seamGlow: 'rgba(60, 255, 100, 0.4)',
+    rim: 'rgba(120, 255, 140, 0.6)', ridge: 'rgba(160, 255, 170, 0.2)',
+    spark: '#c8ffc8', crack: 'rgba(200, 255, 200, 0.9)', dot: '#5dff7a'
+  },
+  obsidian: { // black volcanic glass split by violet lightning cracks
+    hue: 255, sat: 30, lMin: 6, lRange: 16, alpha: 1,
+    seam: '#b98cff', seamGlow: 'rgba(160, 100, 255, 0.4)',
+    rim: 'rgba(170, 140, 255, 0.55)', ridge: 'rgba(190, 170, 255, 0.2)',
+    spark: '#f2d8ff', crack: 'rgba(240, 220, 255, 0.9)', dot: '#a77bff'
   }
 };
 
-// Surface colours for the textured (non-crystal) rocks, in RGB 0–255.
-// base: average rock colour; dark/light: the noise range around it; patch:
-// a second mineral that shows through in blotches (rust, verdigris, dust);
-// vein: thin mineral seams; crater: how pronounced impact craters are;
-// sheen: strength of the metallic highlight drawn each frame.
+// Surface textures for the lumpy (non-crystal) rocks; colours in RGB 0–255.
+// dark/light: the noise range of the body; patch: a second mineral showing
+//   through in blotches (dust, rust, malachite), patchAmt its strength;
+// vein / veinGlow: thin mineral seams;
+// craters: count range; crater: depth; craterSize: radius scale (default 1);
+// speckle: share of bright grains; grain: per-pixel noise (default 0.08);
+// sheen: strength of the metallic or glassy highlight drawn each frame;
+// rim: outline colour (optional);
+// glow (optional): a self-lit layer drawn over the lighting, so the rock
+//   shines from inside.
+//   mode 'ore': glows through the body except where the noise is dark;
+//   mode 'bolts': branching lightning cracks.
+//   color / core: glow and hot-centre colours; alpha: strength;
+//   pulse: 'breathe' (slow swell) or 'flicker' (crackling surges);
+//   aura: a soft halo just outside the rock, as rgba with alpha left out.
 export const SURFACES = {
-  stone:  { dark: [44, 42, 42], light: [128, 121, 112], patch: [160, 136, 102], patchAmt: 0.3,
-            vein: 'rgba(255, 179, 71, 0.5)', veinGlow: 'rgba(224, 123, 26, 0.16)',
-            craters: [5, 9], crater: 1, speckle: 0.035, sheen: 0 },
-  iron:   { dark: [42, 48, 58], light: [128, 140, 156], patch: [138, 70, 38], patchAmt: 0.55,
-            vein: 'rgba(217, 98, 47, 0.45)', veinGlow: 'rgba(170, 60, 25, 0.16)',
-            craters: [3, 6], crater: 0.7, speckle: 0.012, sheen: 0.55 },
-  copper: { dark: [70, 34, 22], light: [196, 112, 72], patch: [62, 170, 132], patchAmt: 0.5,
-            vein: 'rgba(70, 214, 168, 0.45)', veinGlow: 'rgba(40, 170, 130, 0.16)',
-            craters: [3, 6], crater: 0.75, speckle: 0.01, sheen: 0.45 }
+  stone:    { dark: [44, 42, 42], light: [128, 121, 112], patch: [160, 136, 102], patchAmt: 0.3,
+              vein: 'rgba(255, 179, 71, 0.5)', veinGlow: 'rgba(224, 123, 26, 0.16)',
+              craters: [5, 9], crater: 1, speckle: 0.035, sheen: 0 },
+  iron:     { dark: [10, 11, 14], light: [96, 99, 106], patch: [110, 52, 28], patchAmt: 0.2,
+              vein: 'rgba(192, 86, 43, 0.3)', veinGlow: 'rgba(150, 60, 25, 0.1)',
+              craters: [12, 18], crater: 1.1, craterSize: 0.55, speckle: 0.004, grain: 0.05, sheen: 0.75,
+              rim: 'rgba(200, 208, 222, 0.28)' },
+  copper:   { dark: [124, 54, 38], light: [255, 172, 140], patch: [30, 88, 56], patchAmt: 0.5,
+              vein: 'rgba(110, 220, 170, 0.35)', veinGlow: 'rgba(40, 170, 130, 0.12)',
+              craters: [1, 3], crater: 0.4, speckle: 0.07, grain: 0.18, sheen: 0.5,
+              rim: 'rgba(250, 180, 150, 0.28)' },
+  uranium:  { dark: [6, 16, 8], light: [44, 84, 46], patch: [20, 40, 22], patchAmt: 0.35,
+              vein: 'rgba(120, 255, 140, 0.5)', veinGlow: 'rgba(60, 255, 100, 0.2)',
+              craters: [3, 5], crater: 0.8, speckle: 0.02, sheen: 0.2,
+              rim: 'rgba(120, 255, 140, 0.32)',
+              glow: { mode: 'ore', color: [40, 255, 80], core: [190, 255, 190], alpha: 0.85,
+                      pulse: 'breathe', aura: 'rgba(60, 255, 100' } },
+  obsidian: { dark: [4, 4, 10], light: [40, 40, 70], patch: [30, 50, 90], patchAmt: 0.25,
+              vein: 'rgba(0, 0, 0, 0)', veinGlow: 'rgba(0, 0, 0, 0)',
+              craters: [2, 4], crater: 0.5, speckle: 0.006, grain: 0.04, sheen: 1,
+              rim: 'rgba(170, 140, 255, 0.34)',
+              glow: { mode: 'bolts', color: [150, 90, 255], core: [255, 215, 250], alpha: 1,
+                      pulse: 'flicker', aura: 'rgba(130, 80, 255' } }
 };

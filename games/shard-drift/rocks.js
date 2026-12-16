@@ -48,7 +48,7 @@ export function bakeRockTexture(shape, material, seed, radius, texScale) {
   if (radius < 20) nCr = Math.max(1, Math.round(nCr / 3));
   for (var c = 0; c < nCr; c++) {
     var ca = rng() * Math.PI * 2, cd = Math.sqrt(rng()) * 0.72;
-    var cr = radius * (c === 0 ? 0.26 + rng() * 0.12 : 0.07 + rng() * 0.13);
+    var cr = radius * (c === 0 ? 0.26 + rng() * 0.12 : 0.07 + rng() * 0.13) * (surf.craterSize || 1);
     craters.push({ x: Math.cos(ca) * cd * shape.extentX, y: Math.sin(ca) * cd * shape.extentY, r: cr,
       depth: (0.5 + rng() * 0.5) * surf.crater });
   }
@@ -57,6 +57,9 @@ export function bakeRockTexture(shape, material, seed, radius, texScale) {
   raw.width = cw; raw.height = ch;
   var rc = raw.getContext('2d');
   var img = rc.createImageData(cw, ch), data = img.data;
+  var grainAmt = surf.grain != null ? surf.grain : 0.08;
+  var glow = surf.glow, ore = glow && glow.mode === 'ore';
+  var glowImg = ore ? rc.createImageData(cw, ch) : null, gdata = ore ? glowImg.data : null;
   var freq = 3.2 / radius;          // feature size scales with the rock
   var ox = rng() * 100, oy = rng() * 100;
   // Silhouette radius by angle, as a lookup table (cheaper than per pixel).
@@ -92,7 +95,7 @@ export function bakeRockTexture(shape, material, seed, radius, texScale) {
       // Edge darkening (the limb of a lumpy body) and grain.
       var limb = Math.sqrt(Math.max(0, 1 - Math.min(1, d) * Math.min(1, d)));
       var lum = (tone + shade) * (0.45 + 0.55 * Math.pow(limb, 0.6));
-      var grain = (rng() - 0.5) * 0.08;
+      var grain = (rng() - 0.5) * grainAmt;
       if (rng() < surf.speckle) grain += 0.35;
       lum = Math.max(0, lum + grain);
       var i4 = (py * cw + px) * 4;
@@ -102,6 +105,17 @@ export function bakeRockTexture(shape, material, seed, radius, texScale) {
         data[i4 + ch3] = col < 0 ? 0 : col > 255 ? 255 : col;
       }
       data[i4 + 3] = 255;
+      if (ore) {
+        // Glowing ore: bright wherever the broad noise is light, with dark
+        // rounded inclusions; brighter still towards the middle.
+        var gl = Math.min(1, Math.max(0, (n - 0.36) * 3.2)) * (0.55 + 0.45 * limb) * (0.85 + fine * 0.3);
+        var hot = gl * gl;
+        for (ch3 = 0; ch3 < 3; ch3++) {
+          var gc = glow.color[ch3] * gl + (glow.core[ch3] - glow.color[ch3]) * hot * 0.6;
+          gdata[i4 + ch3] = gc < 0 ? 0 : gc > 255 ? 255 : gc;
+        }
+        gdata[i4 + 3] = 255;
+      }
     }
   }
   rc.putImageData(img, 0, 0);
@@ -130,7 +144,68 @@ export function bakeRockTexture(shape, material, seed, radius, texScale) {
     tc.strokeStyle = surf.vein; tc.lineWidth = 0.6; tc.stroke();
   });
   tc.restore();
-  return { canvas: tex, hw: hw, hh: hh };
+  var glowTex = glow ? bakeGlow(shape, glow, glowImg, rng, radius, cw, ch, hw, hh, texScale) : null;
+  return { canvas: tex, glow: glowTex, hw: hw, hh: hh };
+}
+
+// The self-lit layer of a glowing rock, clipped to its silhouette: the ore
+// glow computed with the albedo, or branching lightning cracks. Drawn with
+// additive blending over the lit rock (see paintTexturedRock in game.js).
+function bakeGlow(shape, glow, glowImg, rng, radius, cw, ch, hw, hh, texScale) {
+  var cv = document.createElement('canvas');
+  cv.width = cw; cv.height = ch;
+  var g = cv.getContext('2d');
+  g.setTransform(texScale, 0, 0, texScale, hw * texScale, hh * texScale);
+  g.beginPath();
+  g.moveTo(shape.pts[0][0], shape.pts[0][1]);
+  for (var v = 1; v < shape.pts.length; v++) g.lineTo(shape.pts[v][0], shape.pts[v][1]);
+  g.closePath();
+  g.clip();
+  if (glowImg) {
+    var raw = document.createElement('canvas');
+    raw.width = cw; raw.height = ch;
+    raw.getContext('2d').putImageData(glowImg, 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(raw, 0, 0);
+    return cv;
+  }
+  // Lightning: a few main bolts from a hub near the middle out past the rim,
+  // each throwing off shorter forks; a wide soft stroke, then a hot core.
+  var bolts = [];
+  function bolt(x, y, ang, len, w, depth) {
+    var pts = [[x, y]], steps = Math.max(3, Math.round(len / (radius * 0.12)));
+    for (var i = 1; i <= steps; i++) {
+      ang += (rng() - 0.5) * 0.9;
+      x += Math.cos(ang) * len / steps;
+      y += Math.sin(ang) * len / steps;
+      pts.push([x, y]);
+      if (depth < 2 && i < steps && rng() < 0.32) {
+        bolt(x, y, ang + (rng() < 0.5 ? -1 : 1) * (0.5 + rng() * 0.7),
+          len * (0.3 + rng() * 0.3), w * 0.6, depth + 1);
+      }
+    }
+    bolts.push({ pts: pts, w: w });
+  }
+  var hx = (rng() - 0.5) * radius * 0.5, hy = (rng() - 0.5) * radius * 0.5;
+  var main = radius < 20 ? 2 : 3 + Math.floor(rng() * 2), a0 = rng() * Math.PI * 2;
+  for (var m = 0; m < main; m++) {
+    bolt(hx, hy, a0 + m * Math.PI * 2 / main + (rng() - 0.5) * 0.8, radius * (1 + rng() * 0.3),
+      Math.max(0.9, radius * 0.045), 0);
+  }
+  var col = glow.color, core = glow.core;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  [[3.2, 'rgba(' + col + ', 0.22)'], [1.6, 'rgba(' + col + ', 0.7)'], [0.55, 'rgba(' + core + ', 1)']]
+    .forEach(function (pass) {
+      g.strokeStyle = pass[1];
+      bolts.forEach(function (b) {
+        g.lineWidth = b.w * pass[0];
+        g.beginPath();
+        g.moveTo(b.pts[0][0], b.pts[0][1]);
+        for (var i = 1; i < b.pts.length; i++) g.lineTo(b.pts[i][0], b.pts[i][1]);
+        g.stroke();
+      });
+    });
+  return cv;
 }
 
 // Lumpy silhouette: a smooth radius function from a few random harmonics,
@@ -194,8 +269,8 @@ export function makeLumpyShape(size, seed, radius, mat) {
 }
 
 // ── Rock artwork ─────────────────────────────────────────────────────────
-// Stone, iron and copper rocks are lumpy bodies with a baked surface
-// texture; diamonds are faceted crystals drawn as vectors.
+// Every type but diamond is a lumpy body with a baked surface texture;
+// diamonds are faceted crystals drawn as vectors.
 export function makeRockShape(size, seed, radius, material) {
   var mat = MATERIALS[material] || MATERIALS.stone;
   var rng = Sim.mulberry32(seed);
