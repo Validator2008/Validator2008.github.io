@@ -252,7 +252,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 #### Kinetic halo
 
 - **Pick it up:** fly into it. **Three small diamonds** start orbiting your ship, evenly spaced on a close orbit (radius 36, just outside the electric shield), at **one revolution every 2 seconds**. A crystalline chime plays, and the score bar shows **Halo ◆◆◆**.
-- **What it does:** when a diamond touches a rock, it delivers **one hit** to that rock, exactly like a shot, and disappears with a glassy clink.
+- **What it does:** when a diamond touches a rock, it delivers **one hit** to that rock, exactly like a shot, and shatters with a sharp crystal-breaking sound: a crack, a burst of glassy shards and a few fragments tinkling away.
   - The hit scores with the streak and fills the repair meter. It splits the rock, or only chips a diamond rock.
   - The other diamonds keep orbiting in their places, so a halo can hit up to three rocks in total. Each diamond hits one rock, and a rock is hit by at most one diamond at a time.
   - It only hits rocks. It ignores the alien, buoys and pickups.
@@ -445,7 +445,7 @@ The design rests on a **strict split between rules and presentation**:
 | `missilesLost` | unlaunched missiles are removed (ship lost) | (HUD reads state directly) |
 | `rapidFireEnd` | rapid fire runs out or the ship is lost (`reason`) | power-down sound and announcement (when it runs out) |
 | `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle (`kind` is `electric` or `halo`) | chime, "SHIELD" popup plus "+1,000", or "+1,000" alone for a duplicate (`points`), announcement |
-| `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", clink and sparks, fade |
+| `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", crystal shatter and sparks, fade |
 | `shieldAbsorbed` | a shield took a hit | *bzzzzt*, electric sparks, small shake, announcement |
 | `gameOver` | the run ends | Run over screen |
 

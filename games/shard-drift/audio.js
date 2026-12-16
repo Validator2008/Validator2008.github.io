@@ -536,10 +536,20 @@ export function createAudio(initiallyMuted) {
     haloHit: function () {
       if (!live()) return;
       var t = ctx.currentTime;
-      // Bright glassy "clink" on top of the rock impact.
-      tone(t, 'triangle', 3200, 2400, 0.12, 0.12);
-      tone(t, 'sine', 4800, 4100, 0.05, 0.08);
-      noiseBurst(t, 'highpass', 4000, 1, 0.12, 0.08);
+      // The halo diamond shattering, on top of the rock impact: a sharp
+      // crack, a burst of glassy shards (inharmonic pings at random pitches,
+      // close together), then a few fragments tinkling away.
+      noiseBurst(t, 'highpass', 3000, 0.8, 0.42, 0.03);           // crack
+      noiseBurst(t + 0.004, 'bandpass', 3400, 1.6, 0.2, 0.12);     // glassy crunch
+      tone(t, 'triangle', 2900, 1900, 0.1, 0.06);
+      for (var i = 0; i < 7; i++) {                                // shards
+        var f = 2100 + Math.random() * 2600;
+        tone(t + 0.006 + i * 0.014 + Math.random() * 0.01, 'sine', f, f * 0.985, 0.055, 0.07 + Math.random() * 0.1);
+      }
+      for (var j = 0; j < 4; j++) {                                // falling fragments
+        var g = 2600 + Math.random() * 1800;
+        tone(t + 0.14 + j * 0.05 + Math.random() * 0.03, 'sine', g, g, 0.03 - j * 0.005, 0.06);
+      }
     },
     shieldUp: function () {
       if (!live()) return;
