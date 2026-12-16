@@ -151,12 +151,12 @@
         sightCone: 0.42,      // rad either side of the ship's nose that counts as being looked at
         hideTime: 0.5,        // seconds out of sight before it stops running
         rethink: 0.35,        // seconds between choices of where to go
-        fireRange: 0.25,      // × arena width (240): fires from this distance or closer
-        keepAway: 0.5,        // × fireRange: backs off if closer than this
-        ambushDistance: 0.8,  // × fireRange behind the ship's tail: where it heads
+        fireRange: 400,       // units: fires from this distance or closer (with a clear line of fire)
+        keepAway: 120,        // units: backs off if closer than this
+        ambushDistance: 192,  // units behind the ship's tail: where it heads
         coverGap: 14,         // extra distance behind a rock's edge when hiding
         chargeTime: 0.35,     // seconds its guns glow before a bolt leaves
-        firstShotDelay: 2.5,  // seconds after it appears before it may charge
+        firstShotDelay: 1.2,  // seconds after it appears before it may charge
         cooldown: 1.6,        // seconds between bolts
         shots: 2,             // bolts it fires before leaving (if none kills)
         weave: 0.45,          // rad of side-to-side weave while sneaking
@@ -168,7 +168,7 @@
       bolt: {
         speed: 210,           // u/s
         radius: 4,
-        life: 2.4             // seconds before it fizzles out
+        life: 3               // seconds before it fizzles out (reaches past fireRange)
       }
     },
 
@@ -958,7 +958,7 @@
 
   function chooseWaypoint(state, a, S, f) {
     var sc = TUNING.alien.stalk, A = { x: a.x, y: a.y }, m = a.radius + 6;
-    var range = sc.fireRange * W, covers = coverPoints(state, a, S), best = null, bestScore = Infinity, i, sc2;
+    var range = sc.fireRange, covers = coverPoints(state, a, S), best = null, bestScore = Infinity, i, sc2;
     if (a.mode === 'evade') {
       for (i = 0; i < covers.length; i++) {
         sc2 = dist(A, covers[i]);
@@ -972,13 +972,13 @@
     }
     // Sneak: head for the ambush point behind the ship's tail, by way of a
     // rock when the direct route would be seen.
-    var B = clampIn({ x: S.x - f.x * range * sc.ambushDistance, y: S.y - f.y * range * sc.ambushDistance }, m);
+    var B = clampIn({ x: S.x - f.x * sc.ambushDistance, y: S.y - f.y * sc.ambushDistance }, m);
     best = B;
     bestScore = dist(A, B) + 140 * exposure(state, a, S, f, A, B);
     var here = dist(A, S);
     for (i = 0; i < covers.length; i++) {
       var c = covers[i], cs = dist(c, S);
-      if (cs > here - 20 || cs < range * sc.keepAway) continue; // only cover that gets it closer
+      if (cs > here - 20 || cs < sc.keepAway) continue; // only cover that gets it closer
       sc2 = dist(A, c) + 0.8 * dist(c, B) + 140 * exposure(state, a, S, f, A, c);
       if (sc2 < bestScore) { bestScore = sc2; best = c; }
     }
@@ -1061,7 +1061,7 @@
     if (!s.alive || a.age > a.maxLifetime) stalkerLeave(state, a);
 
     var S = nearTo(a, s.x, s.y), f = { x: Math.cos(s.angle), y: Math.sin(s.angle) };
-    var A = { x: a.x, y: a.y }, toShip = dist(A, S), range = sc.fireRange * W;
+    var A = { x: a.x, y: a.y }, toShip = dist(A, S), range = sc.fireRange;
     var want, speed;
 
     if (a.mode === 'leave') {
@@ -1106,7 +1106,7 @@
     }
     var sp = a.mode === 'leave' ? speed : speed * Math.min(1, n / 40);
     var dvx = ux * sp, dvy = uy * sp;
-    if (a.mode !== 'leave' && toShip < range * sc.keepAway && toShip > 0.01) {
+    if (a.mode !== 'leave' && toShip < sc.keepAway && toShip > 0.01) {
       // Too close: back off.
       dvx += (A.x - S.x) / toShip * speed;
       dvy += (A.y - S.y) / toShip * speed;
@@ -1123,7 +1123,7 @@
     }
 
     // Facing: at the ship while hunting near it or charging, else where it flies.
-    var face = (a.mode === 'stalk' && toShip < range * 1.6) || a.charge > 0
+    var face = (a.mode === 'stalk' && toShip < range + 120) || a.charge > 0
       ? Math.atan2(S.y - a.y, S.x - a.x) : Math.atan2(a.vy, a.vx);
     var diff = Math.atan2(Math.sin(face - a.heading), Math.cos(face - a.heading)), tr = 7 * dt;
     a.heading += Math.max(-tr, Math.min(tr, diff));

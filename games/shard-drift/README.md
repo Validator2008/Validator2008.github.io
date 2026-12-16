@@ -201,16 +201,16 @@ The Hunter doesn't fly past: it hunts you.
   - It weaves rather than flying straight.
   - It hops between medium and large rocks that hide it from your nose.
 - **Being looked at:** if you turn your nose towards it (within about 24° either side) with no rock in between, it breaks off and runs for the nearest rock to hide behind. With no rock nearby, it dodges sideways out of your sight. It stays hidden for half a second before it starts stalking again.
-- **Firing:** when it's within **25% of the arena's width** (240 units) and you aren't looking at it:
+- **Firing:** when it's within **400 units** of you, has a clear line of fire, and you aren't looking at it:
   1. **Charge:** its pincers glow and a plasma orb swells between them for about a third of a second, with a rising whine.
   2. **Shot:** it fires a red **bolt**. The bolt doesn't aim where you are. It aims where your drift will carry you, so **if you do nothing, it hits you**.
-  - It only fires with a clear line of fire (no rock between it and you), never in the first 2.5 seconds after it appears, and with at least 1.6 seconds between bolts.
+  - A clear line of fire means no rock between it and you, or between it and where you're drifting. It never fires in its first 1.2 seconds after appearing, and waits at least 1.6 seconds between bolts.
 - **Defending against a bolt:**
   - **Electric shield:** absorbs it, like any other hit.
   - **Kinetic halo:** a diamond that touches the bolt destroys it and is used up. The diamonds orbit, so a bolt can slip between them.
   - **Homing missiles:** a bolt in flight is a missile's first target, even ahead of the alien. A missile launched as the bolt leaves intercepts it.
   - **Rocks:** a rock in its way stops the bolt. The rock isn't harmed.
-  - **Dodging:** thrust or turn away, and the bolt misses and fizzles out after 2.4 seconds.
+  - **Dodging:** thrust or turn away, and the bolt misses and fizzles out after 3 seconds.
   - Your own shots pass through bolts.
 - **Leaving:** it withdraws by the nearest edge (announced) when any of these happens:
   - it has fired **two bolts** and neither cost you a life (a bolt the shield absorbs counts as a miss);
@@ -772,9 +772,9 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s ÷ dwell |
 | Alien | max lifetime | 25 s × dwell |
 | Hunter | speed sneaking / running / leaving | 95 / 170 / 150 u/s (× wave scale) |
-| Hunter | fire range / keep-away / sight cone | 0.25 × width (240) / half the range / ±0.42 rad |
-| Hunter | charge / first-shot delay / cooldown / shots | 0.35 s / 2.5 s / 1.6 s / 2 |
-| Hunter bolt | speed / radius / life | 210 u/s / 4 / 2.4 s |
+| Hunter | fire range / keep-away / ambush point / sight cone | 400 / 120 / 192 behind your tail / ±0.42 rad |
+| Hunter | charge / first-shot delay / cooldown / shots | 0.35 s / 1.2 s / 1.6 s / 2 |
+| Hunter bolt | speed / radius / life | 210 u/s / 4 / 3 s |
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
 | Buoy | kinds (weights) | nuke 1 / rapid fire 1 / missiles 1 |
