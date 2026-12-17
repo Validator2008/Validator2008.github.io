@@ -442,7 +442,7 @@ export function createCockpit(opts) {
       case 'pickup': {
         var dotColor = it.kind === 'rock' ? ((MATERIALS[o.material] || {}).dot || DOT.rock)
           : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : COLORS.buoyLight)
-          : it.kind === 'alien' ? ((ALIEN_LOOKS[o.type] || {}).dot || DOT.alien)
+          : it.kind === 'alien' ? ((o.cargo && (ALIEN_LOOKS[o.type] || {}).loaded || ALIEN_LOOKS[o.type] || {}).dot || DOT.alien)
           : it.kind === 'bolt' ? '#ff4b5a'
           : it.kind === 'cloud' ? COLORS.cloudSpeck
           : it.kind === 'pickup' && o.kind === 'halo' ? COLORS.halo : DOT[it.kind];

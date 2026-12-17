@@ -30,7 +30,7 @@ import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState } from './nuke.js';
 import { createSky } from './sky.js';
-import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt } from './aliens.js';
+import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintTractorBeam } from './aliens.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -913,12 +913,29 @@ export function mount(root) {
           if (e.reason === 'missile') announce('Missile intercepted the bolt.');
           else if (e.reason === 'halo') announce('Halo blocked the bolt.');
           break;
+        case 'tractorBeam':
+          audio.tractor();
+          announce('Scavenger is stealing the ' + buoyName(e.kind) + ' buoy!');
+          break;
+        case 'buoyStolen':
+          audio.stolen();
+          sparks(e.x, e.y, 10, '#ff4838');
+          popups.push({ x: e.x, y: e.y, t: 0, text: 'STOLEN' });
+          announce('Scavenger stole the ' + buoyName(e.kind) + ' buoy. Shoot it down to get it back.');
+          break;
+        case 'alienLeft':
+          if (e.cargo) announce('The Scavenger escaped with the ' + buoyName(e.cargo) + ' buoy.');
+          break;
+        case 'tractorLost':
+          audio.tractorStop();
+          break;
         case 'alienLeaving':
           announce('Alien ' + alienLook(e.alienType).name + ' is withdrawing.');
           break;
         case 'alienDestroyed':
           audio.alienDestroyed();
-          burst(e.x, e.y, e.vx, e.vy, FX.debris.alien, 'alien', e.alienType);
+          burst(e.x, e.y, e.vx, e.vy, FX.debris.alien, 'alien', currentLook(e.alienType, e.cargo));
+          if (e.cargo) announce('Scavenger down. The stolen ' + buoyName(e.cargo) + ' buoy is free again.');
           if (e.points) {
             popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
             announce('Alien ' + alienLook(e.alienType).name + ' destroyed. ' + e.points + ' bonus points.');
@@ -979,7 +996,9 @@ export function mount(root) {
       var color;
       if (kind === 'alien') {
         // A buoy blast has no type and keeps the violet buoy colours.
-        var look = material ? alienLook(material) : { body: COLORS.alien, core: COLORS.alienCore, light: COLORS.alienLight };
+        // material is the alien type, or a look object (a loaded Scavenger).
+        var look = typeof material === 'object' ? material
+          : material ? alienLook(material) : { body: COLORS.alien, core: COLORS.alienCore, light: COLORS.alienLight };
         color = isShard ? look.body : (Math.random() < 0.5 ? look.core : look.light);
       }
       else if (kind === 'ship') color = isShard ? COLORS.copper : (Math.random() < 0.5 ? COLORS.cyan : COLORS.copperLight);
@@ -1093,7 +1112,7 @@ export function mount(root) {
         y: a.y - Math.sin(a.heading) * 10 + (Math.random() - 0.5) * 6,
         vx: -a.vx * 0.2, vy: -a.vy * 0.2,
         life: 0.45, max: 0.45, size: 1.8, shard: false, exhaust: true,
-        rot: 0, spin: 0, color: alienLook(a.type).dot, drag: 2
+        rot: 0, spin: 0, color: currentLook(a.type, a.cargo).dot, drag: 2
       });
     }
   }
@@ -2111,9 +2130,25 @@ export function mount(root) {
   function drawAlien(a) {
     ctx.save();
     ctx.translate(a.x, a.y);
+    if (a.mode === 'beam' && a.beamId != null) {
+      var b = run.buoys.filter(function (o) { return o.id === a.beamId && !o.dead; })[0];
+      if (b) paintTractorBeam(ctx, Sim.wrapDelta(b.x - a.x, W), Sim.wrapDelta(b.y - a.y, H), performance.now() / 1000, reducedMotion);
+    }
     paintAlien(a);
     ctx.restore();
   }
+
+  // An alien's colours; a Scavenger with a stolen buoy aboard turns red.
+  function currentLook(type, cargo) {
+    var look = alienLook(type);
+    if (!cargo || !look.loaded) return look;
+    var out = {}, k;
+    for (k in look) out[k] = look[k];
+    for (k in look.loaded) out[k] = look.loaded[k];
+    return out;
+  }
+
+  function buoyName(kind) { return kind === 'rapid' ? 'rapid-fire' : kind === 'missiles' ? 'missile' : 'nuke'; }
 
   // The alien at the origin.
   function paintAlien(a) {

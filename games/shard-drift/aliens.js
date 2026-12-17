@@ -326,18 +326,33 @@ function paintSaboteur(g, a, t, rm) {
 }
 
 // ── Scavenger: a chrome saucer with a glass dome, a green pilot and claws ──
+// The Scavenger's two colour schemes: greenish yellow while empty, dark red
+// with a stolen buoy aboard (a.load blends between them, 0..1).
+var SCAV = {
+  empty:  { glow: [200, 240, 60], rim: [205, 245, 70], port: [214, 255, 74], claw: [138, 146, 96], tip: [226, 236, 170],
+            disc0: [232, 238, 196], disc1: [150, 158, 92], disc2: [50, 54, 30], beacon: [220, 255, 80] },
+  loaded: { glow: [200, 30, 30], rim: [255, 64, 48], port: [255, 72, 56], claw: [110, 40, 40], tip: [220, 120, 110],
+            disc0: [200, 96, 96], disc1: [120, 26, 26], disc2: [40, 6, 6], beacon: [255, 60, 40] }
+};
+function scavColor(key, k, alpha) {
+  var c0 = SCAV.empty[key], c1 = SCAV.loaded[key];
+  var c = [0, 1, 2].map(function (i) { return Math.round(c0[i] + (c1[i] - c0[i]) * k); });
+  return alpha == null ? 'rgb(' + c.join(',') + ')' : 'rgba(' + c.join(',') + ',' + alpha + ')';
+}
+
 function paintScavenger(g, a, t, rm) {
-  glow(g, 4, 27, '70, 230, 255', 0.26);
+  var k = a.load || 0;
+  glow(g, 4, 27, scavColor('glow', k).slice(4, -1), 0.26 + 0.14 * k);
   g.rotate(a.heading);
-  // Claw arms reaching out either side.
+  // Claw arms reaching out either side (clamped shut on a stolen buoy).
   g.lineCap = 'round';
-  var reach = rm ? 0 : Math.sin(t * 2.4) * 1.2;
+  var reach = rm ? 0 : Math.sin(t * 2.4) * 1.2 * (1 - k);
   [-1, 1].forEach(function (s) {
-    var hx = 5 + reach, hy = s * 19.5;
-    g.strokeStyle = '#7a808d';
+    var hx = 5 + reach, hy = s * (19.5 - 4 * k);
+    g.strokeStyle = scavColor('claw', k);
     g.lineWidth = 1.8;
     g.beginPath(); g.moveTo(-1, s * 12); g.lineTo(1.5, s * 16.5); g.lineTo(hx, hy); g.stroke();
-    g.strokeStyle = '#c4cad6';
+    g.strokeStyle = scavColor('tip', k);
     g.lineWidth = 1.1;
     g.beginPath();
     g.moveTo(hx, hy); g.lineTo(hx + 3, hy - s * 0.6);
@@ -346,20 +361,20 @@ function paintScavenger(g, a, t, rm) {
   });
   // Disc.
   var disc = g.createRadialGradient(-4, -4, 2, 0, 0, 14.5);
-  disc.addColorStop(0, '#d9dde6');
-  disc.addColorStop(0.6, '#7d8391');
-  disc.addColorStop(1, '#32363f');
+  disc.addColorStop(0, scavColor('disc0', k));
+  disc.addColorStop(0.6, scavColor('disc1', k));
+  disc.addColorStop(1, scavColor('disc2', k));
   g.fillStyle = disc;
   circle(g, 0, 0, 14.5); g.fill();
   g.strokeStyle = '#1f2228';
   g.lineWidth = 1;
   g.stroke();
-  // Cyan rim band and portholes, turning.
-  g.strokeStyle = 'rgba(80, 230, 255, 0.9)';
+  // Rim band and portholes, turning.
+  g.strokeStyle = scavColor('rim', k, 0.9);
   g.lineWidth = 1.2;
   circle(g, 0, 0, 9.6); g.stroke();
   var spin = rm ? 0 : a.age * 1.8;
-  g.fillStyle = '#5cf0ff';
+  g.fillStyle = scavColor('port', k);
   for (var i = 0; i < 8; i++) {
     var an = spin + i * TAU / 8;
     circle(g, Math.cos(an) * 12.3, Math.sin(an) * 12.3, 1.35); g.fill();
@@ -382,9 +397,44 @@ function paintScavenger(g, a, t, rm) {
   g.lineWidth = 0.8;
   g.beginPath(); g.arc(0, 0, 6.3, 3.6, 4.6); g.stroke();
   // Antenna tip.
-  var beacon = rm ? 1 : 0.5 + 0.5 * Math.sin(t * 6);
-  g.fillStyle = 'rgba(90, 220, 255,' + beacon + ')';
+  var beacon = rm ? 1 : 0.5 + 0.5 * Math.sin(t * (6 + 6 * k));
+  g.fillStyle = scavColor('beacon', k, beacon);
   circle(g, -1.5, -1.5, 0.9); g.fill();
+}
+
+// The tractor beam from a Scavenger at the origin to a buoy at (dx, dy): a
+// widening cone of light with rings running back towards the ship, and a
+// glow wrapped round the buoy.
+export function paintTractorBeam(g, dx, dy, t, rm) {
+  var d = Math.sqrt(dx * dx + dy * dy) || 1, ang = Math.atan2(dy, dx);
+  g.save();
+  g.rotate(ang);
+  g.globalCompositeOperation = 'lighter';
+  var cone = g.createLinearGradient(0, 0, d, 0);
+  cone.addColorStop(0, 'rgba(214, 255, 74, 0.55)');
+  cone.addColorStop(1, 'rgba(214, 255, 74, 0.18)');
+  g.fillStyle = cone;
+  g.beginPath();
+  g.moveTo(8, -3); g.lineTo(d, -15); g.lineTo(d, 15); g.lineTo(8, 3); g.closePath();
+  g.fill();
+  // Rings drifting inwards.
+  g.strokeStyle = 'rgba(230, 255, 140, 0.7)';
+  g.lineWidth = 1.2;
+  for (var i = 0; i < 4; i++) {
+    var u = rm ? (i + 0.5) / 4 : 1 - (((t * 1.6) + i / 4) % 1);
+    var x = 8 + (d - 8) * u, h = 3 + 12 * u;
+    g.globalAlpha = 0.3 + 0.7 * u;
+    g.beginPath(); g.ellipse(x, 0, 1.6 + 2 * u, h, 0, 0, TAU); g.stroke();
+  }
+  g.globalAlpha = 1;
+  // Glow round the buoy.
+  var pulse = rm ? 1 : 0.8 + 0.2 * Math.sin(t * 9);
+  var wrap = g.createRadialGradient(d, 0, 6, d, 0, 26);
+  wrap.addColorStop(0, 'rgba(230, 255, 120, ' + (0.5 * pulse) + ')');
+  wrap.addColorStop(1, 'rgba(214, 255, 74, 0)');
+  g.fillStyle = wrap;
+  circle(g, d, 0, 26); g.fill();
+  g.restore();
 }
 
 // Colours: body/light/core feed debris and trail; dot is the cockpit's far
@@ -394,7 +444,9 @@ export const ALIEN_LOOKS = {
   hunter:    { name: 'Hunter',    body: '#1b1b21', light: '#ff5a66', core: '#ff2b3a', dot: '#ff4b5a', paint: paintHunter },
   phantom:   { name: 'Phantom',   body: '#b57bff', light: '#f1d8ff', core: '#ff9cff', dot: '#c48bff', paint: paintPhantom },
   saboteur:  { name: 'Saboteur',  body: '#f4a12a', light: '#ffd27a', core: '#50ff6e', dot: '#ffae3a', paint: paintSaboteur },
-  scavenger: { name: 'Scavenger', body: '#8a909c', light: '#5cf0ff', core: '#7dff4a', dot: '#5cf0ff', paint: paintScavenger }
+  scavenger: { name: 'Scavenger', body: '#8a909c', light: '#d6ff4a', core: '#7dff4a', dot: '#d6ff4a', paint: paintScavenger,
+               // With a stolen buoy aboard (debris, trail and cockpit dot).
+               loaded: { body: '#6e1a1a', light: '#ff4838', core: '#ff2a1a', dot: '#ff4838' } }
 };
 
 export function alienLook(type) {

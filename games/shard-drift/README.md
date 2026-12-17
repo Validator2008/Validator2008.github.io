@@ -193,7 +193,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - The first one comes 6–14 seconds into a wave, then again 12–24 seconds after the previous one leaves or is destroyed.
   - Only one is on screen at a time.
   - None appear while your ship is down or between waves.
-- **Five types:** each appearance is one of five ships, picked at random with equal odds. The **Hunter** has its own behaviour (below). The other four behave the same and differ only in look:
+- **Five types:** each appearance is one of five ships, picked at random with equal odds. The **Hunter** and the **Scavenger** have their own behaviour (below). The other three behave the same and differ only in look:
 
   | Type | Look |
   |---|---|
@@ -201,15 +201,26 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   | **Hunter** | a black dagger hull with pincer blades, serrated swept wings, red slit eyes and twin exhausts; it always turns to face you |
   | **Phantom** | a glowing violet dart with a forked tail that wavers like a mirage |
   | **Saboteur** | an orange four-armed cross round a domed hub with red marks and green eyes, slowly spinning |
-  | **Scavenger** | a chrome saucer with a glass dome, a green pilot, turning cyan portholes and two claw arms |
+  | **Scavenger** | a saucer with a glass dome, a green pilot, turning greenish-yellow portholes and two claw arms; dark red while it carries a stolen buoy |
 
   Its debris, engine trail and far dot in the cockpit take the ship's colours, and the announcement names the type ("Alien Hunter incoming.").
-- **Movement (all but the Hunter):** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
+- **Movement (all but the Hunter, and a Scavenger with a buoy to steal):** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
   - It flies at half the speed of the smallest rock fragments (including the per-wave speed increase), so a typical crossing takes about 16 seconds.
   - It doesn't wrap: once it leaves the arena, it's gone.
 - **Shooting it:** a single shot destroys it for a flat **+1,000** points. The streak doesn't multiply this bonus, and it doesn't extend the streak.
 - **Being rammed:** you lose a life and the alien is destroyed without points.
 - **Buoy drop:** however it's destroyed, the alien leaves a **buoy** where it was.
+
+#### The Scavenger
+
+The Scavenger steals buoys.
+
+- **Going for a buoy:** if any buoy is in the arena, it flies straight to the closest one (at 100 u/s). With none, it flies across like the others, and if the buoy it was after disappears, it goes back to flying across.
+- **Tractor beam:** from **68 units** (twice its size), it stops and hovers. A beam of greenish-yellow light reaches out, wraps the buoy in a pulsing glow and reels it in at 70 u/s, with a warbling, rising hum. The buoy's timer keeps running while it's pulled.
+  - **Snatch it back:** fly into the buoy while it's being pulled and it's yours, as usual. Shooting it sets it off as usual too, and its blast reaches the Scavenger.
+- **Stolen:** when the buoy is 18 units away, it's taken aboard with a sucking blip and a mocking two-note. "STOLEN" pops up, and over 0.4 s the hull turns **dark red** and the claws close. The buoy's timer stops while it's aboard.
+- **Running away:** it then flies straight away from your ship at 150 u/s and leaves the arena with the buoy, which is lost.
+- **Shooting it down with a buoy aboard:** it drops **two buoys** side by side: the one it stole (with the time it had left, but at least 8 seconds) and the usual random one. Shot down empty, it drops just the usual one. Ramming it drops them too, without the points.
 
 #### The Hunter
 
@@ -500,11 +511,14 @@ The design rests on a **strict split between rules and presentation**:
 | `shipDestroyed` / `respawn` / `respawnBlocked` | life lost / ship back / no safe point yet | explosion, chime, announcement |
 | `lifeGained` / `repairBonus` | the repair meter fills (below / at the lives cap) | fanfare or bonus jingle, "EXTRA LIFE" or "+2,000" popup, green HUD glow, announcement |
 | `repairLost` | a lost life drains the repair meter | red flash on the meter |
-| `alienSpawn` / `alienDestroyed` / `alienLeft` | alien ship lifecycle (`alienType` names the type) | hum, burst in the type's colours, "+1,000" popup, announcement naming the type |
+| `alienSpawn` / `alienDestroyed` / `alienLeft` | alien ship lifecycle (`alienType` names the type; `cargo` is the kind of a buoy a Scavenger had aboard) | hum, burst in the type's colours, "+1,000" popup, announcement naming the type |
 | `alienSpawn` (Hunter) | the Hunter appears | radio alert and spoken "Warning. Hunter inbound." |
 | `alienCharge` / `boltFired` | the Hunter charges / fires a bolt | rising whine / plasma snap, sparks, announcement |
 | `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
 | `alienLeaving` | a stalker starts withdrawing | announcement |
+| `tractorBeam` / `tractorLost` | a Scavenger starts pulling a buoy (`buoyId`, `kind`) / the buoy it pulled is gone | tractor hum and announcement / hum stops |
+| `buoyStolen` | a Scavenger takes a buoy aboard | sucking blip, "STOLEN" popup, red sparks, announcement |
+
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid` or `missiles`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE" or "HOMING MISSILES" popup plus "+2,000" (`points`; `full` when missiles were already full), blast effects |
 | `nuke` | a nuke is used | flash, fireball, fire ring and embers, sound, announcement |
 | `missileLaunch` / `missileBoost` | a missile is pushed out / its engine ignites | air hiss and puff / rocket roar |
@@ -754,7 +768,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   | `weaveAmplitude` | 0.75 | radians either side of its course |
   | `weaveFrequency` / `courseDrift` | 1.7 / 0.08 | weave and course bend in rad/s, at dwell 1 |
   | `maxLifetime` | 25 | safety-net lifetime in seconds at dwell 1 (a stalker withdraws instead of vanishing) |
-  | `behavior` | `'flyby'` | how it moves and fights: `'flyby'` weaves across once; `'stalk'` hunts the ship and fires bolts, using `TUNING.alien.stalk` and `TUNING.alien.bolt` (the Hunter: `{ behavior: 'stalk', dwell: 1, maxLifetime: 45 }`) |
+  | `behavior` | `'flyby'` | how it moves and fights: `'flyby'` weaves across once; `'stalk'` hunts the ship and fires bolts, using `TUNING.alien.stalk` and `TUNING.alien.bolt` (the Hunter: `{ behavior: 'stalk', dwell: 1, maxLifetime: 45 }`); `'scavenge'` steals buoys, using `TUNING.alien.scavenge` (the Scavenger), and flies by when there is none |
 
   - **Give a type a new quality:** add the field to `typeDefaults` with a value that changes nothing, copy it onto the alien in `spawnAlien()` (or read it through `alienDef(a.type)`), use it where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.alien.types` and a matching entry with a painter to `ALIEN_LOOKS`.
@@ -798,7 +812,10 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Repair | lives cap / bonus for a full meter at the cap | 5 / 2,000 (flat) |
 | Streak | window / step / max | 2.0 s / +1 / ×3 |
 | Alien | from wave / first delay / repeat delay | 3 / 6–14 s / 12–24 s |
-| Alien | types | architect, hunter, phantom, saboteur, scavenger (equal weight, same settings) |
+| Alien | types | architect, hunter, phantom, saboteur, scavenger (equal weight) |
+| Scavenger | speed / flee speed / beam range / pull speed / capture distance | 100 / 150 u/s / 68 / 70 u/s / 18 |
+| Scavenger | stolen buoy: minimum time left when dropped / spacing of the two drops | 8 s / 16 either side |
+
 | Alien | speed / dwell / hit radius / points | small-rock range × wave scale ÷ dwell / 2 / 14 / 1,000 (flat) |
 | Alien | weave amplitude / frequency | 0.75 rad / 1.7 rad/s ÷ dwell |
 | Alien | max lifetime | 25 s × dwell |

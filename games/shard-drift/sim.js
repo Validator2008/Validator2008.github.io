@@ -132,6 +132,7 @@
         maxLifetime: 25,      // safety net if it lingers (seconds at dwell 1)
         // How it moves and fights: 'flyby' weaves across once and leaves;
         // 'stalk' hunts the ship and fires bolts (settings in alien.stalk).
+        // 'scavenge' steals buoys (settings in alien.scavenge).
         behavior: 'flyby'
       },
       types: {
@@ -139,7 +140,7 @@
         hunter:    { behavior: 'stalk', dwell: 1, maxLifetime: 45 },
         phantom:   {},
         saboteur:  {},
-        scavenger: {}
+        scavenger: { behavior: 'scavenge' }
       },
 
       // Stalk behaviour (the Hunter). It sneaks up on the ship from behind,
@@ -174,6 +175,23 @@
         speed: 210,           // u/s
         radius: 4,
         life: 3               // seconds before it fizzles out (reaches past fireRange)
+      },
+
+      // Scavenge behaviour (the Scavenger). It flies to the closest buoy;
+      // within beamRange (twice its size) it hovers and its tractor beam
+      // pulls the buoy in. With the buoy aboard it runs away from the ship
+      // and leaves with it. Shot down with a buoy aboard, it drops that buoy
+      // plus the usual random one. With no buoy to steal it flies by.
+      scavenge: {
+        speed: 100,           // u/s towards a buoy
+        fleeSpeed: 150,       // u/s running away with one
+        accel: 240,           // u/s² steering
+        beamRange: 68,        // tractor beam reach (2 × its 34-unit size), centre to centre
+        pullSpeed: 70,        // u/s the beam drags the buoy
+        captureRadius: 18,    // buoy taken aboard this close
+        loadTime: 0.4,        // seconds the hull takes to turn red
+        dropMinTimer: 8,      // a dropped stolen buoy has at least this long left
+        dropSpread: 16        // the two dropped buoys sit this far either side
       }
     },
 
@@ -568,6 +586,14 @@
       a.shotsFired = 0;
       a.boltsOut = 0;
     }
+    if (def.behavior === 'scavenge') {
+      a.mode = 'seek';        // 'seek' | 'beam' | 'flee' | 'flyby'
+      a.beamId = null;        // buoy in its tractor beam
+      a.cargo = null;         // { kind, timer } of the buoy aboard
+      a.load = 0;             // 0..1, hull colour from normal to loaded (red)
+      a.vx = Math.cos(base) * ac.scavenge.speed;
+      a.vy = Math.sin(base) * ac.scavenge.speed;
+    }
     state.alien = a;
     state.events.push({ type: 'alienSpawn', alienType: type, x: a.x, y: a.y });
   }
@@ -587,15 +613,28 @@
     if (!a) return;
     var points = awardPoints ? a.points : 0;
     state.score += points;
-    state.events.push({ type: 'alienDestroyed', alienType: a.type, x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints });
+    state.events.push({ type: 'alienDestroyed', alienType: a.type, x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints,
+      cargo: a.cargo ? a.cargo.kind : null });
     if (awardPoints) addRepair(state, TUNING.repair.alienUnits * a.repairScale, a.x, a.y);
     state.alien = null;
     scheduleAlien(state);
-    // It leaves a buoy where it was destroyed.
-    var b = { id: state.nextId++, x: wrapCoord(a.x, W), y: wrapCoord(a.y, H), timer: TUNING.buoy.lifetime,
-      kind: pickBuoyKind(state.rng) };
+    // It leaves a buoy where it was destroyed; a scavenger also drops the
+    // one it stole, side by side across its heading.
+    var off = 0, px = 0, py = 0;
+    if (a.cargo) {
+      off = TUNING.alien.scavenge.dropSpread;
+      px = -Math.sin(a.heading); py = Math.cos(a.heading);
+      dropBuoy(state, a.x - px * off, a.y - py * off, a.cargo.kind,
+        Math.max(a.cargo.timer, TUNING.alien.scavenge.dropMinTimer), true);
+    }
+    dropBuoy(state, a.x + px * off, a.y + py * off, pickBuoyKind(state.rng), TUNING.buoy.lifetime, false);
+  }
+
+  function dropBuoy(state, x, y, kind, timer, stolen) {
+    var b = { id: state.nextId++, x: wrapCoord(x, W), y: wrapCoord(y, H), timer: timer, kind: kind };
     state.buoys.push(b);
-    state.events.push({ type: 'buoySpawn', id: b.id, x: b.x, y: b.y, kind: b.kind });
+    state.events.push({ type: 'buoySpawn', id: b.id, x: b.x, y: b.y, kind: b.kind, stolen: stolen });
+    return b;
   }
 
   // ── Buoys, shockwaves and the nuke ────────────────────────────────────────
@@ -968,6 +1007,12 @@
       return;
     }
     if (a.behavior === 'stalk') { updateStalker(state, a, dt); return; }
+    if (a.behavior === 'scavenge' && updateScavenger(state, a, dt)) return;
+    flyAlien(state, a, dt);
+  }
+
+  // The flyby: a weaving pass across the arena, gone once off the far side.
+  function flyAlien(state, a, dt) {
     a.age += dt;
     a.course += a.curve * dt;
     a.heading = a.course + a.weaveAmplitude * Math.sin(a.weaveFrequency * a.age + a.phase);
@@ -982,6 +1027,99 @@
       state.alien = null;
       scheduleAlien(state);
     }
+  }
+
+  // ── Scavenger ────────────────────────────────────────────────────────────
+  // Aliens don't wrap, so it works in plain arena coordinates.
+  function steerAlien(a, dvx, dvy, accel, dt) {
+    var ex = dvx - a.vx, ey = dvy - a.vy, e = Math.sqrt(ex * ex + ey * ey), m = accel * dt;
+    if (e > m) { ex *= m / e; ey *= m / e; }
+    a.vx += ex; a.vy += ey;
+  }
+
+  function closestBuoy(state, a) {
+    var best = null, bd = Infinity;
+    for (var i = 0; i < state.buoys.length; i++) {
+      var b = state.buoys[i];
+      if (b.dead) continue;
+      var d = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
+
+  function buoyById(state, id) {
+    for (var i = 0; i < state.buoys.length; i++) if (state.buoys[i].id === id && !state.buoys[i].dead) return state.buoys[i];
+    return null;
+  }
+
+  // Returns false when there is nothing to steal: it then flies by.
+  function updateScavenger(state, a, dt) {
+    var sc = TUNING.alien.scavenge;
+    if (a.cargo) a.load = Math.min(1, a.load + dt / sc.loadTime);
+    if (!a.cargo) {
+      var tgt = a.beamId != null ? buoyById(state, a.beamId) : null;
+      if (!tgt && a.beamId != null) {
+        // The buoy it was pulling is gone (picked up, shot or blown).
+        state.events.push({ type: 'tractorLost', alienType: a.type, x: a.x, y: a.y });
+        a.beamId = null;
+      }
+      if (!tgt) tgt = closestBuoy(state, a);
+      if (!tgt) {
+        if (a.mode !== 'flyby') {
+          // Back to a flyby from its current heading, weave starting at zero.
+          a.mode = 'flyby';
+          a.course = a.heading;
+          a.phase = -a.weaveFrequency * a.age;
+        }
+        return false;
+      }
+      a.age += dt;
+      // Plain deltas while flying to it (aliens don't wrap); wrapped ones
+      // once beamed, as the buoy may be dragged across an edge.
+      var held = a.beamId === tgt.id;
+      var dx = held ? wrapDelta(tgt.x - a.x, W) : tgt.x - a.x, dy = held ? wrapDelta(tgt.y - a.y, H) : tgt.y - a.y;
+      var d = Math.sqrt(dx * dx + dy * dy) || 1;
+      if (held || d <= sc.beamRange) {
+        if (a.beamId !== tgt.id) {
+          a.beamId = tgt.id;
+          state.events.push({ type: 'tractorBeam', alienType: a.type, x: a.x, y: a.y, buoyId: tgt.id, kind: tgt.kind });
+        }
+        a.mode = 'beam';
+        steerAlien(a, 0, 0, sc.accel, dt); // hover while it pulls
+        var pull = Math.min(d, sc.pullSpeed * dt);
+        tgt.x = wrapCoord(tgt.x - dx / d * pull, W); tgt.y = wrapCoord(tgt.y - dy / d * pull, H);
+        if (d - pull <= sc.captureRadius) {
+          tgt.dead = true;
+          a.cargo = { kind: tgt.kind, timer: tgt.timer };
+          a.beamId = null;
+          a.mode = 'flee';
+          state.events.push({ type: 'buoyStolen', alienType: a.type, id: tgt.id, kind: tgt.kind, x: tgt.x, y: tgt.y });
+        }
+      } else {
+        a.mode = 'seek';
+        steerAlien(a, dx / d * sc.speed, dy / d * sc.speed, sc.accel, dt);
+      }
+    } else {
+      a.age += dt;
+      // Run straight away from the ship (or keep going if there is none).
+      var s = state.ship, fx, fy;
+      if (s.alive) { fx = a.x - s.x; fy = a.y - s.y; } else { fx = a.vx; fy = a.vy; }
+      var fl = Math.sqrt(fx * fx + fy * fy);
+      if (fl < 1e-6) { fx = Math.cos(a.heading); fy = Math.sin(a.heading); fl = 1; }
+      steerAlien(a, fx / fl * sc.fleeSpeed, fy / fl * sc.fleeSpeed, sc.accel, dt);
+    }
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    if (a.vx * a.vx + a.vy * a.vy > 25) a.heading = Math.atan2(a.vy, a.vx);
+    if (alienOnScreen(a, -a.radius)) a.entered = true;
+    var gone = a.entered && !alienOnScreen(a, a.radius + 4);
+    if (gone || a.age > a.maxLifetime) {
+      state.events.push({ type: 'alienLeft', alienType: a.type, cargo: a.cargo ? a.cargo.kind : null });
+      state.alien = null;
+      scheduleAlien(state);
+    }
+    return true;
   }
 
   // ── Stalker (the Hunter) ─────────────────────────────────────────────────

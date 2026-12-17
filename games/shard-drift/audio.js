@@ -4,6 +4,7 @@
  */
 // ── Audio: all sounds synthesised, started only after Play ───────────────
 export function createAudio(initiallyMuted) {
+  var tractorVoice = null;
   var ctx = null, master = null, noiseBuf = null, thrustGain = null, alienGain = null, shieldGain = null;
   var muted = initiallyMuted;
   var VOLUME = 0.5;
@@ -663,6 +664,39 @@ export function createAudio(initiallyMuted) {
       tone(t, 'sine', 2600, 2500, 0.16, 0.12);
       tone(t, 'sine', 3900, 3850, 0.07, 0.08);
       noiseBurst(t, 'highpass', 4000, 0.7, 0.12, 0.05);
+    },
+    // Scavenger tractor beam: a warbling hum rising as it reels the buoy in.
+    tractor: function () {
+      if (!live()) return;
+      var t = ctx.currentTime, len = 0.9;
+      if (tractorVoice) { try { tractorVoice.stop(); } catch (e) { /* ignore */ } }
+      var o = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(220, t);
+      o.frequency.exponentialRampToValueAtTime(520, t + len);
+      lfo.frequency.value = 14; depth.gain.value = 26;
+      lfo.connect(depth); depth.connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.12, t + 0.08);
+      g.gain.setValueAtTime(0.12, t + len - 0.15);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g); g.connect(master);
+      o.start(t); lfo.start(t); o.stop(t + len + 0.05); lfo.stop(t + len + 0.05);
+      tractorVoice = o;
+      o.onended = function () { if (tractorVoice === o) tractorVoice = null; };
+    },
+    tractorStop: function () {
+      if (tractorVoice) { try { tractorVoice.stop(); } catch (e) { /* ignore */ } tractorVoice = null; }
+    },
+    // The buoy taken aboard: a sucking blip, then a low mocking two-note.
+    stolen: function () {
+      if (!live()) return;
+      if (tractorVoice) { try { tractorVoice.stop(); } catch (e) { /* ignore */ } tractorVoice = null; }
+      var t = ctx.currentTime;
+      tone(t, 'sine', 900, 160, 0.2, 0.16);
+      noiseBurst(t, 'bandpass', 1200, 2, 0.12, 0.08);
+      tone(t + 0.18, 'square', 330, 330, 0.06, 0.12);
+      tone(t + 0.32, 'square', 247, 247, 0.06, 0.2);
     },
     // A radioactive cloud eating into something: a corrosive "shhhh", hiss
     // sinking as it bites, with the small fizzing pops of acid on metal.
