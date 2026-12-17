@@ -713,6 +713,11 @@ export function mount(root) {
           rockFlash.set(e.id, FX.chipFlash);
           sparks(e.x, e.y, FX.chipSparks, (MATERIALS[e.material] || MATERIALS.stone).spark);
           break;
+        case 'ricochet':
+          // The hit itself already sounded (chip or break): add the glance.
+          audio.ricochet(e.count);
+          glint(e.x, e.y, e.angle, (MATERIALS[e.material] || MATERIALS.stone).spark);
+          break;
         case 'rockDestroyed':
           audio.impact(e.size, e.material);
           rockFlash.delete(e.id);
@@ -940,6 +945,16 @@ export function mount(root) {
       var a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 140, life = 0.18 + Math.random() * 0.2;
       addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: life, max: life,
         size: 1.2, shard: false, rot: 0, spin: 0, color: color, drag: 4 });
+    }
+  }
+
+  // A short fan of sparks thrown along a ricochet's new heading.
+  function glint(x, y, angle, color) {
+    var n = particleBudget(6);
+    for (var i = 0; i < n; i++) {
+      var a = angle + (Math.random() - 0.5) * 0.9, sp = 120 + Math.random() * 160, life = 0.12 + Math.random() * 0.14;
+      addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: life, max: life,
+        size: 1.1, shard: false, rot: 0, spin: 0, color: color, drag: 5 });
     }
   }
 

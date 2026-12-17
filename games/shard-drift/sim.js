@@ -58,15 +58,17 @@
       //   speedScale   multiplies the drift speed (fragments too)
       //   spinScale    multiplies the spin
       //   splitCount   fragments a large or medium rock breaks into
+      //   ricochet     shots still hit it, then glance off the struck face
+      //                and fly on for the rest of their range
       materialDefaults: {
         weight: 1, fromWave: 1, hits: 1, pointsScale: 1, repairScale: 1,
-        speedScale: 1, spinScale: 1, splitCount: 2
+        speedScale: 1, spinScale: 1, splitCount: 2, ricochet: false
       },
       materials: {
         stone:    { weight: 1 },
         iron:     { weight: 1 },
         copper:   { weight: 1 },
-        diamond:  { weight: 0.35, hits: 2, pointsScale: 1.5, repairScale: 1.5 }, // rarest (waves.minDiamonds tops it up)
+        diamond:  { weight: 0.35, hits: 2, pointsScale: 1.5, repairScale: 1.5, ricochet: true }, // rarest (waves.minDiamonds tops it up)
         uranium:  { weight: 0.5 },
         obsidian: { weight: 0.5 }
       },
@@ -584,15 +586,16 @@
   // ── Buoys, shockwaves and the nuke ────────────────────────────────────────
   // A hit equivalent to one shot: chips a tough rock, otherwise destroys it
   // (scoring, streak and splitting exactly as a shot would).
+  // Returns the fragments when the hit breaks the rock.
   function hitRock(state, rock, heading, hx, hy) {
-    if (rock.dead) return;
+    if (rock.dead) return [];
     if (rock.hp > 1) {
       rock.hp -= 1;
       state.events.push({ type: 'rockDamaged', id: rock.id, size: rock.size, material: rock.material,
         x: hx, y: hy, hp: rock.hp });
-    } else {
-      destroyRock(state, rock, heading, true);
+      return [];
     }
+    return destroyRock(state, rock, heading, true);
   }
 
   function detonateBuoy(state, buoy, cause) {
@@ -1167,6 +1170,116 @@
     return wrappedDist2(x, y, a.x, a.y) <= rr * rr;
   }
 
+  // ── Crystal outline and ricochets ─────────────────────────────────────────
+  // The outline of a diamond rock in its own frame (before rotation). The
+  // renderer draws this same polygon, so a shot glances off the face you see.
+  var CRYSTAL_SPEC = {
+    // n vertices, radius jitter range, x/y stretch, notch depth
+    large:  { n: 11, min: 0.8, max: 1.0, sx: 1.0, sy: 1.0, notch: 0.62 },
+    medium: { n: 7,  min: 0.72, max: 1.0, sx: 1.18, sy: 0.88, notch: 0 },
+    small:  { n: 5,  min: 0.65, max: 1.0, sx: 1.4, sy: 0.68, notch: 0 }
+  };
+  // rng is advanced exactly as the renderer expects (it keeps drawing its
+  // facets and seams from the same generator afterwards).
+  function crystalOutline(size, rng, radius) {
+    var spec = CRYSTAL_SPEC[size], pts = [];
+    var notchAt = spec.notch ? Math.floor(rng() * spec.n) : -1;
+    for (var i = 0; i < spec.n; i++) {
+      var a = (i / spec.n) * Math.PI * 2 + (rng() - 0.5) * (Math.PI * 2 / spec.n) * 0.5;
+      var f = i === notchAt ? spec.notch : spec.min + (spec.max - spec.min) * rng();
+      pts.push([Math.cos(a) * radius * f * spec.sx, Math.sin(a) * radius * f * spec.sy]);
+    }
+    return pts;
+  }
+
+  function rockOutline(rock) {
+    if (!rock.outline) rock.outline = crystalOutline(rock.size, mulberry32(rock.seed), rock.radius);
+    return rock.outline;
+  }
+
+  // Sends a shot that has just hit a ricochet rock off the struck face: the
+  // shot's path this step is traced (relative to the rock) to where it first
+  // crosses the outline; the velocity is mirrored in that face, and the shot
+  // keeps its speed and remaining life, so it flies on for exactly the rest
+  // of its range. Returns false when it could not glance off.
+  function ricochetShot(state, shot, rock, dt) {
+    var pts = rockOutline(rock);
+    var cr = Math.cos(rock.rot), sr = Math.sin(rock.rot);
+    function toLocal(x, y) { return [x * cr + y * sr, -x * sr + y * cr]; }
+    var rvx = shot.vx - rock.vx, rvy = shot.vy - rock.vy;
+    var rel = toLocal(wrapDelta(shot.x - rock.x, W), wrapDelta(shot.y - rock.y, H));
+    var d = toLocal(rvx, rvy);
+    var travel = Math.hypot(d[0], d[1]) * dt;
+    if (travel <= 0) return false;
+    d = [d[0] / (travel / dt), d[1] / (travel / dt)];
+    var o = [rel[0] - d[0] * travel, rel[1] - d[1] * travel]; // where it was a step ago
+    var best = null, bestS = Infinity, i, p0, p1, nx, ny, len;
+    for (i = 0; i < pts.length; i++) {
+      p0 = pts[i]; p1 = pts[(i + 1) % pts.length];
+      var ex = p1[0] - p0[0], ey = p1[1] - p0[1];
+      len = Math.hypot(ex, ey) || 1;
+      // Outward normal (vertices run with increasing angle).
+      nx = ey / len; ny = -ex / len;
+      var dn = d[0] * nx + d[1] * ny;
+      if (dn >= 0) continue; // face turned away from the shot
+      var den = d[0] * ey - d[1] * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      var qx = p0[0] - o[0], qy = p0[1] - o[1];
+      var sAlong = (qx * ey - qy * ex) / den;       // distance along the path
+      var u = (qx * d[1] - qy * d[0]) / den;         // position along the edge
+      if (sAlong < -travel || u < 0 || u > 1) continue;
+      if (sAlong < bestS) { bestS = sAlong; best = { nx: nx, ny: ny, cx: o[0] + d[0] * sAlong, cy: o[1] + d[1] * sAlong }; }
+    }
+    if (!best) {
+      // The collision circle caught a shot whose path misses the outline:
+      // use the face nearest the shot.
+      var bestD = Infinity;
+      for (i = 0; i < pts.length; i++) {
+        p0 = pts[i]; p1 = pts[(i + 1) % pts.length];
+        var fx = p1[0] - p0[0], fy = p1[1] - p0[1];
+        var l2 = fx * fx + fy * fy || 1;
+        var t = Math.max(0, Math.min(1, ((rel[0] - p0[0]) * fx + (rel[1] - p0[1]) * fy) / l2));
+        var px = p0[0] + fx * t, py = p0[1] + fy * t;
+        var dd = (rel[0] - px) * (rel[0] - px) + (rel[1] - py) * (rel[1] - py);
+        len = Math.sqrt(l2);
+        if (dd < bestD && d[0] * (fy / len) + d[1] * (-fx / len) < 0) {
+          bestD = dd; best = { nx: fy / len, ny: -fx / len, cx: px, cy: py }; bestS = travel;
+        }
+      }
+      if (!best) return false;
+    }
+    // Back to world space; mirror the shot's velocity in the face.
+    var wnx = best.nx * cr - best.ny * sr, wny = best.nx * sr + best.ny * cr;
+    var vn = shot.vx * wnx + shot.vy * wny;
+    if (vn >= 0) return false;
+    shot.vx -= 2 * vn * wnx;
+    shot.vy -= 2 * vn * wny;
+    // From the contact point, the part of this step's travel left after it.
+    var left = Math.max(0, Math.min(1, 1 - bestS / travel));
+    var wcx = best.cx * cr - best.cy * sr, wcy = best.cx * sr + best.cy * cr;
+    shot.x = wrapCoord(rock.x + wcx + wnx * 0.5 + shot.vx * dt * left, W);
+    shot.y = wrapCoord(rock.y + wcy + wny * 0.5 + shot.vy * dt * left, H);
+    shot.ricochets = (shot.ricochets || 0) + 1;
+    return true;
+  }
+
+  // Forgets rocks the shot has moved clear of.
+  function clearPassing(state, shot) {
+    var keep = [];
+    for (var i = 0; i < shot.passing.length; i++) {
+      var r = rockById(state, shot.passing[i]);
+      if (!r || r.dead) continue;
+      var rr = r.radius * TUNING.rocks.hitScale + TUNING.shots.radius + 2;
+      if (wrappedDist2(shot.x, shot.y, r.x, r.y) <= rr * rr) keep.push(r.id);
+    }
+    shot.passing = keep.length ? keep : null;
+  }
+
+  function rockById(state, id) {
+    for (var i = 0; i < state.rocks.length; i++) if (state.rocks[i].id === id) return state.rocks[i];
+    return null;
+  }
+
   // ── Actions ───────────────────────────────────────────────────────────────
   function fireShot(state) {
     var s = state.ship, t = TUNING.shots;
@@ -1179,6 +1292,10 @@
       vy: sin * t.speed + s.vy * t.inheritVelocity,
       life: t.life,
       rapid: s.rapidFire > 0,
+      ricochets: 0,
+      // Rocks it has just glanced off (and their fragments): skipped until
+      // the shot is clear of them, so one impact counts once.
+      passing: null,
       dead: false
     };
     state.shots.push(shot);
@@ -1569,14 +1686,23 @@
         }
       }
       if (buoyHit) continue;
+      if (shot.passing) clearPassing(state, shot);
       for (var j = 0; j < rockCount; j++) {
         var rock = state.rocks[j];
-        if (rock.dead) continue;
+        if (rock.dead || (shot.passing && shot.passing.indexOf(rock.id) >= 0)) continue;
         var rr = rock.radius * cfg.rocks.hitScale + cfg.shots.radius;
         if (wrappedDist2(shot.x, shot.y, rock.x, rock.y) <= rr * rr) {
-          shot.dead = true;
+          var hx = shot.x, hy = shot.y, heading = Math.atan2(shot.vy, shot.vx);
+          // Ricochet rocks: same hit, then the shot glances off and flies on.
+          var bounced = materialDef(rock.material).ricochet && ricochetShot(state, shot, rock, dt);
+          if (!bounced) shot.dead = true;
           // Tough material: a shot only chips it (no score, no split).
-          hitRock(state, rock, Math.atan2(shot.vy, shot.vx), shot.x, shot.y);
+          var frags = hitRock(state, rock, heading, hx, hy);
+          if (bounced) {
+            shot.passing = [rock.id].concat(frags.map(function (f) { return f.id; }));
+            state.events.push({ type: 'ricochet', id: shot.id, rockId: rock.id, material: rock.material,
+              x: hx, y: hy, angle: Math.atan2(shot.vy, shot.vx), count: shot.ricochets });
+          }
           break;
         }
       }
@@ -1712,6 +1838,7 @@
     wrapCoord: wrapCoord,
     wrapDelta: wrapDelta,
     wrappedDist2: wrappedDist2,
-    mulberry32: mulberry32
+    mulberry32: mulberry32,
+    crystalOutline: crystalOutline
   };
 });

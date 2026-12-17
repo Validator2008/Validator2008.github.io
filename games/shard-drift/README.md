@@ -75,7 +75,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 - **Drift:** your ship keeps drifting after you release thrust. Plan your turns early.
 - **Streaks:** chain your hits. Destroying rocks within two seconds of each other raises the multiplier up to ×3.
-- **Diamonds:** these pale blue rocks are rare, but every wave has at least one. They take two shots but are worth 50% more.
+- **Diamonds:** these pale blue rocks are rare, but every wave has at least one. They take two shots but are worth 50% more. Shots glance off their faces, so a well-angled shot can chip a diamond and still hit a second target.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Rapid fire:** 10 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
 - **Homing missiles:** launch one the moment an alien appears. It goes for the alien first and flies over any rocks in the way. With no alien, it takes out the biggest rock nearby, so it's a quick way to break up a crowded screen.
@@ -135,6 +135,13 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - A chip scores nothing, doesn't split the rock and doesn't affect the streak.
   - The second hit breaks the rock and scores it.
 - **Crashing into a diamond:** if your ship crashes into one, it breaks immediately, whatever its damage.
+- **Shots ricochet off diamonds:** a shot that hits a diamond rock still hits it exactly as before (chips it, or breaks and scores it). Instead of stopping, the shot glances off the face it struck, at the mirror angle to its approach, like light off a mirror.
+  - **Range:** the shot keeps its speed and its remaining lifetime, so it flies only the distance left of its normal range.
+  - **Damage:** whatever the ricochet hits next (a rock, a buoy or an alien) is hit exactly as by a direct shot: same damage, points, streak and repair meter. It can ricochet again off another diamond.
+  - **Your ship is safe:** a ricochet never harms your own ship, just as your shots never do.
+  - **The face is the one you see:** the bounce uses the crystal's drawn outline (`Sim.crystalOutline()`, shared with `rocks.js`), traced along the shot's path relative to the rock. The hit itself is still decided by the usual collision circle, so diamonds are hit exactly as before.
+  - **One impact counts once:** after a bounce, the shot ignores that rock, and the fragments it breaks into, until it has flown clear of them.
+  - A thin metallic whine and a fan of sparks along the new heading mark each ricochet; the whine rises a little with each further bounce of the same shot.
 
 ### 2.5 Streak multiplier
 
@@ -198,7 +205,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 The Hunter doesn't fly past: it hunts you.
 
 - **Cockpit warning:** from the moment it appears until it's gone (left or destroyed), the cockpit view has a red frame that pulses slowly. On its right, a blinking red head-up-display block shows the Hunter's outline in corner brackets and the words **HUNTER DETECTED**. Under reduced motion, the frame and the block stay steady.
-- **Warning:** when it appears you hear a two-tone radio alert, then a voice: *"Warning. Hunter inbound."* The voice is your browser's built-in speech, using an English system voice, so it sounds a little different on each device. It follows the game's sound: nothing is spoken while the game is muted or paused.
+- **Warning:** when it appears you hear a two-tone radio alert, then a voice: *"Warning. Hunter inbound."* The voice is your browser's built-in speech, using a male English system voice (Daniel on a Mac), so it sounds a little different on each device. It follows the game's sound: nothing is spoken while the game is muted or paused.
 
 - **Sneaking up:** it works its way round to a point behind your tail, out of your line of sight.
   - It weaves rather than flying straight.
@@ -459,7 +466,7 @@ The design rests on a **strict split between rules and presentation**:
 3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
 4. Move shots (expire after their lifetime) and rocks (wrap, spin).
 5. Alien update (spawn timer, weave or stalk, charge and fire, leave), bolt flight (rocks stop bolts, timeout), and buoy timers (ticks, detonation).
-6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit.
+6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
 7. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
 8. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
 9. Buoy and shield pickup, then shockwave growth and its hits.
@@ -473,6 +480,7 @@ The design rests on a **strict split between rules and presentation**:
 |---|---|---|
 | `waveStart` / `waveClear` | a wave begins / its last rock is gone | banner, chime, announcement |
 | `shot` | a shot is fired | shot sound |
+| `ricochet` | a shot glances off a diamond (after its hit) | ricochet whine, sparks along the new heading |
 | `rockDamaged` | a tough rock is chipped | flash, sparks, chip sound by material ("tink" for diamond) |
 | `rockDestroyed` | a rock breaks | impact sound by size and material, debris, score popup, shake |
 | `streakEnd` | the multiplier drops back to ×1 | (HUD reads state directly) |
@@ -593,7 +601,7 @@ The design rests on a **strict split between rules and presentation**:
 
 - **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
-- **Spoken warnings:** the Hunter's arrival is announced with the Web Speech API (`speechSynthesis`), which uses the voices already on the device; nothing is downloaded. `audio.js` picks an English voice (preferring a local male voice), speaks only while sound is live, and cancels speech when the game is muted, paused or closed. Some browsers (iOS Safari) only allow speech after one utterance that started inside a tap, so `ensure()`, which runs inside the Play click, speaks a silent one first.
+- **Spoken warnings:** the Hunter's arrival is announced with the Web Speech API (`speechSynthesis`), which uses the voices already on the device; nothing is downloaded. `audio.js` picks a male English voice from a ranked list of known male voice names (`MALE_VOICES`: Daniel first, then Google UK English Male, Microsoft Ryan/Guy/George/David/Mark, Arthur, Oliver, Alex, Fred and others); known female voices are never chosen. Browsers fill the voice list late (Chrome only after `voiceschanged`), so the choice is made when the list arrives, and a warning raised before then waits up to 0.4 s for it instead of falling back to the system default voice, which is often female. On a device with no male English voice, the default voice is used at a much lower pitch. It speaks only while sound is live, and cancels speech when the game is muted, paused or closed. Some browsers (iOS Safari) only allow speech after one utterance that started inside a tap, so `ensure()`, which runs inside the Play click, speaks a silent one first.
 - **Continuous sounds:** the thruster rumble, the alien hum and the shield hum are loops that run constantly and are switched on and off with gain nodes. The shield hum is two slightly detuned low sawtooths through a low-pass filter at 340 Hz, with a slow, gentle shimmer, kept quiet so it stays in the background.
 - **Rock impacts** (`rockVoice()`): each material has its own voice, pitched up and shortened for smaller rocks, over a light shared crunch when the rock breaks.
   - **Stone:** a dry, gritty crunch and a dull thud.
@@ -711,6 +719,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   | `speedScale` | 1 | multiplies the drift speed, fragments included |
   | `spinScale` | 1 | multiplies the spin |
   | `splitCount` | 2 | fragments a large or medium rock breaks into |
+  | `ricochet` | false | shots hit it, then glance off the struck face and fly on for the rest of their range (diamond true) |
 
   - **Give a type a new quality:** add the field to `materialDefaults` with a value that changes nothing, read it through `materialDef()` where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.rocks.materials`, a palette to `MATERIALS` and a surface to `SURFACES`. Optionally add a sound branch in `impact` in `audio.js`.

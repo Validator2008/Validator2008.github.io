@@ -13,30 +13,60 @@ export function createAudio(initiallyMuted) {
   // muted, suspended or closed.
   var synth = (typeof window !== 'undefined' && window.speechSynthesis) || null;
   var speechPrimed = false;
+  // Male voices by name (macOS, iOS, Windows, Chrome, Android), best first;
+  // known female ones are never chosen. The browser fills its voice list late
+  // (Chrome only after 'voiceschanged'), so the choice is made once the list
+  // arrives, and a warning raised before then waits for it briefly. Without
+  // a voice set, the browser would use the system default, often female.
+  var MALE_VOICES = ['daniel', 'google uk english male', 'microsoft ryan', 'microsoft guy', 'microsoft george',
+    'microsoft david', 'microsoft mark', 'arthur', 'oliver', 'aaron', 'alex', 'fred', 'ralph', 'albert',
+    'reed', 'eddy', 'rocko', 'grandpa', 'junior', 'rishi', 'aman', 'tom', 'gordon', 'lee', 'bruce'];
+  var FEMALE = /female|samantha|victoria|karen|moira|tessa|fiona|serena|kate|susan|zira|hazel|allison|ava\b|joanna|flo\b|grandma|sandy|shelley|kathy|tara|veena|martha|catherine|nicky|libby|sonia|aria|jenny|emma|zoe|siri/i;
+  var voice = null;
   function pickVoice() {
     if (!synth) return null;
-    var voices = synth.getVoices() || [], best = null, bestScore = -1;
+    var voices = synth.getVoices() || [], best = null, bestScore = -Infinity;
     for (var i = 0; i < voices.length; i++) {
-      var v = voices[i], lang = (v.lang || '').toLowerCase(), sc = 0;
-      if (lang.indexOf('en') !== 0) continue;
-      sc += lang === 'en-gb' || lang === 'en-us' ? 2 : 1;
+      var v = voices[i], lang = (v.lang || '').toLowerCase().replace('_', '-'), name = (v.name || '').toLowerCase();
+      if (lang.indexOf('en') !== 0 || FEMALE.test(name)) continue;
+      var rank = -1;
+      for (var k = 0; k < MALE_VOICES.length; k++) {
+        if (name.indexOf(MALE_VOICES[k]) === 0 || name.indexOf(' ' + MALE_VOICES[k]) >= 0) { rank = k; break; }
+      }
+      if (rank < 0 && !/\bmale\b/.test(name)) continue; // unknown: may be female
+      var sc = 100 - (rank < 0 ? MALE_VOICES.length : rank) * 2;
+      if (lang === 'en-gb' || lang === 'en-us') sc += 1;
       if (v.localService) sc += 1; // works offline, starts faster
-      if (/daniel|alex|male|arthur|google uk english male/i.test(v.name)) sc += 2;
       if (sc > bestScore) { bestScore = sc; best = v; }
     }
     return best;
   }
+  function refreshVoice() { voice = pickVoice() || voice; }
+  if (synth) {
+    refreshVoice();
+    try {
+      if (synth.addEventListener) synth.addEventListener('voiceschanged', refreshVoice);
+      else synth.onvoiceschanged = refreshVoice;
+    } catch (e) { /* ignore */ }
+  }
   function stopSpeech() {
     if (synth) { try { synth.cancel(); } catch (e) { /* ignore */ } }
   }
-  function speak(text) {
+  function speak(text, waited) {
     if (!synth || !live() || typeof SpeechSynthesisUtterance === 'undefined') return;
+    if (!voice) refreshVoice();
+    if (!voice && !waited) {
+      // Voice list not in yet: give it a moment rather than speak in the
+      // default voice.
+      setTimeout(function () { speak(text, true); }, 400);
+      return;
+    }
     stopSpeech();
     var u = new SpeechSynthesisUtterance(text);
-    var v = pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-GB';
     u.rate = 1.05;
-    u.pitch = 0.75;
+    // With no male voice on the device, a lower pitch is the closest we get.
+    u.pitch = voice ? 0.75 : 0.3;
     u.volume = 0.9;
     try { synth.speak(u); } catch (e) { /* ignore */ }
   }
@@ -633,6 +663,14 @@ export function createAudio(initiallyMuted) {
       tone(t, 'sine', 2600, 2500, 0.16, 0.12);
       tone(t, 'sine', 3900, 3850, 0.07, 0.08);
       noiseBurst(t, 'highpass', 4000, 0.7, 0.12, 0.05);
+    },
+    // A shot glancing off a crystal face: a falling metallic whine, a touch
+    // higher for each further bounce of the same shot.
+    ricochet: function (count) {
+      if (!live()) return;
+      var t = ctx.currentTime, up = Math.pow(1.12, Math.min(4, (count || 1) - 1));
+      tone(t + 0.01, 'triangle', 3400 * up, 1300 * up, 0.08, 0.22);
+      tone(t + 0.01, 'sine', 5100 * up, 2400 * up, 0.035, 0.16);
     },
     shipDestroyed: function () {
       if (!live()) return;

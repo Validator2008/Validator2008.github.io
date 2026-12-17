@@ -275,25 +275,14 @@ export function makeRockShape(size, seed, radius, material) {
   var mat = MATERIALS[material] || MATERIALS.stone;
   var rng = Sim.mulberry32(seed);
   if (material !== 'diamond') return makeLumpyShape(size, seed, radius, mat);
-  var spec = {
-    // n vertices, radius jitter range, x/y stretch, notch depth
-    large:  { n: 11, min: 0.8, max: 1.0, sx: 1.0, sy: 1.0, notch: 0.62, seams: 3 },
-    medium: { n: 7,  min: 0.72, max: 1.0, sx: 1.18, sy: 0.88, notch: 0, seams: 2 },
-    small:  { n: 5,  min: 0.65, max: 1.0, sx: 1.4, sy: 0.68, notch: 0, seams: 1 }
-  }[size];
-
-  var pts = [];
-  var notchAt = spec.notch ? Math.floor(rng() * spec.n) : -1;
-  for (var i = 0; i < spec.n; i++) {
-    var a = (i / spec.n) * Math.PI * 2 + (rng() - 0.5) * (Math.PI * 2 / spec.n) * 0.5;
-    var f = i === notchAt ? spec.notch : spec.min + (spec.max - spec.min) * rng();
-    pts.push([Math.cos(a) * radius * f * spec.sx, Math.sin(a) * radius * f * spec.sy]);
-  }
+  // The outline comes from the sim, which bounces ricochets off the same faces.
+  var pts = Sim.crystalOutline(size, rng, radius);
+  var spec = { large: { seams: 3 }, medium: { seams: 2 }, small: { seams: 1 } }[size];
 
   // Facets: a fan from an off-centre apex, each shaded by its edge normal.
   var apex = [(rng() - 0.5) * radius * 0.3, (rng() - 0.5) * radius * 0.3];
   var facets = [];
-  for (i = 0; i < pts.length; i++) {
+  for (var i = 0; i < pts.length; i++) {
     var p0 = pts[i], p1 = pts[(i + 1) % pts.length];
     var mx = (p0[0] + p1[0]) / 2 - apex[0], my = (p0[1] + p1[1]) / 2 - apex[1];
     var len = Math.hypot(mx, my) || 1;
