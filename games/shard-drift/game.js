@@ -101,6 +101,7 @@ export function mount(root) {
   var missileBooms = [];     // short fireballs where missiles hit
   var lockFx = [];           // crosshair "lock-on" zoom per missile
   var missileTrailCarry = {};
+  var lastAcid = -1e9;        // performance.now() of the last cloud hiss
   var blastFx = [];          // buoy blasts drawn as fireballs (nuke.js); each has .st, this frame's state
   var nukeFx = null;
   var exhaustCarry = 0;
@@ -864,6 +865,16 @@ export function mount(root) {
             announce('Rapid fire ended.');
           }
           break;
+        case 'cloudSpawn':
+          sparks(e.x, e.y, 6, COLORS.cloudSpeck);
+          break;
+        case 'cloudTouch': {
+          // The corrosive hiss, at most every 0.12 s when many things touch at once.
+          var nowA = performance.now();
+          if (nowA - lastAcid > 120) { audio.acid(); lastAcid = nowA; }
+          if (e.harmed) sparks(e.x, e.y, 5, COLORS.cloudSpeck);
+          break;
+        }
         case 'buoyExploded':
           audio.blast();
           addShake(FX.shake.ship * 0.7);
@@ -1402,6 +1413,7 @@ export function mount(root) {
       for (i = 0; i < run.buoys.length; i++) drawBuoy(run.buoys[i]);
       for (i = 0; i < run.shieldPickups.length; i++) drawShieldPickup(run.shieldPickups[i]);
       drawBlasts();
+      drawClouds();
       if (run.alien) drawAlien(run.alien);
       drawBolts();
       drawShots();
@@ -1446,6 +1458,7 @@ export function mount(root) {
       },
       alien: function (g, a) { paintOn(g, function () { paintAlien(a); }); },
       bolt: function (g, b) { paintOn(g, function () { paintBolt(ctx, b, performance.now() / 1000, reducedMotion); }); },
+      cloud: function (g, c) { paintOn(g, function () { paintCloud(c, performance.now() / 1000); }); },
       buoy: function (g, b) { paintOn(g, function () { paintBuoy(b); }); },
       pickup: function (g, p) {
         paintOn(g, function () {
@@ -2108,6 +2121,58 @@ export function mount(root) {
   }
 
   // Hunter bolts: they wrap, so they are drawn on every side they touch.
+  // Radioactive clouds: overlapping green puffs that churn slowly, fading in
+  // and out; their edge stays close to the touch radius.
+  function drawClouds() {
+    var t = performance.now() / 1000, list = run.clouds || [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      forWrapped(c.x, c.y, c.radius * 1.2, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        paintCloud(c, t);
+        ctx.restore();
+      });
+    }
+  }
+
+  function paintCloud(c, t) {
+    var R = c.radius, rm = reducedMotion;
+    var alpha = Math.min(1, c.age / 0.15) * Math.min(1, (c.life - c.age) / 0.5);
+    if (alpha <= 0) return;
+    var rng = Sim.mulberry32(c.id * 2654435761);
+    var spin = rm ? 0 : t * 0.35;
+    ctx.globalAlpha = alpha;
+    // Halo of the whole cloud.
+    var gl = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 1.1);
+    gl.addColorStop(0, 'rgba(120, 255, 130, 0.34)');
+    gl.addColorStop(0.75, 'rgba(60, 220, 90, 0.2)');
+    gl.addColorStop(1, 'rgba(40, 200, 70, 0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.1, 0, Math.PI * 2); ctx.fill();
+    // Puffs.
+    for (var k = 0; k < 9; k++) {
+      var a = rng() * Math.PI * 2 + spin * (k % 2 ? 1 : -1), d = R * 0.48 * Math.sqrt(rng());
+      var pr = R * (0.46 + 0.2 * rng()) * (rm ? 1 : 1 + 0.08 * Math.sin(t * 2.2 + k));
+      var px = Math.cos(a) * d, py = Math.sin(a) * d;
+      var pg = ctx.createRadialGradient(px, py, 0, px, py, pr);
+      pg.addColorStop(0, 'rgba(150, 255, 150, 0.4)');
+      pg.addColorStop(0.6, 'rgba(70, 230, 100, 0.24)');
+      pg.addColorStop(1, 'rgba(40, 190, 70, 0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+    }
+    // Glinting radioactive specks.
+    ctx.fillStyle = COLORS.cloudSpeck;
+    for (k = 0; k < 7; k++) {
+      var sa = rng() * Math.PI * 2 + spin * 1.6, sd = R * 0.85 * rng();
+      var tw = rm ? 0.7 : 0.5 + 0.5 * Math.sin(t * 9 + k * 2.1);
+      ctx.globalAlpha = alpha * tw;
+      ctx.fillRect(Math.cos(sa) * sd - 0.8, Math.sin(sa) * sd - 0.8, 1.6, 1.6);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawBolts() {
     var t = performance.now() / 1000, list = run.bolts || [];
     for (var i = 0; i < list.length; i++) {

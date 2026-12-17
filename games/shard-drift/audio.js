@@ -664,6 +664,32 @@ export function createAudio(initiallyMuted) {
       tone(t, 'sine', 3900, 3850, 0.07, 0.08);
       noiseBurst(t, 'highpass', 4000, 0.7, 0.12, 0.05);
     },
+    // A radioactive cloud eating into something: a corrosive "shhhh", hiss
+    // sinking as it bites, with the small fizzing pops of acid on metal.
+    acid: function () {
+      if (!live()) return;
+      var t = ctx.currentTime, len = 0.75;
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuf; src.loop = true;
+      var bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 0.7;
+      bp.frequency.setValueAtTime(5200, t);
+      bp.frequency.exponentialRampToValueAtTime(2300, t + len);
+      var hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 1400;
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.26, t + 0.06);
+      g.gain.setValueAtTime(0.22, t + 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      src.connect(bp); bp.connect(hp); hp.connect(g); g.connect(master);
+      src.start(t, Math.random() * 0.5);
+      src.stop(t + len + 0.05);
+      for (var i = 0; i < 9; i++) {
+        noiseBurst(t + 0.04 + Math.random() * (len - 0.15), 'highpass', 4500 + Math.random() * 3000, 1.2,
+          0.04 + Math.random() * 0.07, 0.012 + Math.random() * 0.02);
+      }
+    },
     // A shot glancing off a crystal face: a falling metallic whine, a touch
     // higher for each further bounce of the same shot.
     ricochet: function (count) {

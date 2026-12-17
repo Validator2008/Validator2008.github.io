@@ -52,6 +52,7 @@ export const COLORS = {
   shield: '#7ab8ff',
   shieldArc: '#e4f3ff',
   shotGlow: 'rgba(140, 190, 255, 0.55)',
+  cloudSpeck: '#b8ffb0',   // radioactive cloud specks and sparks
   halo: '#9fe8ff',
   haloRim: '#ffffff',
   rapid: '#ff6bd6',

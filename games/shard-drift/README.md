@@ -76,6 +76,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Drift:** your ship keeps drifting after you release thrust. Plan your turns early.
 - **Streaks:** chain your hits. Destroying rocks within two seconds of each other raises the multiplier up to ×3.
 - **Diamonds:** these pale blue rocks are rare, but every wave has at least one. They take two shots but are worth 50% more. Shots glance off their faces, so a well-angled shot can chip a diamond and still hit a second target.
+- **Uranium:** hitting a green rock leaves a radioactive cloud for 2 seconds that wrecks whatever drifts into it, you included. Shoot uranium that sits among other rocks, and keep clear of the cloud.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Rapid fire:** 10 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
 - **Homing missiles:** launch one the moment an alien appears. It goes for the alien first and flies over any rocks in the way. With no alien, it takes out the biggest rock nearby, so it's a quick way to break up a crowded screen.
@@ -127,7 +128,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 | Obsidian | ≈ 11.5% | 1 | base | Black glass split by flickering violet lightning cracks |
 | Diamond | ≈ 8% (rarest) | 2 (every size) | base × 1.5 | Aquamarine crystal, white seams and a glint |
 
-- **Uranium and obsidian** play exactly like stone for now. Their special qualities are still to come, and every setting a type can have is listed in 4.11.
+- **Uranium** leaves a radioactive cloud when hit (see below). **Obsidian** plays exactly like stone for now. Every setting a type can have is listed in 4.11.
 - **At least one diamond per wave:** if the draw gives a wave no diamond, one of its large rocks, chosen at random, becomes a diamond instead. So every wave has a shield to win (see 2.12).
   - Counting the guaranteed one, about 14% of large rocks in waves 1 to 10 are diamonds (more in the small early waves). Diamond is still the rarest.
 
@@ -142,6 +143,16 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - **The face is the one you see:** the bounce uses the crystal's drawn outline (`Sim.crystalOutline()`, shared with `rocks.js`), traced along the shot's path relative to the rock. The hit itself is still decided by the usual collision circle, so diamonds are hit exactly as before.
   - **One impact counts once:** after a bounce, the shot ignores that rock, and the fragments it breaks into, until it has flown clear of them.
   - A thin metallic whine and a fan of sparks along the new heading mark each ricochet; the whine rises a little with each further bounce of the same shot.
+- **Uranium leaves a radioactive cloud:** every hit on a uranium rock (shot, ricochet, halo diamond, missile, blast, nuke or another cloud) leaves a small green cloud at the point of impact. It stays in place for **2 seconds** and has a touch radius of **30**.
+  - **What it hurts:** everything that touches it takes **one hit**, once per cloud, exactly like a shot:
+    - other rocks: they split, break or are chipped, and are scored with the streak and the repair meter as if you shot them;
+    - your ship: it costs a life, or your electric shield. While you're invulnerable (after a respawn or a shield pop) it waits, and hits you if you're still inside once that ends;
+    - the alien: shot down, with its points;
+    - buoys: set off.
+  - **What it doesn't hurt:** diamond rocks and their shards are unaffected. The uranium rock it came from and that rock's fragments are spared too, so one shot doesn't wipe out a whole uranium rock.
+  - **Chain reactions:** another uranium rock in the cloud is hit, so it leaves its own cloud.
+  - **Sound:** each contact, even with a diamond it can't harm, makes a corrosive "shhhh" like acid eating metal: sinking hiss and fizzing pops, at most one every 0.12 s.
+  - **Not a crash:** flying your ship into a uranium rock costs the life as usual but leaves no cloud. Respawns avoid clouds.
 
 ### 2.5 Streak multiplier
 
@@ -469,7 +480,7 @@ The design rests on a **strict split between rules and presentation**:
 6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
 7. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
 8. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
-9. Buoy and shield pickup, then shockwave growth and its hits.
+9. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
 10. Remove dead shots, rocks and buoys.
 11. Respawn or game-over handling.
 12. Wave clear and next-wave countdown. Power-ups are left as they are.
@@ -481,6 +492,8 @@ The design rests on a **strict split between rules and presentation**:
 | `waveStart` / `waveClear` | a wave begins / its last rock is gone | banner, chime, announcement |
 | `shot` | a shot is fired | shot sound |
 | `ricochet` | a shot glances off a diamond (after its hit) | ricochet whine, sparks along the new heading |
+| `cloudSpawn` | a hit on uranium leaves a radioactive cloud | green specks; the cloud is drawn from `run.clouds` |
+| `cloudTouch` | something touches a cloud for the first time (`harmed` false for a diamond) | acid hiss (throttled), green sparks if harmed |
 | `rockDamaged` | a tough rock is chipped | flash, sparks, chip sound by material ("tink" for diamond) |
 | `rockDestroyed` | a rock breaks | impact sound by size and material, debris, score popup, shake |
 | `streakEnd` | the multiplier drops back to ×1 | (HUD reads state directly) |
@@ -609,6 +622,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Copper:** a warmer, duller bong, from near-harmonic partials that decay more slowly.
   - **Diamond:** crystal shattering, a sparkle of glassy pings.
   - **Uranium:** a dense, muffled thump, then a Geiger counter's crackle.
+- **Radioactive cloud contact** (`acid`): looping noise through a band-pass sinking from 5.2 to 2.3 kHz over 0.75 s, high-passed, with nine tiny random high-passed pops for the fizz.
   - **Obsidian:** volcanic glass cracking, with an electric snap.
 - **Nuke:** layered low rumbles (looping noise through falling low-passes, soft attacks), a sub-bass drop, and four delayed echoes with slow uneven swells, for about four seconds.
 - **Shots:** a soft falling triangle tone (760 to 210 Hz) with a short muffled puff of noise. Rapid fire uses a shorter, lighter version so 30 shots a second don't whine.
@@ -720,6 +734,8 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   | `spinScale` | 1 | multiplies the spin |
   | `splitCount` | 2 | fragments a large or medium rock breaks into |
   | `ricochet` | false | shots hit it, then glance off the struck face and fly on for the rest of their range (diamond true) |
+  | `cloud` | false | a hit on it leaves a radioactive cloud (uranium true) |
+  | `cloudProof` | false | unharmed by radioactive clouds (diamond true) |
 
   - **Give a type a new quality:** add the field to `materialDefaults` with a value that changes nothing, read it through `materialDef()` where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.rocks.materials`, a palette to `MATERIALS` and a surface to `SURFACES`. Optionally add a sound branch in `impact` in `audio.js`.
@@ -769,6 +785,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Materials | weights (stone / iron / copper / diamond) | 1 / 1 / 1 / 0.35 |
 | Waves | guaranteed diamonds per wave (`minDiamonds`) | 1 |
 | Materials | diamond hits / points scale | 2 / ×1.5 |
+| Cloud | radius / life (`TUNING.cloud`) | 30 / 2 s |
 | Waves | rocks | 4 + 1 per wave, max 9 |
 | Waves | speed scaling | +7% per wave, cap ×1.6 |
 | Waves | spawn clearance / clear delay | 260 (+ rock radius) / 2.0 s |

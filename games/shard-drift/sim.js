@@ -60,16 +60,19 @@
       //   splitCount   fragments a large or medium rock breaks into
       //   ricochet     shots still hit it, then glance off the struck face
       //                and fly on for the rest of their range
+      //   cloud        a hit on it leaves a radioactive cloud (see cloud)
+      //   cloudProof   unharmed by radioactive clouds
       materialDefaults: {
         weight: 1, fromWave: 1, hits: 1, pointsScale: 1, repairScale: 1,
-        speedScale: 1, spinScale: 1, splitCount: 2, ricochet: false
+        speedScale: 1, spinScale: 1, splitCount: 2, ricochet: false,
+        cloud: false, cloudProof: false
       },
       materials: {
         stone:    { weight: 1 },
         iron:     { weight: 1 },
         copper:   { weight: 1 },
-        diamond:  { weight: 0.35, hits: 2, pointsScale: 1.5, repairScale: 1.5, ricochet: true }, // rarest (waves.minDiamonds tops it up)
-        uranium:  { weight: 0.5 },
+        diamond:  { weight: 0.35, hits: 2, pointsScale: 1.5, repairScale: 1.5, ricochet: true, cloudProof: true }, // rarest (waves.minDiamonds tops it up)
+        uranium:  { weight: 0.5, cloud: true },
         obsidian: { weight: 0.5 }
       },
       hitScale: 0.9,        // collision circle relative to drawn radius
@@ -181,6 +184,17 @@
     pickupPoints: {
       untimed: 1000,          // electric shield and kinetic halo pickups
       timed: 2000             // buoys: nuke, rapid fire, homing missiles
+    },
+
+    // Radioactive cloud: left where a uranium rock is hit (by anything that
+    // counts as a hit: shot, ricochet, halo, missile, blast, nuke or another
+    // cloud). It stays put, and everything that touches it takes one hit,
+    // once per cloud: rocks (except cloudProof ones: diamonds), the ship
+    // (the shield absorbs it), the alien and buoys. The rock it came from
+    // and that rock's fragments are spared, so one shot isn't a chain wipe.
+    cloud: {
+      radius: 30,             // touch radius, the same for its whole life
+      life: 2                 // seconds it stays
     },
 
     // Buoy: artifact dropped where an alien is destroyed.
@@ -322,6 +336,7 @@
       alienTimer: -1,        // >= 0 while counting down to the next flyby
       buoys: [],
       blasts: [],
+      clouds: [],
       nukes: 0,
       shieldPickups: [],
       missiles: [],          // homing missiles in flight
@@ -586,16 +601,88 @@
   // ── Buoys, shockwaves and the nuke ────────────────────────────────────────
   // A hit equivalent to one shot: chips a tough rock, otherwise destroys it
   // (scoring, streak and splitting exactly as a shot would).
-  // Returns the fragments when the hit breaks the rock.
+  // Returns the fragments when the hit breaks the rock. A hit on a cloud
+  // material (uranium) leaves a radioactive cloud at the point of impact.
   function hitRock(state, rock, heading, hx, hy) {
     if (rock.dead) return [];
+    var frags = [];
     if (rock.hp > 1) {
       rock.hp -= 1;
       state.events.push({ type: 'rockDamaged', id: rock.id, size: rock.size, material: rock.material,
         x: hx, y: hy, hp: rock.hp });
-      return [];
+    } else {
+      frags = destroyRock(state, rock, heading, true);
     }
-    return destroyRock(state, rock, heading, true);
+    if (materialDef(rock.material).cloud) spawnCloud(state, hx, hy, [rock].concat(frags));
+    return frags;
+  }
+
+  // ── Radioactive clouds ────────────────────────────────────────────────────
+  function spawnCloud(state, x, y, spared) {
+    var c = { id: state.nextId++, x: wrapCoord(x, W), y: wrapCoord(y, H), age: 0,
+      life: TUNING.cloud.life, radius: TUNING.cloud.radius,
+      touched: {},   // keys of everything it has touched ('r' + rock id, 'b' + buoy id, 'a' + alien id)
+      ship: null };  // the ship it has hit (a respawned ship is a new one)
+    for (var i = 0; i < spared.length; i++) c.touched['r' + spared[i].id] = true;
+    state.clouds.push(c);
+    state.events.push({ type: 'cloudSpawn', id: c.id, x: c.x, y: c.y, radius: c.radius, life: c.life });
+    return c;
+  }
+
+  function cloudTouch(state, c, target, x, y, harmed) {
+    state.events.push({ type: 'cloudTouch', id: c.id, target: target, x: x, y: y, harmed: harmed });
+  }
+
+  // Every object that touches a cloud takes one hit (once per cloud).
+  function updateClouds(state, dt) {
+    var cfg = TUNING, i, j, r2;
+    for (i = 0; i < state.clouds.length; i++) {
+      var c = state.clouds[i];
+      c.age += dt;
+      if (c.age >= c.life) continue;
+      // Rocks (a uranium rock hit here adds a cloud, handled in this pass too).
+      var n = state.rocks.length;
+      for (j = 0; j < n; j++) {
+        var rock = state.rocks[j];
+        if (rock.dead || c.touched['r' + rock.id]) continue;
+        r2 = c.radius + rock.radius * cfg.rocks.hitScale;
+        if (wrappedDist2(c.x, c.y, rock.x, rock.y) > r2 * r2) continue;
+        c.touched['r' + rock.id] = true;
+        if (materialDef(rock.material).cloudProof) { cloudTouch(state, c, 'rock', rock.x, rock.y, false); continue; }
+        var frags = hitRock(state, rock, Math.atan2(wrapDelta(rock.y - c.y, H), wrapDelta(rock.x - c.x, W)), rock.x, rock.y);
+        // Its fragments start inside the cloud: spared, like the source rock's.
+        for (var f = 0; f < frags.length; f++) c.touched['r' + frags[f].id] = true;
+        cloudTouch(state, c, 'rock', rock.x, rock.y, true);
+      }
+      // Ship: the shield absorbs it; while invulnerable it waits.
+      var s = state.ship;
+      if (s.alive && c.ship !== s) {
+        r2 = c.radius + cfg.ship.hitRadius;
+        if (wrappedDist2(c.x, c.y, s.x, s.y) <= r2 * r2 && s.invulnerable <= 0) {
+          c.ship = s;
+          cloudTouch(state, c, 'ship', s.x, s.y, true);
+          hurtShip(state, 'cloud');
+        }
+      }
+      // Alien: counts as shot down.
+      var a = state.alien;
+      if (a && !c.touched['a' + a.id] && alienHits(state, c.x, c.y, c.radius)) {
+        c.touched['a' + a.id] = true;
+        cloudTouch(state, c, 'alien', a.x, a.y, true);
+        destroyAlien(state, true);
+      }
+      // Buoys: set off, as by a shot.
+      for (j = 0; j < state.buoys.length; j++) {
+        var b = state.buoys[j];
+        if (b.dead || c.touched['b' + b.id]) continue;
+        r2 = c.radius + cfg.buoy.hitRadius;
+        if (wrappedDist2(c.x, c.y, b.x, b.y) > r2 * r2) continue;
+        c.touched['b' + b.id] = true;
+        cloudTouch(state, c, 'buoy', b.x, b.y, true);
+        detonateBuoy(state, b, 'cloud');
+      }
+    }
+    state.clouds = state.clouds.filter(function (o) { return o.age < o.life; });
   }
 
   function detonateBuoy(state, buoy, cause) {
@@ -1542,6 +1629,10 @@
       var bo = state.bolts[i];
       if (!bo.dead && wrappedDist2(x, y, bo.x, bo.y) < safe * safe) return false;
     }
+    for (i = 0; i < state.clouds.length; i++) {
+      var cl = state.clouds[i], needC = cl.radius + safe;
+      if (wrappedDist2(x, y, cl.x, cl.y) < needC * needC) return false;
+    }
     var a = state.alien;
     if (a) {
       var needA = a.radius + safe;
@@ -1751,6 +1842,7 @@
     pickUpBuoys(state);
     pickUpShields(state);
     updateBlasts(state, dt);
+    updateClouds(state, dt);
     state.buoys = state.buoys.filter(function (o) { return !o.dead; });
 
     // Cull.
