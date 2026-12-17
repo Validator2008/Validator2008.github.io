@@ -1462,7 +1462,7 @@ export function mount(root) {
     try { fn(); } finally { ctx = mainCtx; }
   }
   var cockpit = createCockpit({
-    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, COLORS: COLORS, MATERIALS: MATERIALS, ALIEN_LOOKS: ALIEN_LOOKS, wrapDelta: Sim.wrapDelta,
+    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, proximity: Sim.proximity, COLORS: COLORS, MATERIALS: MATERIALS, ALIEN_LOOKS: ALIEN_LOOKS, wrapDelta: Sim.wrapDelta,
     art: {
       rock: function (g, rock, light) {
         paintOn(g, function () {

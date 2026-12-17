@@ -7,5 +7,5 @@ Powerups
 
 
 Gameplay
-1. Full screen - full browser for both main screen and cockpit 
+1. Full screen - full browser for both main screen and cockpit - DONE
 2. Proximity alert - subtime color based (no sound) identification of danger in proximity 

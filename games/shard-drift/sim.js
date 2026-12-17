@@ -204,6 +204,15 @@
       timed: 2000             // buoys: nuke, rapid fire, homing missiles
     },
 
+    // Proximity alert (cockpit lights): how close the nearest damaging
+    // object is. Gaps are edge to edge (the object's hit radius to the
+    // ship's). Buoys, pickups, shots and missiles never count.
+    proximity: {
+      yellowGap: 150,         // closer than this: yellow
+      redGap: 60,             // closer than this: red
+      collisionTime: 1.0      // on course to hit within this many seconds: blinking red
+    },
+
     // Radioactive cloud: left where a uranium rock is hit (by anything that
     // counts as a hit: shot, ricochet, halo, missile, blast, nuke or another
     // cloud). It stays put, and everything that touches it takes one hit,
@@ -1505,6 +1514,52 @@
     return null;
   }
 
+  // ── Proximity alert ──────────────────────────────────────────────────────
+  // Read-only: the threat level round the ship. level -1 with no ship,
+  // 0 green (clear), 1 yellow, 2 red, 3 collision (an object touching, or on
+  // a course that hits the hull within collisionTime at the current
+  // velocities). Also the nearest gap, the soonest time to contact, and what.
+  function proximity(state) {
+    var s = state.ship, pc = TUNING.proximity;
+    var out = { level: -1, gap: Infinity, ttc: Infinity, kind: null };
+    if (!s.alive) return out;
+    out.level = 0;
+    function check(kind, x, y, vx, vy, r) {
+      var dx = wrapDelta(x - s.x, W), dy = wrapDelta(y - s.y, H);
+      var R = r + TUNING.ship.hitRadius;
+      var dist = Math.sqrt(dx * dx + dy * dy), gap = dist - R;
+      if (gap < out.gap) { out.gap = gap; out.kind = kind; }
+      // Time until |d + v t| = R, if the paths meet at all.
+      var ux = vx - s.vx, uy = vy - s.vy, a = ux * ux + uy * uy, ttc = Infinity;
+      if (gap <= 0) ttc = 0;
+      else if (a > 1e-9) {
+        var b = dx * ux + dy * uy;
+        if (b < 0) {
+          var disc = b * b - a * (dx * dx + dy * dy - R * R);
+          if (disc >= 0) ttc = (-b - Math.sqrt(disc)) / a;
+        }
+      }
+      if (ttc < out.ttc) out.ttc = ttc;
+    }
+    var i;
+    for (i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (!r.dead) check('rock', r.x, r.y, r.vx, r.vy, r.radius * TUNING.rocks.hitScale);
+    }
+    var al = state.alien;
+    if (al && alienOnScreen(al, al.hitRadius)) check('alien', al.x, al.y, al.vx, al.vy, al.hitRadius);
+    for (i = 0; i < state.bolts.length; i++) {
+      var bo = state.bolts[i];
+      if (!bo.dead) check('bolt', bo.x, bo.y, bo.vx, bo.vy, TUNING.alien.bolt.radius);
+    }
+    for (i = 0; i < state.clouds.length; i++) {
+      var c = state.clouds[i];
+      check('cloud', c.x, c.y, 0, 0, c.radius);
+    }
+    out.level = out.ttc <= pc.collisionTime ? 3 : out.gap < pc.redGap ? 2 : out.gap < pc.yellowGap ? 1 : 0;
+    return out;
+  }
+
   // ── Actions ───────────────────────────────────────────────────────────────
   function fireShot(state) {
     var s = state.ship, t = TUNING.shots;
@@ -2069,6 +2124,7 @@
     wrapDelta: wrapDelta,
     wrappedDist2: wrappedDist2,
     mulberry32: mulberry32,
-    crystalOutline: crystalOutline
+    crystalOutline: crystalOutline,
+    proximity: proximity
   };
 });

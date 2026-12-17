@@ -274,6 +274,7 @@ export function createCockpit(opts) {
     if (run) drawStatus(run, scene, t, rm);
     drawFrame();
     if (run && run.alien && run.alien.behavior === 'stalk') drawThreatWarning(run.alien, t, rm);
+    if (run && opts.proximity) drawProximity(opts.proximity(run), t, rm);
   }
 
   function drawSky(t, rm, sky) {
@@ -1027,6 +1028,77 @@ export function createCockpit(opts) {
     g.moveTo(bx - 10 - tw, cy + big * 0.55 + small * 0.85);
     g.lineTo(bx - 4, cy + big * 0.55 + small * 0.85);
     g.stroke();
+    g.restore();
+  }
+
+  // Proximity alert: a stack of four lamps at the left edge, lit from the
+  // bottom as the nearest damaging object closes in. Green (clear), yellow,
+  // red, then all four blinking red when something is on course to hit.
+  var PROX = [
+    { rgb: '80, 255, 140', word: 'CLEAR' },
+    { rgb: '255, 214, 64', word: 'CAUTION' },
+    { rgb: HUD_RED, word: 'WARNING' },
+    { rgb: HUD_RED, word: 'COLLISION' }
+  ];
+  function drawProximity(p, t, rm) {
+    if (!p || p.level < 0) return;
+    var lv = PROX[p.level], ts = Math.min(textScale(), 1.6);
+    // Collision blinks fast (steady under reduced motion, where the word says it).
+    var on = p.level < 3 || rm || (t % 0.36) < 0.22;
+    var lw = Math.round(20 * ts), lh = Math.round(8 * ts), gap = Math.round(4 * ts);
+    var stackH = 4 * lh + 3 * gap;
+    var x = 16, top = Math.round(CH / 2 + 6 - stackH / 2);
+    g.save();
+    g.lineJoin = 'miter';
+    // Corner brackets round the stack.
+    var pad = Math.round(5 * ts), c = Math.round(6 * ts);
+    var bx = x - pad, by = top - pad, bw = lw + pad * 2, bh = stackH + pad * 2;
+    g.strokeStyle = 'rgba(' + lv.rgb + ', 0.75)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(bx, by + c); g.lineTo(bx, by); g.lineTo(bx + c, by);
+    g.moveTo(bx + bw - c, by); g.lineTo(bx + bw, by); g.lineTo(bx + bw, by + c);
+    g.moveTo(bx + bw, by + bh - c); g.lineTo(bx + bw, by + bh); g.lineTo(bx + bw - c, by + bh);
+    g.moveTo(bx + c, by + bh); g.lineTo(bx, by + bh); g.lineTo(bx, by + bh - c);
+    g.stroke();
+    // Lamps, bottom up: lit ones take the level's colour.
+    for (var i = 0; i < 4; i++) {
+      var ly = top + (3 - i) * (lh + gap);
+      var lit = i <= p.level && on;
+      if (lit) {
+        g.shadowColor = 'rgba(' + lv.rgb + ', 0.9)';
+        g.shadowBlur = 8;
+        g.fillStyle = 'rgba(' + lv.rgb + ', 0.95)';
+        g.fillRect(x, ly, lw, lh);
+        g.shadowBlur = 0;
+        g.fillStyle = 'rgba(255, 255, 255, 0.35)';      // glass highlight
+        g.fillRect(x + 1, ly + 1, lw - 2, Math.max(1, Math.round(lh * 0.3)));
+      } else {
+        g.fillStyle = 'rgba(10, 16, 28, 0.55)';
+        g.fillRect(x, ly, lw, lh);
+        g.strokeStyle = 'rgba(' + PROX[i].rgb + ', 0.28)';
+        g.lineWidth = 1;
+        g.strokeRect(x + 0.5, ly + 0.5, lw - 1, lh - 1);
+      }
+    }
+    // Wording beside the stack: the state, then the gap or time to impact.
+    if (on) {
+      var big = Math.round(11 * ts), small = Math.round(9 * ts), tx = bx + bw + Math.round(8 * ts), cy = CH / 2 + 6;
+      g.fillStyle = 'rgb(' + lv.rgb + ')';
+      g.shadowColor = 'rgba(' + lv.rgb + ', 0.8)';
+      g.shadowBlur = p.level >= 2 ? 6 : 3;
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.font = '700 ' + small + 'px "JetBrains Mono", monospace';
+      g.fillText('PROX', tx, cy - big * 0.95);
+      g.font = '700 ' + big + 'px "JetBrains Mono", monospace';
+      g.fillText(lv.word, tx, cy + 1);
+      var info = p.level === 3 ? (p.ttc <= 0.05 ? 'IMPACT' : 'IMPACT ' + p.ttc.toFixed(1) + 'S')
+        : isFinite(p.gap) ? 'GAP ' + Math.max(0, Math.round(p.gap)) : 'NO CONTACT';
+      g.font = '600 ' + small + 'px "JetBrains Mono", monospace';
+      g.globalAlpha = 0.85;
+      g.fillText(info, tx, cy + big * 1.05);
+    }
     g.restore();
   }
 

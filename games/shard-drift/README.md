@@ -50,6 +50,19 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **What you see:** the rocks, the alien, buoys, shield and halo pickups, your shots, homing missiles, debris and explosions, each where it really is around you.
   - **Direction:** something straight ahead is in the middle. Something at 90° to your left or right is at the edge. Turn the ship and the whole view swings round.
   - **Distance:** things grow as you close in and shrink as they fall behind. Distant ones also sit closer to the horizon and fade into the dark beyond about half the arena's height.
+  - **Proximity alert:** on the left of the cockpit view, a fighter-jet-style stack of four lamps in corner brackets, marked **PROX**, shows how close the nearest dangerous object is. The gap is measured edge to edge, from the object to your hull:
+
+    | Lamps | Colour | Word | When |
+    |---|---|---|---|
+    | 1 | green | CLEAR | nothing within 150 units |
+    | 2 | yellow | CAUTION | something within 150 units |
+    | 3 | red | WARNING | something within 60 units |
+    | 4 | red, blinking fast | COLLISION | something touching you, or on a course to hit you within 1 second at the current speeds |
+
+    - **What counts:** only things that can hurt you: rocks, the alien, Hunter bolts and radioactive clouds. Buoys, shield and halo pickups, your shots and missiles never set it off.
+    - **Readout:** under the word is the gap (**GAP 45**) or, when blinking, the time to impact (**IMPACT 0.8S**).
+    - **Collision course:** this uses both your drift and the object's, so flying into a still rock triggers it too, and a rock passing close by but missing doesn't.
+    - **Other cases:** the lamps work across the arena's edges, are off while your ship is down, and stay steadily lit instead of blinking under reduced motion (the word still says COLLISION).
   - **Gunsight:** the cyan cross marks your nose. It turns amber, and amber brackets close round the target, when a shot fired now would hit a rock, the alien or a buoy. This allows for your drift and the target's.
   - **Other marks:**
     - a green flight-path marker shows the direction you're actually drifting;
@@ -621,6 +634,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Wraparound:** each object is drawn at its nearest copy across the seams. Objects fade out between 150 and 360 units (half the arena's height). The nearest copy can only switch at 360 units or more, so nothing pops in or out.
   - **Artwork:** rocks, the alien, buoys, pickups, halo diamonds and missiles use the arena's own paint functions (`paintTexturedRock()`, `paintAlien()` (which calls `paintAlienShip()` from `aliens.js`), `paintBuoy()` and so on). `game.js` points the shared drawing context at the cockpit canvas while they draw. The panel scales them, and missiles and halo diamonds are foreshortened along their direction of travel. Far objects shrink to a dot of their colour rather than vanishing.
   - **Light:** the warm nebula glow in the arena's upper left is treated as a sun at that bearing. Rocks are lit from its direction relative to your line of sight: lit head-on with it behind you, half-lit from the side, a thin rim when it's ahead.
+  - **Proximity alert:** `Sim.proximity(state)` (read-only, in `sim.js`) returns `{ level, gap, ttc, kind }`: level −1 with no ship, then 0 to 3 (green, yellow, red, collision). For each rock, the alien (while on screen), each bolt and each cloud, it takes the wrapped gap between the hit radii, and the time until the relative straight-line paths bring them into contact. Level 3 is a time to contact of at most `TUNING.proximity.collisionTime`; otherwise the smallest gap is compared with `redGap` and `yellowGap`. `game.js` passes it to the cockpit, which draws the lamps (`drawProximity()`).
   - **Gunsight lock:** `predictShotTarget()` checks a shot fired now: from the muzzle, with the shot's speed plus the ship's velocity, against each rock's, the alien's and each buoy's drift and hit radius. That's the simulation's own collision rule, with straight-line motion.
   - **Checks:** `cockpit.js` has no imports, so `createCamera()` and `predictShotTarget()` can be loaded in Node. During development they were checked there: directions, wraparound, 1 / distance sizes, roundness, no pops at the seams, and the gunsight lock against the real simulation (see 4.10).
 
@@ -800,6 +814,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Waves | guaranteed diamonds per wave (`minDiamonds`) | 1 |
 | Materials | diamond hits / points scale | 2 / ×1.5 |
 | Cloud | radius / life (`TUNING.cloud`) | 30 / 2 s |
+| Proximity | yellow gap / red gap / collision time (`TUNING.proximity`) | 150 / 60 / 1.0 s |
 | Waves | rocks | 4 + 1 per wave, max 9 |
 | Waves | speed scaling | +7% per wave, cap ×1.6 |
 | Waves | spawn clearance / clear delay | 260 (+ rock radius) / 2.0 s |
