@@ -60,6 +60,11 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
     | 4 | red, blinking fast | COLLISION | something touching you, or on a course to hit you within 1 second at the current speeds |
 
     - **What counts:** only things that can hurt you: rocks, the alien, Hunter bolts and radioactive clouds. Buoys, shield and halo pickups, your shots and missiles never set it off.
+    - **Sounds:** kept quiet and short so they sit under the game.
+      - **Yellow:** one soft rising two-note chime as something comes within range, at most once every 4 seconds.
+      - **Red:** a muted double beep on entering red, then a softer one every 1.5 seconds while you stay red.
+      - **Blinking red:** the panic alarm, a fast warble of two tones alternating about eight times a second, for as long as the collision is coming.
+      - Only a rising level sounds, so a lamp flickering at a threshold stays quiet. Coming out of the panic into red doesn't beep straight away.
     - **Readout:** under the word is the gap (**GAP 45**) or, when blinking, the time to impact (**IMPACT 0.8S**).
     - **Collision course:** this uses both your drift and the object's, so flying into a still rock triggers it too, and a rock passing close by but missing doesn't.
     - **Other cases:** the lamps work across the arena's edges, are off while your ship is down, and stay steadily lit instead of blinking under reduced motion (the word still says COLLISION).
@@ -650,6 +655,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Copper:** a warmer, duller bong, from near-harmonic partials that decay more slowly.
   - **Diamond:** crystal shattering, a sparkle of glassy pings.
   - **Uranium:** a dense, muffled thump, then a Geiger counter's crackle.
+- **Proximity alert** (`proxCaution`, `proxWarning`, `proxPanic`, driven by `updateProxAlarm()` in `game.js` from `Sim.proximity()` each frame): short low-passed beeps through `beep()`. Caution is sines at 660 then 880 Hz. Warning is two triangle beeps at 540 Hz, quieter for the 1.5 s reminders. Panic is square beeps alternating 1,020 / 760 Hz every 0.13 s.
 - **Radioactive cloud contact** (`acid`): looping noise through a band-pass sinking from 5.2 to 2.3 kHz over 0.75 s, high-passed, with nine tiny random high-passed pops for the fizz.
   - **Obsidian:** volcanic glass cracking, with an electric snap.
 - **Nuke:** layered low rumbles (looping noise through falling low-passes, soft attacks), a sub-bass drop, and four delayed echoes with slow uneven swells, for about four seconds.

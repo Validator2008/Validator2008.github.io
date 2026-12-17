@@ -252,6 +252,7 @@ export function mount(root) {
     audio.setThrust(false);
     audio.setAlien(false);
     audio.setShield(false);
+    prox.level = 0;
   }
 
   // Keys are only captured while focus is inside the game, so the rest of
@@ -1176,6 +1177,28 @@ export function mount(root) {
     rafId = 0;
   }
 
+  // Proximity alert sounds (the lamps are in cockpit.js). Yellow chimes once
+  // as something comes within range (at most every 4 s); red double-beeps on
+  // entry and softly every 1.5 s while it stays red; a collision course sets
+  // off the panic warble for as long as it lasts. Only rising levels sound,
+  // with gaps between repeats, so a level flickering at a threshold is quiet.
+  var prox = { level: 0, timer: 0, yellowAt: -1e9, redAt: -1e9, step: 0 };
+  function updateProxAlarm(dt) {
+    var lv = Math.max(0, Sim.proximity(run).level), was = prox.level;
+    var now = performance.now() / 1000;
+    if (lv === 1 && was < 1 && now - prox.yellowAt > 4) { audio.proxCaution(); prox.yellowAt = now; }
+    if (lv === 2) {
+      if (was < 2 && now - prox.redAt > 0.8) { audio.proxWarning(false); prox.redAt = now; prox.timer = 1.5; }
+      else if (was === 3) prox.timer = 1.5;    // just out of the panic: no beep straight away
+      else if ((prox.timer -= dt) <= 0) { audio.proxWarning(true); prox.redAt = now; prox.timer = 1.5; }
+    }
+    if (lv === 3) {
+      if (was < 3) { prox.timer = 0; prox.step = 0; }
+      if ((prox.timer -= dt) <= 0) { audio.proxPanic(prox.step++); prox.timer += 0.13; if (prox.timer < 0) prox.timer = 0.13; }
+    }
+    prox.level = lv;
+  }
+
   function frame(now) {
     rafId = 0;
     if (destroyed) return;
@@ -1191,6 +1214,7 @@ export function mount(root) {
       audio.setThrust(run.ship.alive && run.ship.thrusting);
       audio.setAlien(!!run.alien);
       audio.setShield(run.ship.alive && run.ship.shield);
+      updateProxAlarm(dt);
       updateEffects(dt);
       if (run.phase === 'over') gameOver();
     } else if (mode === 'over' || mode === 'ready') {

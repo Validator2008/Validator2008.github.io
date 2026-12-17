@@ -357,6 +357,20 @@ export function createAudio(initiallyMuted) {
     o.stop(t0 + decay + 0.05);
   }
 
+  // A short beep with clean edges, softened by a low-pass (cockpit alerts).
+  function beep(t0, type, freq, peak, dur, cutoff) {
+    var o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t0);
+    f.type = 'lowpass'; f.frequency.value = cutoff || 2400; f.Q.value = 0.5;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + 0.008);
+    g.gain.setValueAtTime(peak, t0 + dur - 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(f); f.connect(g); g.connect(master);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+
   // A long low rumble: looping noise through two low-passes whose cutoff
   // sinks from f0 to f1, with a soft attack (distance blurs the onset).
   // wobble > 0 adds a slow, uneven swell, the "rolling" of far thunder.
@@ -697,6 +711,28 @@ export function createAudio(initiallyMuted) {
       noiseBurst(t, 'bandpass', 1200, 2, 0.12, 0.08);
       tone(t + 0.18, 'square', 330, 330, 0.06, 0.12);
       tone(t + 0.32, 'square', 247, 247, 0.06, 0.2);
+    },
+    // Proximity alert. Kept quiet and short under the game's own sounds.
+    // Yellow: a soft rising two-note chime, "heads up".
+    proxCaution: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      beep(t, 'sine', 660, 0.05, 0.11, 3000);
+      beep(t + 0.12, 'sine', 880, 0.045, 0.14, 3000);
+    },
+    // Red: a muted double beep (soft for the reminders while it stays red).
+    proxWarning: function (soft) {
+      if (!live()) return;
+      var t = ctx.currentTime, pk = soft ? 0.04 : 0.065;
+      beep(t, 'triangle', 540, pk, 0.07, 1800);
+      beep(t + 0.11, 'triangle', 540, pk, 0.07, 1800);
+    },
+    // Blinking red: the panic warble, two tones alternating fast; game.js
+    // calls it every 0.13 s while a collision is coming (step alternates).
+    proxPanic: function (step) {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      beep(t, 'square', step % 2 ? 760 : 1020, 0.05, 0.1, 2600);
     },
     // A radioactive cloud eating into something: a corrosive "shhhh", hiss
     // sinking as it bites, with the small fizzing pops of acid on metal.
