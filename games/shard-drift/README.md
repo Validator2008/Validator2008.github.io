@@ -197,6 +197,9 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 The Hunter doesn't fly past: it hunts you.
 
+- **Cockpit warning:** from the moment it appears until it's gone (left or destroyed), the cockpit view has a red frame that pulses slowly. On its right, a blinking red head-up-display block shows the Hunter's outline in corner brackets and the words **HUNTER DETECTED**. Under reduced motion, the frame and the block stay steady.
+- **Warning:** when it appears you hear a two-tone radio alert, then a voice: *"Warning. Hunter inbound."* The voice is your browser's built-in speech, using an English system voice, so it sounds a little different on each device. It follows the game's sound: nothing is spoken while the game is muted or paused.
+
 - **Sneaking up:** it works its way round to a point behind your tail, out of your line of sight.
   - It weaves rather than flying straight.
   - It hops between medium and large rocks that hide it from your nose.
@@ -477,6 +480,7 @@ The design rests on a **strict split between rules and presentation**:
 | `lifeGained` / `repairBonus` | the repair meter fills (below / at the lives cap) | fanfare or bonus jingle, "EXTRA LIFE" or "+2,000" popup, green HUD glow, announcement |
 | `repairLost` | a lost life drains the repair meter | red flash on the meter |
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | alien ship lifecycle (`alienType` names the type) | hum, burst in the type's colours, "+1,000" popup, announcement naming the type |
+| `alienSpawn` (Hunter) | the Hunter appears | radio alert and spoken "Warning. Hunter inbound." |
 | `alienCharge` / `boltFired` | the Hunter charges / fires a bolt | rising whine / plasma snap, sparks, announcement |
 | `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
 | `alienLeaving` | a stalker starts withdrawing | announcement |
@@ -589,6 +593,7 @@ The design rests on a **strict split between rules and presentation**:
 
 - **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
+- **Spoken warnings:** the Hunter's arrival is announced with the Web Speech API (`speechSynthesis`), which uses the voices already on the device; nothing is downloaded. `audio.js` picks an English voice (preferring a local male voice), speaks only while sound is live, and cancels speech when the game is muted, paused or closed. Some browsers (iOS Safari) only allow speech after one utterance that started inside a tap, so `ensure()`, which runs inside the Play click, speaks a silent one first.
 - **Continuous sounds:** the thruster rumble, the alien hum and the shield hum are loops that run constantly and are switched on and off with gain nodes. The shield hum is two slightly detuned low sawtooths through a low-pass filter at 340 Hz, with a slow, gentle shimmer, kept quiet so it stays in the background.
 - **Rock impacts** (`rockVoice()`): each material has its own voice, pitched up and shortened for smaller rocks, over a light shared crunch when the rock breaks.
   - **Stone:** a dry, gritty crunch and a dull thud.

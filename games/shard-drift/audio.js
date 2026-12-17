@@ -8,7 +8,46 @@ export function createAudio(initiallyMuted) {
   var muted = initiallyMuted;
   var VOLUME = 0.5;
 
+  // Spoken warnings use the browser's own speech synthesis (the system's
+  // voices, nothing downloaded). They follow the game's sound: silent while
+  // muted, suspended or closed.
+  var synth = (typeof window !== 'undefined' && window.speechSynthesis) || null;
+  var speechPrimed = false;
+  function pickVoice() {
+    if (!synth) return null;
+    var voices = synth.getVoices() || [], best = null, bestScore = -1;
+    for (var i = 0; i < voices.length; i++) {
+      var v = voices[i], lang = (v.lang || '').toLowerCase(), sc = 0;
+      if (lang.indexOf('en') !== 0) continue;
+      sc += lang === 'en-gb' || lang === 'en-us' ? 2 : 1;
+      if (v.localService) sc += 1; // works offline, starts faster
+      if (/daniel|alex|male|arthur|google uk english male/i.test(v.name)) sc += 2;
+      if (sc > bestScore) { bestScore = sc; best = v; }
+    }
+    return best;
+  }
+  function stopSpeech() {
+    if (synth) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+  }
+  function speak(text) {
+    if (!synth || !live() || typeof SpeechSynthesisUtterance === 'undefined') return;
+    stopSpeech();
+    var u = new SpeechSynthesisUtterance(text);
+    var v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
+    u.rate = 1.05;
+    u.pitch = 0.75;
+    u.volume = 0.9;
+    try { synth.speak(u); } catch (e) { /* ignore */ }
+  }
+
   function ensure() {
+    // Some browsers (iOS Safari) only allow speech after one utterance that
+    // started inside a tap or click; ensure() runs inside one.
+    if (synth && !speechPrimed && typeof SpeechSynthesisUtterance !== 'undefined') {
+      speechPrimed = true;
+      try { var p = new SpeechSynthesisUtterance(' '); p.volume = 0; synth.speak(p); } catch (e) { /* ignore */ }
+    }
     if (ctx) {
       if (ctx.state === 'suspended') ctx.resume().catch(function () {});
       return true;
@@ -628,6 +667,15 @@ export function createAudio(initiallyMuted) {
         tone(t + 0.12 + i * 0.07, 'sine', f, f, 0.16, 0.25);
       });
     },
+    // The Hunter appears: a two-tone radio alert, then a spoken warning.
+    hunterAlert: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      [0, 0.16].forEach(function (d, i) {
+        tone(t + d, 'square', i ? 660 : 880, i ? 660 : 880, 0.05, 0.12);
+      });
+      setTimeout(function () { speak('Warning. Hunter inbound.'); }, 380);
+    },
     // The Hunter charging a bolt: a quick rising whine.
     hunterCharge: function () {
       if (!live()) return;
@@ -656,12 +704,15 @@ export function createAudio(initiallyMuted) {
     },
     setMuted: function (m) {
       muted = m;
+      if (m) stopSpeech();
       if (master) master.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
     },
     suspend: function () {
+      stopSpeech();
       if (ctx && ctx.state === 'running') ctx.suspend().catch(function () {});
     },
     close: function () {
+      stopSpeech();
       if (ctx) {
         try { ctx.close(); } catch (e) { /* already closed */ }
       }

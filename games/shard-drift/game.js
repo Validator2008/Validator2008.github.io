@@ -876,6 +876,7 @@ export function mount(root) {
           announce('Nuke away. ' + e.nukes + ' left.');
           break;
         case 'alienSpawn':
+          if (e.alienType === 'hunter') audio.hunterAlert();
           announce('Alien ' + alienLook(e.alienType).name + ' incoming.' +
             (e.alienType === 'hunter' ? ' It is stalking you. Face it to drive it off.' : ''));
           break;

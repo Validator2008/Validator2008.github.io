@@ -273,6 +273,7 @@ export function createCockpit(opts) {
     else if (!run) drawReticle('rgba(94, 240, 255, 0.45)');
     if (run) drawStatus(run, scene, t, rm);
     drawFrame();
+    if (run && run.alien && run.alien.behavior === 'stalk') drawThreatWarning(run.alien, t, rm);
   }
 
   function drawSky(t, rm, sky) {
@@ -933,6 +934,83 @@ export function createCockpit(opts) {
     h.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
     g.fillStyle = h;
     g.fillRect(0, 0, CW, CH);
+  }
+
+  // Threat warning while a stalker (the Hunter) is in the arena, until it is
+  // gone: a red frame pulsing slowly round the view, and on the right a
+  // blinking red HUD block with the ship's outline and "<NAME> DETECTED",
+  // drawn as glowing line art like a fighter's head-up display. Under
+  // reduced motion both hold steady.
+  var HUD_RED = '255, 59, 74';
+  function drawThreatWarning(a, t, rm) {
+    var pulse = rm ? 0.6 : 0.5 + 0.5 * Math.sin(t * Math.PI * 0.9); // about a 2.2 s cycle
+    // Frame: a soft inner glow plus a crisp line.
+    var glowA = 0.18 + 0.32 * pulse;
+    var gl = 14;
+    [[0, 0, CW, gl, 0, 0, 0, gl], [0, CH - gl, CW, gl, 0, CH, 0, CH - gl],
+     [0, 0, gl, CH, 0, 0, gl, 0], [CW - gl, 0, gl, CH, CW, 0, CW - gl, 0]].forEach(function (r) {
+      var gr = g.createLinearGradient(r[4], r[5], r[6], r[7]);
+      gr.addColorStop(0, 'rgba(' + HUD_RED + ',' + glowA.toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + HUD_RED + ',0)');
+      g.fillStyle = gr;
+      g.fillRect(r[0], r[1], r[2], r[3]);
+    });
+    edge('rgba(' + HUD_RED + ',' + (0.45 + 0.45 * pulse).toFixed(3) + ')', 2);
+
+    // HUD block, blinking: on for 0.55 s, off for 0.25 s.
+    var on = rm || (t % 0.8) < 0.55;
+    if (!on) return;
+    var ts = textScale();
+    var size = Math.round(40 * Math.min(ts, 1.6));         // glyph box
+    var right = CW - 16, cy = CH / 2 + 6;
+    var bx = right - size, by = cy - size / 2;
+    g.save();
+    g.strokeStyle = 'rgb(' + HUD_RED + ')';
+    g.fillStyle = 'rgb(' + HUD_RED + ')';
+    g.shadowColor = 'rgba(' + HUD_RED + ', 0.9)';
+    g.shadowBlur = 6;
+    g.lineWidth = 1.4;
+    g.lineJoin = 'miter';
+    // Corner brackets round the glyph.
+    var c = size * 0.22;
+    g.beginPath();
+    g.moveTo(bx, by + c); g.lineTo(bx, by); g.lineTo(bx + c, by);
+    g.moveTo(bx + size - c, by); g.lineTo(bx + size, by); g.lineTo(bx + size, by + c);
+    g.moveTo(bx + size, by + size - c); g.lineTo(bx + size, by + size); g.lineTo(bx + size - c, by + size);
+    g.moveTo(bx + c, by + size); g.lineTo(bx, by + size); g.lineTo(bx, by + size - c);
+    g.stroke();
+    // The Hunter's outline, nose up: dagger hull, pincers, swept wings.
+    g.save();
+    g.translate(bx + size / 2, by + size / 2 + 1);
+    var k = size / 40;
+    g.scale(k, k);
+    g.lineWidth = 1.4 / k;
+    g.beginPath();
+    g.moveTo(0, -14); g.lineTo(5, -2); g.lineTo(3.5, 11); g.lineTo(0, 8); g.lineTo(-3.5, 11); g.lineTo(-5, -2); g.closePath();
+    g.moveTo(-4, -4); g.quadraticCurveTo(-9, -9, -7, -16);
+    g.moveTo(4, -4); g.quadraticCurveTo(9, -9, 7, -16);
+    g.moveTo(-4.5, 1); g.lineTo(-15, 13); g.lineTo(-11, 12); g.lineTo(-12.5, 9.5); g.lineTo(-4, 6);
+    g.moveTo(4.5, 1); g.lineTo(15, 13); g.lineTo(11, 12); g.lineTo(12.5, 9.5); g.lineTo(4, 6);
+    g.moveTo(0, -9); g.lineTo(0, 4);
+    g.stroke();
+    g.restore();
+    // Wording, right-aligned beside the glyph.
+    var name = ((ALIEN_LOOKS[a.type] || {}).name || 'Hostile').toUpperCase();
+    var big = Math.round(14 * ts), small = Math.round(10 * ts);
+    g.textAlign = 'right';
+    g.textBaseline = 'middle';
+    g.font = '700 ' + big + 'px "JetBrains Mono", monospace';
+    g.fillText(name, bx - 10, cy - small * 0.6);
+    g.font = '700 ' + small + 'px "JetBrains Mono", monospace';
+    g.fillText('DETECTED', bx - 10, cy + big * 0.55);
+    // A thin rule under the wording, like a HUD callout.
+    var tw = Math.max(g.measureText('DETECTED').width, big * 0.62 * name.length);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(bx - 10 - tw, cy + big * 0.55 + small * 0.85);
+    g.lineTo(bx - 4, cy + big * 0.55 + small * 0.85);
+    g.stroke();
+    g.restore();
   }
 
   return { resize: resize, render: render, camera: camera, width: CW, height: CH };

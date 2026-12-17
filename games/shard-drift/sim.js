@@ -95,7 +95,7 @@
     },
 
     alien: {
-      fromWave: 3,            // first wave with alien flybys
+      fromWave: 2,            // first wave with alien flybys
       firstDelayMin: 6,       // seconds into a wave before the first flyby
       firstDelayMax: 14,
       repeatDelayMin: 12,     // gap after an alien leaves or is destroyed
