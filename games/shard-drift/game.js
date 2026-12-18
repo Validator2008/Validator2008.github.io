@@ -816,7 +816,7 @@ export function mount(root) {
           if (e.rapid) audio.rapidShot(); else audio.shot();
           break;
         case 'rockDamaged':
-          audio.chip(e.material);
+          audio.chip(e.material, e.x / W * 1.4 - 0.7);
           rockFlash.set(e.id, FX.chipFlash);
           sparks(e.x, e.y, FX.chipSparks, (MATERIALS[e.material] || MATERIALS.stone).spark);
           break;
@@ -826,7 +826,7 @@ export function mount(root) {
           glint(e.x, e.y, e.angle, (MATERIALS[e.material] || MATERIALS.stone).spark);
           break;
         case 'rockDestroyed':
-          audio.impact(e.size, e.material);
+          audio.impact(e.size, e.material, e.x / W * 1.4 - 0.7);
           rockFlash.delete(e.id);
           burst(e.x, e.y, e.vx, e.vy, FX.debris[e.size], 'rock', e.material);
           if (e.size === 'large') addShake(FX.shake.rock);

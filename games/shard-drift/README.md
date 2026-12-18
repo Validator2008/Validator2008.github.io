@@ -694,15 +694,26 @@ The design rests on a **strict split between rules and presentation**:
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
 - **Spoken warnings:** the Hunter's arrival is announced with the Web Speech API (`speechSynthesis`), which uses the voices already on the device; nothing is downloaded. `audio.js` picks a male English voice from a ranked list of known male voice names (`MALE_VOICES`: Daniel first, then Google UK English Male, Microsoft Ryan/Guy/George/David/Mark, Arthur, Oliver, Alex, Fred and others); known female voices are never chosen. Browsers fill the voice list late (Chrome only after `voiceschanged`), so the choice is made when the list arrives, and a warning raised before then waits up to 0.4 s for it instead of falling back to the system default voice, which is often female. On a device with no male English voice, the default voice is used at a much lower pitch. It speaks only while sound is live, and cancels speech when the game is muted, paused or closed. Some browsers (iOS Safari) only allow speech after one utterance that started inside a tap, so `ensure()`, which runs inside the Play click, speaks a silent one first.
 - **Continuous sounds:** the thruster rumble, the alien hum and the shield hum are loops that run constantly and are switched on and off with gain nodes. The shield hum is two slightly detuned low sawtooths through a low-pass filter at 340 Hz, with a slow, gentle shimmer, kept quiet so it stays in the background.
-- **Rock impacts** (`rockVoice()`): each material has its own voice, pitched up and shortened for smaller rocks, over a light shared crunch when the rock breaks.
-  - **Stone:** a dry, gritty crunch and a dull thud.
-  - **Iron:** a heavy metallic clang, from ringing inharmonic partials.
-  - **Copper:** a warmer, duller bong, from near-harmonic partials that decay more slowly.
-  - **Diamond:** crystal shattering, a sparkle of glassy pings.
-  - **Uranium:** a dense, muffled thump, then a Geiger counter's crackle.
+- **Rock explosions** (`rockBreak()`): a broken rock is a real blast, built from layers:
+  - a sharp **crack** (band-passed noise, 20–40 ms);
+  - a heavy **body**: brown and white noise through two low-passes whose cutoff falls as it dies away, driven into a soft clipper (tanh) while it's loud, for a dense "whump";
+  - a **sub-bass thump**: a sine dropping in pitch;
+  - **debris** pattering down for a fraction of a second after the blast, as short filtered noise grains;
+  - for large rocks, a low **rumble** rolling on afterwards.
+  - **Size:** large rocks are deep and long (about 1 s), medium ones shorter and higher, and small ones are a quick, punchy pop (about 0.3 s).
+  - **Variations:** every break picks one of four variants at random (clean; double, a second smaller blast 50–110 ms later; crumbling, twice the debris over a longer spread; deep, darker and longer), with up to ±12% random pitch and ±15% length on top, so no two sound alike.
+  - **Panning:** each break is panned towards the side of the arena where the rock was.
+  - **Mixing:** all rock sounds go through their own compressor, which glues the layers together and keeps a chain of breaks (the death ray, a blast) from clipping. Breaks that pile up within 80 ms are thinned: from the fourth they're quieter and skip the debris and extras, and past eight they're dropped. A large rock is about as loud as a buoy blast, and small ones a little quieter.
+- **Material voices** over the blast (`ROCK_MATERIALS` for brightness, length, depth and debris; `rockExtra()` for the rest):
+  - **Stone:** the plain blast with gritty gravel debris.
+  - **Iron:** darker and longer, with a low, low-passed inharmonic groan of tearing steel, a short grinding screech and fine metallic shrapnel. It's heavy rather than tinny.
+  - **Copper:** a warm metallic "whomp" (a resonant filter sweeping down) over a soft, slowly beating low hum.
+  - **Diamond:** brighter and shorter, with a shimmering hiss and a shower of glassy pings.
+  - **Uranium:** the deepest and most muffled, the longest blast, then a Geiger counter's crackle.
+  - **Obsidian:** a hard glassy snap, an electric zing and splinters ticking apart.
+- **Chips** (`rockChip()`, a hit that doesn't break a tough rock): a solid knock (a low thud) with the material's ring: a tight metallic "tak" for iron, a softer ring for copper, Geiger ticks for uranium, a snap for obsidian, and a hard crystalline "tink" for diamond. It's clearly not a break.
 - **Proximity alert** (`proxCaution`, `proxWarning`, `proxPanic`, driven by `updateProxAlarm()` in `game.js` from `Sim.proximity()` each frame): short low-passed beeps through `beep()`. Caution is sines at 660 then 880 Hz. Warning is two triangle beeps at 540 Hz, quieter for the 1.5 s reminders. Panic is square beeps alternating 1,020 / 760 Hz every 0.13 s.
 - **Radioactive cloud contact** (`acid`): looping noise through a band-pass sinking from 5.2 to 2.3 kHz over 0.75 s, high-passed, with nine tiny random high-passed pops for the fizz.
-  - **Obsidian:** volcanic glass cracking, with an electric snap.
 - **Death ray** (`rayCharge`, `rayFire`, `rayStop`, `rayHit`): the charge is two detuned sawtooths climbing from 55 to 165 Hz through a rising band-pass, chopped by a square LFO that speeds up from 28 to 70 Hz, a thin sine whine rising to 1.3 kHz, random high-passed crackles, and a falling triangle "suck" (1.4 kHz to 140 Hz) as the sphere collapses. The beam opens with a high-passed noise crack and a falling square, then holds a deep drone for as long as it fires: sawtooths at 48 and 48.6 Hz with a tritone (67.9 Hz) and a 96 Hz square, through a resonant low-pass that wobbles and closes, over a sagging 40 to 30 Hz sub-bass and band-passed noise chopped at 55 Hz. Its nodes are kept so a pause or a lost ship cuts them off, and resuming restarts the remaining part.
 - **Nuke:** layered low rumbles (looping noise through falling low-passes, soft attacks), a sub-bass drop, and four delayed echoes with slow uneven swells, for about four seconds.
 - **Shots:** a soft falling triangle tone (760 to 210 Hz) with a short muffled puff of noise. Rapid fire uses a shorter, lighter version so 30 shots a second don't whine.
