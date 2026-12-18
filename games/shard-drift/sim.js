@@ -146,7 +146,8 @@
       // Stalk behaviour (the Hunter). It sneaks up on the ship from behind,
       // hopping between rocks that hide it from the ship's nose. If the ship
       // turns towards it with no rock in between, it breaks off and runs for
-      // cover. Within fireRange it charges and fires a bolt at the point the
+      // cover. Once in, it wraps around the edges like the ship, so it can't
+      // be cornered. Within fireRange it charges and fires a bolt at the point the
       // ship will have drifted to. It leaves after its shots are spent
       // without a kill, after a kill, or when its time runs out.
       stalk: {
@@ -177,13 +178,18 @@
         life: 3               // seconds before it fizzles out (reaches past fireRange)
       },
 
-      // Scavenge behaviour (the Scavenger). It flies to the closest buoy;
+      // Scavenge behaviour (the Scavenger). Its loot is buoys and the
+      // shield and halo pickups diamonds drop. It enters from a random edge
+      // like the other aliens, and flies to the closest loot it can reach
+      // before a buoy's timer runs out (pickups have none; the closest of
+      // all if none can be);
       // within beamRange (twice its size) it hovers and its tractor beam
       // pulls the buoy in. With the buoy aboard it runs away from the ship
       // and leaves with it. Shot down with a buoy aboard, it drops that buoy
       // plus the usual random one. With no buoy to steal it flies by.
       scavenge: {
-        speed: 100,           // u/s towards a buoy
+        speed: 140,           // u/s towards a buoy
+        beamTime: 1.2,        // seconds allowed for the beam when judging if a buoy can be reached in time
         fleeSpeed: 150,       // u/s running away with one
         accel: 240,           // u/s² steering
         beamRange: 68,        // tractor beam reach (2 × its 34-unit size), centre to centre
@@ -633,8 +639,15 @@
     if (a.cargo) {
       off = TUNING.alien.scavenge.dropSpread;
       px = -Math.sin(a.heading); py = Math.cos(a.heading);
-      dropBuoy(state, a.x - px * off, a.y - py * off, a.cargo.kind,
-        Math.max(a.cargo.timer, TUNING.alien.scavenge.dropMinTimer), true);
+      var cx = a.x - px * off, cy = a.y - py * off;
+      if (a.cargo.source === 'pickup') {
+        // A stolen shield or halo pickup goes back as one (no timer).
+        var sp = { id: state.nextId++, x: wrapCoord(cx, W), y: wrapCoord(cy, H), kind: a.cargo.kind };
+        state.shieldPickups.push(sp);
+        state.events.push({ type: 'shieldDrop', id: sp.id, x: sp.x, y: sp.y, kind: sp.kind, stolen: true });
+      } else {
+        dropBuoy(state, cx, cy, a.cargo.kind, Math.max(a.cargo.timer, TUNING.alien.scavenge.dropMinTimer), true);
+      }
     }
     dropBuoy(state, a.x + px * off, a.y + py * off, pickBuoyKind(state.rng), TUNING.buoy.lifetime, false);
   }
@@ -1046,83 +1059,140 @@
     a.vx += ex; a.vy += ey;
   }
 
-  function closestBuoy(state, a) {
-    var best = null, bd = Infinity;
-    for (var i = 0; i < state.buoys.length; i++) {
-      var b = state.buoys[i];
-      if (b.dead) continue;
+  // Can Scavenger a still reach this loot and beam it in, both before a
+  // buoy's timer runs out and before its own time in the arena is up?
+  function canReach(a, item) {
+    var sc = TUNING.alien.scavenge;
+    var d = Math.sqrt((item.x - a.x) * (item.x - a.x) + (item.y - a.y) * (item.y - a.y)) + (a.entered ? 0 : a.radius * 2);
+    var need = Math.max(0, d - sc.beamRange) / sc.speed + sc.beamTime;
+    return need < lootTimer(item) && need < a.maxLifetime - a.age;
+  }
+
+  // The loot to go for: the closest it can reach in time, skipping any it
+  // has given up on. Null when there is none.
+  function scavengeTarget(state, a) {
+    var best = null, bd = Infinity, loot = lootList(state);
+    for (var i = 0; i < loot.length; i++) {
+      var b = loot[i];
+      if (a.skip[b.id] || !canReach(a, b)) continue;
       var d = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
       if (d < bd) { bd = d; best = b; }
     }
     return best;
   }
 
-  function buoyById(state, id) {
-    for (var i = 0; i < state.buoys.length; i++) if (state.buoys[i].id === id && !state.buoys[i].dead) return state.buoys[i];
+  // Gives up: heads straight out over the nearest edge.
+  function scavengerLeave(state, a) {
+    if (a.mode === 'leave') return;
+    a.mode = 'leave';
+    state.events.push({ type: 'alienLeaving', alienType: a.type, x: a.x, y: a.y });
+  }
+
+  // What a Scavenger steals: buoys (timed) and the shield and halo pickups
+  // that large diamonds drop (no timer). Ids are unique across both lists.
+  function lootList(state) {
+    var out = [], i;
+    for (i = 0; i < state.buoys.length; i++) if (!state.buoys[i].dead) out.push(state.buoys[i]);
+    for (i = 0; i < state.shieldPickups.length; i++) if (!state.shieldPickups[i].dead) out.push(state.shieldPickups[i]);
+    return out;
+  }
+  function lootTimer(item) { return item.timer != null ? item.timer : Infinity; }
+  function isPickup(state, item) { return state.shieldPickups.indexOf(item) >= 0; }
+
+  function lootById(state, id) {
+    var loot = lootList(state);
+    for (var i = 0; i < loot.length; i++) if (loot[i].id === id) return loot[i];
     return null;
   }
 
-  // Returns false when there is nothing to steal: it then flies by.
+  // Returns false when it has nothing to steal and never had: it then flies by.
   function updateScavenger(state, a, dt) {
     var sc = TUNING.alien.scavenge;
     if (a.cargo) a.load = Math.min(1, a.load + dt / sc.loadTime);
+    a.skip = a.skip || {};
+    var tgt = null;
     if (!a.cargo) {
-      var tgt = a.beamId != null ? buoyById(state, a.beamId) : null;
+      tgt = a.beamId != null ? lootById(state, a.beamId) : null;
       if (!tgt && a.beamId != null) {
-        // The buoy it was pulling is gone (picked up, shot or blown).
+        // What it was pulling is gone (picked up, shot, blown or timed out).
         state.events.push({ type: 'tractorLost', alienType: a.type, x: a.x, y: a.y });
+        a.skip[a.beamId] = true;
         a.beamId = null;
       }
-      if (!tgt) tgt = closestBuoy(state, a);
-      if (!tgt) {
+      // Keep the loot it chose while it can still get there in time; once it
+      // can't, or the loot is gone, it gives up on it for good.
+      if (!tgt && a.targetId != null) {
+        var cur = lootById(state, a.targetId);
+        if (cur && canReach(a, cur)) tgt = cur;
+        else a.skip[a.targetId] = true;
+      }
+      // Then the next it can reach, if there is one (even while leaving).
+      if (!tgt) tgt = scavengeTarget(state, a);
+      if (tgt) {
+        if (a.mode === 'leave') a.mode = 'seek';
+        a.hunted = true;
+      }
+      a.targetId = tgt ? tgt.id : null;
+      if (!tgt && !a.hunted) {
+        // Never had anything to go for: a plain flyby from its heading.
         if (a.mode !== 'flyby') {
-          // Back to a flyby from its current heading, weave starting at zero.
           a.mode = 'flyby';
           a.course = a.heading;
           a.phase = -a.weaveFrequency * a.age;
         }
         return false;
       }
-      a.age += dt;
-      // Plain deltas while flying to it (aliens don't wrap); wrapped ones
-      // once beamed, as the buoy may be dragged across an edge.
-      var held = a.beamId === tgt.id;
-      var dx = held ? wrapDelta(tgt.x - a.x, W) : tgt.x - a.x, dy = held ? wrapDelta(tgt.y - a.y, H) : tgt.y - a.y;
-      var d = Math.sqrt(dx * dx + dy * dy) || 1;
-      if (held || d <= sc.beamRange) {
-        if (a.beamId !== tgt.id) {
-          a.beamId = tgt.id;
-          state.events.push({ type: 'tractorBeam', alienType: a.type, x: a.x, y: a.y, buoyId: tgt.id, kind: tgt.kind });
-        }
-        a.mode = 'beam';
-        steerAlien(a, 0, 0, sc.accel, dt); // hover while it pulls
-        var pull = Math.min(d, sc.pullSpeed * dt);
-        tgt.x = wrapCoord(tgt.x - dx / d * pull, W); tgt.y = wrapCoord(tgt.y - dy / d * pull, H);
-        if (d - pull <= sc.captureRadius) {
-          tgt.dead = true;
-          a.cargo = { kind: tgt.kind, timer: tgt.timer };
-          a.beamId = null;
-          a.mode = 'flee';
-          state.events.push({ type: 'buoyStolen', alienType: a.type, id: tgt.id, kind: tgt.kind, x: tgt.x, y: tgt.y });
-        }
-      } else {
-        a.mode = 'seek';
-        steerAlien(a, dx / d * sc.speed, dy / d * sc.speed, sc.accel, dt);
-      }
-    } else {
-      a.age += dt;
+      if (!tgt) scavengerLeave(state, a);
+    }
+    a.age += dt;
+    if (a.cargo) {
       // Run straight away from the ship (or keep going if there is none).
       var s = state.ship, fx, fy;
       if (s.alive) { fx = a.x - s.x; fy = a.y - s.y; } else { fx = a.vx; fy = a.vy; }
       var fl = Math.sqrt(fx * fx + fy * fy);
       if (fl < 1e-6) { fx = Math.cos(a.heading); fy = Math.sin(a.heading); fl = 1; }
       steerAlien(a, fx / fl * sc.fleeSpeed, fy / fl * sc.fleeSpeed, sc.accel, dt);
+    } else if (!tgt) {
+      // Gave up with nothing left in reach: out over the nearest edge.
+      var ex = Math.min(a.x, W - a.x), ey = Math.min(a.y, H - a.y);
+      if (ex < ey) steerAlien(a, (a.x < W / 2 ? -1 : 1) * sc.fleeSpeed, 0, sc.accel, dt);
+      else steerAlien(a, 0, (a.y < H / 2 ? -1 : 1) * sc.fleeSpeed, sc.accel, dt);
+    } else {
+      // Plain deltas while flying to it (aliens don't wrap); wrapped ones
+      // once beamed, as the loot may be dragged across an edge.
+      var held = a.beamId === tgt.id;
+      var dx = held ? wrapDelta(tgt.x - a.x, W) : tgt.x - a.x, dy = held ? wrapDelta(tgt.y - a.y, H) : tgt.y - a.y;
+      var d = Math.sqrt(dx * dx + dy * dy) || 1;
+      if (held || d <= sc.beamRange) {
+        if (a.beamId !== tgt.id) {
+          a.beamId = tgt.id;
+          state.events.push({ type: 'tractorBeam', alienType: a.type, x: a.x, y: a.y, buoyId: tgt.id, kind: tgt.kind,
+            source: isPickup(state, tgt) ? 'pickup' : 'buoy' });
+        }
+        a.mode = 'beam';
+        steerAlien(a, 0, 0, sc.accel, dt); // hover while it pulls
+        var pull = Math.min(d, sc.pullSpeed * dt);
+        tgt.x = wrapCoord(tgt.x - dx / d * pull, W); tgt.y = wrapCoord(tgt.y - dy / d * pull, H);
+        if (d - pull <= sc.captureRadius) {
+          var src = isPickup(state, tgt) ? 'pickup' : 'buoy';
+          tgt.dead = true;
+          a.cargo = { source: src, kind: tgt.kind, timer: tgt.timer };
+          a.beamId = null;
+          a.targetId = null;
+          a.mode = 'flee';
+          state.events.push({ type: 'buoyStolen', alienType: a.type, id: tgt.id, kind: tgt.kind, source: src, x: tgt.x, y: tgt.y });
+        }
+      } else {
+        a.mode = 'seek';
+        steerAlien(a, dx / d * sc.speed, dy / d * sc.speed, sc.accel, dt);
+      }
     }
     a.x += a.vx * dt;
     a.y += a.vy * dt;
     if (a.vx * a.vx + a.vy * a.vy > 25) a.heading = Math.atan2(a.vy, a.vx);
     if (alienOnScreen(a, -a.radius)) a.entered = true;
-    var gone = a.entered && !alienOnScreen(a, a.radius + 4);
+    // Leaving counts once fully off-screen, even if it never got all the way in.
+    var gone = (a.entered || a.mode === 'leave') && !alienOnScreen(a, a.radius + 4);
     if (gone || a.age > a.maxLifetime) {
       state.events.push({ type: 'alienLeft', alienType: a.type, cargo: a.cargo ? a.cargo.kind : null });
       state.alien = null;
@@ -1136,10 +1206,6 @@
   // their nearest wrapped copy, so it hunts across the arena's edges too.
   function nearTo(a, x, y) {
     return { x: a.x + wrapDelta(x - a.x, W), y: a.y + wrapDelta(y - a.y, H) };
-  }
-
-  function clampIn(p, m) {
-    return { x: Math.max(m, Math.min(W - m, p.x)), y: Math.max(m, Math.min(H - m, p.y)) };
   }
 
   // True when a rock lies across the segment from p to q.
@@ -1168,14 +1234,14 @@
 
   // Hiding places: just behind each medium or large rock, as seen from the ship.
   function coverPoints(state, a, S) {
-    var sc = TUNING.alien.stalk, out = [], m = a.radius + 6;
+    var sc = TUNING.alien.stalk, out = [];
     for (var i = 0; i < state.rocks.length; i++) {
       var rock = state.rocks[i];
       if (rock.dead || rock.size === 'small') continue;
       var c = nearTo(a, rock.x, rock.y), dx = c.x - S.x, dy = c.y - S.y, n = Math.sqrt(dx * dx + dy * dy);
       if (n < 1) continue;
       var off = rock.radius * TUNING.rocks.hitScale + a.radius + sc.coverGap;
-      var p = clampIn({ x: c.x + dx / n * off, y: c.y + dy / n * off }, m);
+      var p = { x: c.x + dx / n * off, y: c.y + dy / n * off };
       if (rockBetween(state, a, S, p)) out.push(p);
     }
     return out;
@@ -1194,7 +1260,7 @@
   function dist(p, q) { var dx = q.x - p.x, dy = q.y - p.y; return Math.sqrt(dx * dx + dy * dy); }
 
   function chooseWaypoint(state, a, S, f) {
-    var sc = TUNING.alien.stalk, A = { x: a.x, y: a.y }, m = a.radius + 6;
+    var sc = TUNING.alien.stalk, A = { x: a.x, y: a.y };
     var range = sc.fireRange, covers = coverPoints(state, a, S), best = null, bestScore = Infinity, i, sc2;
     if (a.mode === 'evade') {
       for (i = 0; i < covers.length; i++) {
@@ -1202,14 +1268,22 @@
         if (sc2 < bestScore) { bestScore = sc2; best = covers[i]; }
       }
       if (best) return best;
-      // No cover: break sideways out of the nose cone, and away.
+      // No cover: break sideways out of the nose cone, and away. Over an
+      // edge if need be: it wraps like the ship, so it can't be cornered.
       var vx = A.x - S.x, vy = A.y - S.y, n = Math.sqrt(vx * vx + vy * vy) || 1;
       var side = (f.x * vy - f.y * vx) >= 0 ? 1 : -1;
-      return clampIn({ x: A.x - f.y * side * 140 + vx / n * 60, y: A.y + f.x * side * 140 + vy / n * 60 }, m);
+      return { x: A.x - f.y * side * 140 + vx / n * 60, y: A.y + f.x * side * 140 + vy / n * 60 };
+    }
+    if (!a.entered) {
+      // Coming in: it doesn't wrap yet, so aim at the ambush point behind
+      // the ship itself (not a wrapped copy), kept inside the arena.
+      var m = a.radius + 6, s = state.ship;
+      return { x: Math.max(m, Math.min(W - m, s.x - f.x * sc.ambushDistance)),
+               y: Math.max(m, Math.min(H - m, s.y - f.y * sc.ambushDistance)) };
     }
     // Sneak: head for the ambush point behind the ship's tail, by way of a
     // rock when the direct route would be seen.
-    var B = clampIn({ x: S.x - f.x * sc.ambushDistance, y: S.y - f.y * sc.ambushDistance }, m);
+    var B = { x: S.x - f.x * sc.ambushDistance, y: S.y - f.y * sc.ambushDistance };
     best = B;
     bestScore = dist(A, B) + 140 * exposure(state, a, S, f, A, B);
     var here = dist(A, S);
@@ -1334,8 +1408,11 @@
       }
     }
 
-    // Steering towards the waypoint, easing in near it.
-    var dx = want.x - a.x, dy = want.y - a.y, n = Math.sqrt(dx * dx + dy * dy) || 1;
+    // Steering towards the waypoint, easing in near it. Once in, it wraps
+    // like the ship, so the way there may be over an edge.
+    var wraps = a.entered && a.mode !== 'leave';
+    var dx = wraps ? wrapDelta(want.x - a.x, W) : want.x - a.x, dy = wraps ? wrapDelta(want.y - a.y, H) : want.y - a.y;
+    var n = Math.sqrt(dx * dx + dy * dy) || 1;
     var ux = dx / n, uy = dy / n;
     if (a.mode === 'stalk') {
       var w = sc.weave * Math.sin(sc.weaveFrequency * a.age), cw = Math.cos(w), sw = Math.sin(w);
@@ -1353,10 +1430,12 @@
     a.vx += ax; a.vy += ay;
     a.x += a.vx * dt;
     a.y += a.vy * dt;
-    if (a.entered && a.mode !== 'leave') {
-      var c = clampIn(a, a.radius);
-      if (c.x !== a.x) { a.x = c.x; a.vx = 0; }
-      if (c.y !== a.y) { a.y = c.y; a.vy = 0; }
+    if (wraps) {
+      // Waypoints are in the frame it was in when they were chosen: move them
+      // with it when it crosses an edge.
+      var wx = wrapCoord(a.x, W), wy = wrapCoord(a.y, H);
+      if (a.wp) { a.wp = { x: a.wp.x + wx - a.x, y: a.wp.y + wy - a.y }; }
+      a.x = wx; a.y = wy;
     }
 
     // Facing: at the ship while hunting near it or charging, else where it flies.
@@ -2042,6 +2121,7 @@
     cullBolts(state);
     state.shots = state.shots.filter(function (o) { return !o.dead; });
     state.rocks = state.rocks.filter(function (o) { return !o.dead; });
+    state.shieldPickups = state.shieldPickups.filter(function (o) { return !o.dead; }); // a stolen one, too
 
     // Respawn / game over.
     if (!s.alive) {

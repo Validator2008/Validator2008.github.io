@@ -996,16 +996,16 @@ export function mount(root) {
           break;
         case 'tractorBeam':
           audio.tractor();
-          announce('Scavenger is stealing the ' + buoyName(e.kind) + ' buoy!');
+          announce('Scavenger is stealing the ' + lootName(e.kind) + '!');
           break;
         case 'buoyStolen':
           audio.stolen();
           sparks(e.x, e.y, 10, '#ff4838');
           popups.push({ x: e.x, y: e.y, t: 0, text: 'STOLEN' });
-          announce('Scavenger stole the ' + buoyName(e.kind) + ' buoy. Shoot it down to get it back.');
+          announce('Scavenger stole the ' + lootName(e.kind) + '. Shoot it down to get it back.');
           break;
         case 'alienLeft':
-          if (e.cargo) announce('The Scavenger escaped with the ' + buoyName(e.cargo) + ' buoy.');
+          if (e.cargo) announce('The Scavenger escaped with the ' + lootName(e.cargo) + '.');
           break;
         case 'tractorLost':
           audio.tractorStop();
@@ -1016,7 +1016,7 @@ export function mount(root) {
         case 'alienDestroyed':
           audio.alienDestroyed();
           burst(e.x, e.y, e.vx, e.vy, FX.debris.alien, 'alien', currentLook(e.alienType, e.cargo));
-          if (e.cargo) announce('Scavenger down. The stolen ' + buoyName(e.cargo) + ' buoy is free again.');
+          if (e.cargo) announce('Scavenger down. The stolen ' + lootName(e.cargo) + ' is free again.');
           if (e.points) {
             popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
             announce('Alien ' + alienLook(e.alienType).name + ' destroyed. ' + e.points + ' bonus points.');
@@ -2118,10 +2118,18 @@ export function mount(root) {
   // Alien ship: its type's look from aliens.js. It never wraps, so it is
   // drawn once at its true position.
   function drawAlien(a) {
+    // A Hunter wraps like the ship once in, so draw it on both sides while
+    // it crosses an edge. Other aliens fly in and out over the edges.
+    if (a.behavior === 'stalk' && a.entered && a.mode !== 'leave') {
+      forWrapped(a.x, a.y, a.radius * 1.6, function (x, y) { drawAlienAt(a, x, y); });
+    } else drawAlienAt(a, a.x, a.y);
+  }
+
+  function drawAlienAt(a, x, y) {
     ctx.save();
-    ctx.translate(a.x, a.y);
+    ctx.translate(x, y);
     if (a.mode === 'beam' && a.beamId != null) {
-      var b = run.buoys.filter(function (o) { return o.id === a.beamId && !o.dead; })[0];
+      var b = run.buoys.concat(run.shieldPickups).filter(function (o) { return o.id === a.beamId && !o.dead; })[0];
       if (b) paintTractorBeam(ctx, Sim.wrapDelta(b.x - a.x, W), Sim.wrapDelta(b.y - a.y, H), performance.now() / 1000, reducedMotion);
     }
     paintAlien(a);
@@ -2138,7 +2146,11 @@ export function mount(root) {
     return out;
   }
 
-  function buoyName(kind) { return kind === 'rapid' ? 'rapid-fire' : kind === 'missiles' ? 'missile' : 'nuke'; }
+  // What a Scavenger can steal, by kind: a buoy or a diamond's shield pickup.
+  function lootName(kind) {
+    return kind === 'rapid' ? 'rapid-fire buoy' : kind === 'missiles' ? 'missile buoy' : kind === 'nuke' ? 'nuke buoy'
+      : kind === 'halo' ? 'kinetic halo' : 'electric shield';
+  }
 
   // The alien at the origin.
   function paintAlien(a) {

@@ -242,14 +242,16 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 
 #### The Scavenger
 
-The Scavenger steals buoys.
+The Scavenger steals loot: buoys, and the electric shield and kinetic halo pickups that large diamonds drop. Below, "loot" means either.
 
-- **Going for a buoy:** if any buoy is in the arena, it flies straight to the closest one (at 100 u/s). With none, it flies across like the others, and if the buoy it was after disappears, it goes back to flying across.
-- **Tractor beam:** from **68 units** (twice its size), it stops and hovers. A beam of greenish-yellow light reaches out, wraps the buoy in a pulsing glow and reels it in at 70 u/s, with a warbling, rising hum. The buoy's timer keeps running while it's pulled.
-  - **Snatch it back:** fly into the buoy while it's being pulled and it's yours, as usual. Shooting it sets it off as usual too, and its blast reaches the Scavenger.
-- **Stolen:** when the buoy is 18 units away, it's taken aboard with a sucking blip and a mocking two-note. "STOLEN" pops up, and over 0.4 s the hull turns **dark red** and the claws close. The buoy's timer stops while it's aboard.
-- **Running away:** it then flies straight away from your ship at 150 u/s and leaves the arena with the buoy, which is lost.
-- **Shooting it down with a buoy aboard:** it drops **two buoys** side by side: the one it stole (with the time it had left, but at least 8 seconds) and the usual random one. Shot down empty, it drops just the usual one. Ramming it drops them too, without the points.
+- **Going for loot:** if any loot is in the arena, including some left over from an earlier wave, it enters from a random edge like the other aliens and flies straight to it at 140 u/s. It picks the closest loot it can reach and beam in **in time**: before a buoy's timer runs out (shield and halo pickups have no timer) and before its own time in the arena is up (50 s). With nothing it can reach in time, it flies across like the others, and still goes for loot that turns up within reach on the way.
+- **Changing targets:** on the way it keeps checking that it can still make it in time. If it can't, or the loot is gone (picked up, shot, a buoy's timer ran out, or it was snatched from the beam), it gives up on that loot for good and goes for the closest other loot it can reach in time.
+- **Giving up:** if none is left, it turns for the nearest edge at 150 u/s and leaves empty-handed, announced as withdrawing. Loot that comes within reach while it's leaving turns it back.
+- **Tractor beam:** from **68 units** (twice its size), it stops and hovers. A beam of greenish-yellow light reaches out, wraps the loot in a pulsing glow and reels it in at 70 u/s, with a warbling, rising hum. A buoy's timer keeps running while it's pulled.
+  - **Snatch it back:** fly into the loot while it's being pulled and it's yours, as usual. Shooting a buoy sets it off as usual too, and its blast reaches the Scavenger.
+- **Stolen:** when the loot is 18 units away, it's taken aboard with a sucking blip and a mocking two-note. "STOLEN" pops up, and over 0.4 s the hull turns **dark red** and the claws close. A buoy's timer stops while it's aboard.
+- **Running away:** it then flies straight away from your ship at 150 u/s and leaves the arena with the loot, which is lost.
+- **Shooting it down with loot aboard:** it drops **two things** side by side: what it stole and the usual random buoy. A stolen buoy keeps the time it had left, but at least 8 seconds. A stolen shield or halo comes back as the same pickup, with no timer. Shot down empty, it drops just the usual buoy. Ramming it drops them too, without the points.
 
 #### The Hunter
 
@@ -262,6 +264,7 @@ The Hunter doesn't fly past: it hunts you.
   - It weaves rather than flying straight.
   - It hops between medium and large rocks that hide it from your nose.
 - **Being looked at:** if you turn your nose towards it (within about 24° either side) with no rock in between, it breaks off and runs for the nearest rock to hide behind. With no rock nearby, it dodges sideways out of your sight. It stays hidden for half a second before it starts stalking again.
+- **Edges:** once in the arena, it wraps around the edges like your ship and the rocks, so it can't be cornered: run at it near an edge and it slips over the edge and comes back in on the far side. Only when it's leaving does it fly out for good.
 - **Firing:** when it's within **400 units** of you, has a clear line of fire, and you aren't looking at it:
   1. **Charge:** its pincers glow and a plasma orb swells between them for about a third of a second, with a rising whine.
   2. **Shot:** it fires a red **bolt**. The bolt doesn't aim where you are. It aims where your drift will carry you, so **if you do nothing, it hits you**.
@@ -332,6 +335,7 @@ The Hunter doesn't fly past: it hunts you.
   - It's an **electric shield** or a **kinetic halo**, 50/50.
   - The pickup drops where the rock was.
   - Chipping a diamond doesn't drop one, and neither do its diamond shards when they break. That makes one pickup per large diamond.
+  - **Watch out for the Scavenger:** it steals pickups too (see 2.8). Shoot it down to get the pickup back.
   - Shots pass through shield pickups. They can only be collected.
 - **Telling them apart:** the electric shield pickup is a blue crackling orb with a shield emblem. The halo pickup is a pale ring with three little diamonds circling it.
 - **Combining them:** you can have both at once, and both work alongside rapid fire and nukes.
@@ -545,9 +549,9 @@ The design rests on a **strict split between rules and presentation**:
 | `alienSpawn` (Hunter) | the Hunter appears | radio alert and spoken "Warning. Hunter inbound." |
 | `alienCharge` / `boltFired` | the Hunter charges / fires a bolt | rising whine / plasma snap, sparks, announcement |
 | `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
-| `alienLeaving` | a stalker starts withdrawing | announcement |
-| `tractorBeam` / `tractorLost` | a Scavenger starts pulling a buoy (`buoyId`, `kind`) / the buoy it pulled is gone | tractor hum and announcement / hum stops |
-| `buoyStolen` | a Scavenger takes a buoy aboard | sucking blip, "STOLEN" popup, red sparks, announcement |
+| `alienLeaving` | a Hunter starts withdrawing, or a Scavenger gives up with no loot left in reach | announcement |
+| `tractorBeam` / `tractorLost` | a Scavenger starts pulling loot (`buoyId` is its id, `kind`, `source` is `buoy` or `pickup`) / what it pulled is gone | tractor hum and announcement / hum stops |
+| `buoyStolen` | a Scavenger takes loot aboard (`kind`, `source`); a stolen pickup returns with `shieldDrop` (`stolen: true`) when it's shot down | sucking blip, "STOLEN" popup, red sparks, announcement |
 
 | `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid` or `missiles`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE" or "HOMING MISSILES" popup plus "+2,000" (`points`; `full` when missiles were already full), blast effects |
 | `nuke` | a nuke is used | flash, fireball, fire ring and embers, sound, announcement |
@@ -594,7 +598,7 @@ The design rests on a **strict split between rules and presentation**:
 - **Shapes:** all collisions are circle tests. Each rock's collision circle is 0.9× its drawn radius, which is slightly forgiving.
 - **Distances across edges:** `wrappedDist2` uses the shortest delta on each axis, `d - size * round(d / size)`, so objects touching across an edge collide.
 - **Drawing across edges:** objects near an edge are drawn up to four times (`forWrapped`), so what you see matches what collides.
-- **The alien doesn't wrap**, so it's drawn once. Its collisions only count while part of it is inside the arena, which prevents hits from an alien that's still off screen.
+- **Aliens don't wrap**, so they're drawn once, except the Hunter: once it has entered (and until it leaves) it wraps like the ship, and `drawAlien()` draws it on both sides while it crosses an edge. Its collisions only count while part of it is inside the arena, which prevents hits from an alien that's still off screen.
 
 ### 4.3 Rendering
 
@@ -801,7 +805,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   | `weaveAmplitude` | 0.75 | radians either side of its course |
   | `weaveFrequency` / `courseDrift` | 1.7 / 0.08 | weave and course bend in rad/s, at dwell 1 |
   | `maxLifetime` | 25 | safety-net lifetime in seconds at dwell 1 (a stalker withdraws instead of vanishing) |
-  | `behavior` | `'flyby'` | how it moves and fights: `'flyby'` weaves across once; `'stalk'` hunts the ship and fires bolts, using `TUNING.alien.stalk` and `TUNING.alien.bolt` (the Hunter: `{ behavior: 'stalk', dwell: 1, maxLifetime: 45 }`); `'scavenge'` steals buoys, using `TUNING.alien.scavenge` (the Scavenger), and flies by when there is none |
+  | `behavior` | `'flyby'` | how it moves and fights: `'flyby'` weaves across once; `'stalk'` hunts the ship and fires bolts, using `TUNING.alien.stalk` and `TUNING.alien.bolt` (the Hunter: `{ behavior: 'stalk', dwell: 1, maxLifetime: 45 }`); `'scavenge'` steals loot, using `TUNING.alien.scavenge` (the Scavenger), changes target when it can't reach one in time, leaves once it has given up on all of it, and flies by when none was ever in reach |
 
   - **Give a type a new quality:** add the field to `typeDefaults` with a value that changes nothing, copy it onto the alien in `spawnAlien()` (or read it through `alienDef(a.type)`), use it where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.alien.types` and a matching entry with a painter to `ALIEN_LOOKS`.
@@ -847,7 +851,8 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Streak | window / step / max | 2.0 s / +1 / ×3 |
 | Alien | from wave / first delay / repeat delay | 3 / 6–14 s / 12–24 s |
 | Alien | types | architect, hunter, phantom, saboteur, scavenger (equal weight) |
-| Scavenger | speed / flee speed / beam range / pull speed / capture distance | 100 / 150 u/s / 68 / 70 u/s / 18 |
+| Scavenger | speed / flee speed / beam range / pull speed / capture distance | 140 / 150 u/s / 68 / 70 u/s / 18 |
+| Scavenger | time allowed for the beam when judging if loot is reachable in time (`beamTime`); also judged against its own time left | 1.2 s |
 | Scavenger | stolen buoy: minimum time left when dropped / spacing of the two drops | 8 s / 16 either side |
 
 | Alien | speed / dwell / hit radius / points | small-rock range × wave scale ÷ dwell / 2 / 14 / 1,000 (flat) |
