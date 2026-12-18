@@ -268,6 +268,7 @@ export function createCockpit(opts) {
     items.sort(function (a, b) { return b.d - a.d; });
     for (var i = 0; i < items.length; i++) drawItem(items[i], t, rm);
     if (run) drawInsideTints(run, scene);
+    if (run && run.ship.alive && run.ship.ray && opts.ray) drawRayView(run, t, rm);
     drawCompass();
     if (run && run.ship.alive) drawGunsight(run, scene, t, rm);
     else if (!run) drawReticle('rgba(94, 240, 255, 0.45)');
@@ -442,7 +443,7 @@ export function createCockpit(opts) {
       case 'buoy':
       case 'pickup': {
         var dotColor = it.kind === 'rock' ? ((MATERIALS[o.material] || {}).dot || DOT.rock)
-          : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : COLORS.buoyLight)
+          : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : o.kind === 'deathray' ? '#58b8ff' : COLORS.buoyLight)
           : it.kind === 'alien' ? ((o.cargo && (ALIEN_LOOKS[o.type] || {}).loaded || ALIEN_LOOKS[o.type] || {}).dot || DOT.alien)
           : it.kind === 'bolt' ? '#ff4b5a'
           : it.kind === 'cloud' ? COLORS.cloudSpeck
@@ -616,6 +617,96 @@ export function createCockpit(opts) {
     } else {
       g.fillRect(p.x - size / 2, p.y - size / 2, size, size);
     }
+  }
+
+  // The death ray from the pilot's seat. Charging: blue electricity crackles
+  // in from the edges of the view and draws in to the centre as the sphere
+  // collapses. Firing: the beam runs straight ahead from below the view to
+  // the vanishing point, and the view glows blue.
+  // opts.ray: { geometry(run), level(f), charge(p) } (sim.js, deathray.js).
+  function drawRayView(run, t, rm) {
+    var ray = run.ship.ray, dc = T.deathRay, frame = Math.floor(t * 30);
+    function jit(i, k) {
+      if (!rm) return Math.random() * 2 - 1;
+      var x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+      return (x - Math.floor(x)) * 2 - 1;
+    }
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    if (ray.phase === 'charge') {
+      var sh = opts.ray.charge(Math.min(1, ray.t / dc.chargeTime));
+      // Glow closing in from the edges, then to the centre.
+      var reach = sh.collapse > 0 ? (1 - sh.collapse) * CW * 0.5 + 20 : CW * 0.5;
+      var vg = g.createRadialGradient(CW / 2, HZ, Math.max(1, reach * 0.35), CW / 2, HZ, reach + 40);
+      vg.addColorStop(0, 'rgba(80, 160, 255, ' + (0.06 + 0.4 * sh.collapse).toFixed(3) + ')');
+      vg.addColorStop(1, 'rgba(80, 160, 255, ' + (0.22 * sh.glow).toFixed(3) + ')');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, CW, CH);
+      // Arcs from the edges towards the centre.
+      g.strokeStyle = '#cdeeff';
+      g.lineWidth = 1.2;
+      var n = 2 + Math.round(4 * sh.glow);
+      for (var a = 0; a < n; a++) {
+        var left = a % 2 === 0, y0 = CH * (0.15 + 0.7 * (jit(a, frame) * 0.5 + 0.5));
+        var x0 = left ? 0 : CW, x1 = CW / 2 + (left ? -1 : 1) * (CW * 0.5 - reach * 0.9 + 30);
+        g.globalAlpha = 0.4 + 0.5 * sh.glow;
+        g.beginPath();
+        g.moveTo(x0, y0);
+        for (var k = 1; k <= 6; k++) {
+          var u = k / 6;
+          g.lineTo(x0 + (x1 - x0) * u, y0 + (HZ - y0) * u + jit(a * 10 + k, frame + 5) * 9);
+        }
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      if (sh.collapse > 0) {
+        var cg = g.createRadialGradient(CW / 2, HZ, 0, CW / 2, HZ, 26);
+        cg.addColorStop(0, 'rgba(255, 255, 255, ' + sh.collapse.toFixed(3) + ')');
+        cg.addColorStop(1, 'rgba(110, 190, 255, 0)');
+        g.fillStyle = cg;
+        g.fillRect(CW / 2 - 26, HZ - 26, 52, 52);
+      }
+    } else {
+      var geo = opts.ray.geometry(run);
+      var lv = opts.ray.level(Math.min(1, ray.t / dc.fireTime));
+      if (geo && lv > 0) {
+        tint('rgba(90, 170, 255, ' + (0.14 * lv).toFixed(3) + ')');
+        var near = camera.projectCam(dc.noseOffset, 0, 0) || { x: CW / 2, y: CH * 2, ppu: 4 };
+        var far = camera.projectCam(Math.max(dc.noseOffset + 1, geo.len + dc.noseOffset), 0, 0) || { x: CW / 2, y: HZ, ppu: 0.1 };
+        var flick = rm ? 1 : 0.85 + 0.3 * Math.random();
+        var wn = clamp(dc.halfWidth * near.ppu, 8, 70) * lv * flick, wf = Math.max(0.6, dc.halfWidth * far.ppu) * lv;
+        [[3, 'rgba(70, 150, 255, 0.25)'], [1.8, 'rgba(110, 190, 255, 0.45)'], [1, 'rgba(111, 200, 255, 0.9)'], [0.4, 'rgba(255, 255, 255, 1)']].forEach(function (L) {
+          g.fillStyle = L[1];
+          g.beginPath();
+          g.moveTo(near.x - wn * L[0], near.y);
+          g.lineTo(far.x - wf * L[0], far.y);
+          g.lineTo(far.x + wf * L[0], far.y);
+          g.lineTo(near.x + wn * L[0], near.y);
+          g.closePath();
+          g.fill();
+        });
+        g.strokeStyle = '#cdeeff';
+        g.lineWidth = 1.1;
+        for (var b = 0; b < 2; b++) {
+          g.globalAlpha = 0.6 * lv;
+          g.beginPath();
+          for (var j = 0; j <= 8; j++) {
+            var v = j / 8, w = wn + (wf - wn) * v;
+            var px = near.x + (far.x - near.x) * v + jit(b * 20 + j, frame) * w * 1.6;
+            var py = near.y + (far.y - near.y) * v;
+            if (j === 0) g.moveTo(px, py); else g.lineTo(px, py);
+          }
+          g.stroke();
+        }
+        g.globalAlpha = 1;
+        var fg = g.createRadialGradient(far.x, far.y, 0, far.x, far.y, 18);
+        fg.addColorStop(0, 'rgba(255, 255, 255, ' + (0.9 * lv).toFixed(3) + ')');
+        fg.addColorStop(1, 'rgba(110, 190, 255, 0)');
+        g.fillStyle = fg;
+        g.fillRect(far.x - 18, far.y - 18, 36, 36);
+      }
+    }
+    g.restore();
   }
 
   // Inside a fireball or shockwave: the whole view takes its colour. A nuke

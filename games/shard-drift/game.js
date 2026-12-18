@@ -32,6 +32,7 @@ import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFi
 import { createSky } from './sky.js';
 import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintTractorBeam } from './aliens.js';
 import { SHIP_ORDER, DEFAULT_SHIP, shipDesign, paintPlayerShip, paintMissile } from './ships.js';
+import { RAY_COLORS, paintRayCharge, paintRayBeam, paintRayEmblem, beamLevel, chargeShape } from './deathray.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -256,6 +257,7 @@ export function mount(root) {
     audio.setThrust(false);
     audio.setAlien(false);
     audio.setShield(false);
+    audio.rayStop();
     prox.level = 0;
   }
 
@@ -296,6 +298,11 @@ export function mount(root) {
     if (mode === 'playing' && (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2')) {
       e.preventDefault();
       if (!e.repeat) triggerMissile();
+      return;
+    }
+    if (mode === 'playing' && (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3')) {
+      e.preventDefault();
+      if (!e.repeat) triggerDeathRay();
       return;
     }
     if (mode !== 'playing') {
@@ -405,6 +412,10 @@ export function mount(root) {
           break;
         case 'missile':
           triggerMissile();
+          if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
+          break;
+        case 'deathray':
+          triggerDeathRay();
           if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
           break;
       }
@@ -669,6 +680,19 @@ export function mount(root) {
     if (Sim.launchMissile && Sim.launchMissile(run)) handleEvents(run.events.splice(0));
   }
 
+  function triggerDeathRay() {
+    if (mode !== 'playing' || !run) return;
+    if (Sim.fireDeathRay(run)) handleEvents(run.events.splice(0));
+  }
+
+  // Restarts the ray's sound where it was (after a pause).
+  function resumeRaySound() {
+    var ray = run && run.ship.alive && run.ship.ray, dc = T.deathRay;
+    if (!ray) return;
+    if (ray.phase === 'charge') audio.rayCharge(dc.chargeTime, Math.min(0.99, ray.t / dc.chargeTime));
+    else if (dc.fireTime - ray.t > 0.05) audio.rayFire(dc.fireTime - ray.t, false);
+  }
+
   function pause(reason) {
     if (mode !== 'playing') return;
     mode = 'paused';
@@ -696,6 +720,7 @@ export function mount(root) {
     arena.focus({ preventScroll: true });
     lastFrame = 0;
     if (run) run.accumulator = 0;
+    resumeRaySound();
     startLoop();
   }
 
@@ -881,7 +906,9 @@ export function mount(root) {
             ? 'A rapid-fire buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to overclock your gun.'
             : e.kind === 'missiles'
               ? 'A missile buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to arm two homing missiles.'
-              : 'A nuke buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
+              : e.kind === 'deathray'
+                ? 'A death ray buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to arm the death ray.'
+                : 'A nuke buoy was dropped. Fly into it within ' + T.buoy.lifetime + ' seconds to collect a nuke.');
           break;
         case 'buoyTick':
           audio.buoyTick(e.secondsLeft <= 2);
@@ -898,6 +925,18 @@ export function mount(root) {
               sparks(e.x, e.y, 16, COLORS.missile);
               pickupPointsPopup(e);
               announce(pointsNote(e) + (e.refill ? 'Missiles refilled to ' : 'Homing missiles armed: ') + e.missiles + '. Press 2 to launch.');
+            }
+          } else if (e.kind === 'deathray') {
+            if (e.full) {
+              audio.bonus();
+              popups.push({ x: e.x, y: e.y, t: 0, text: '+' + e.points.toLocaleString(), hot: true, big: true });
+              announce('Death ray already full. ' + e.points + ' points.');
+            } else {
+              audio.missileUp();
+              popups.push({ x: e.x, y: e.y, t: 0, text: e.deathRays > 1 ? 'DEATH RAY ×' + e.deathRays : 'DEATH RAY', hot: true, big: true, color: RAY_COLORS.light });
+              sparks(e.x, e.y, 18, RAY_COLORS.light);
+              pickupPointsPopup(e);
+              announce(pointsNote(e) + 'Death ray armed: ' + e.deathRays + '. Press 3 to fire.');
             }
           } else if (e.kind === 'rapid') {
             audio.rapidUp();
@@ -939,6 +978,29 @@ export function mount(root) {
           missilePuff(e.x, e.y, 10);
           break;
         case 'missilesLost':
+          break;
+        case 'rayCharge':
+          audio.rayCharge(T.deathRay.chargeTime, 0);
+          announce('Death ray charging. ' + e.deathRays + ' left.');
+          break;
+        case 'rayFire':
+          audio.rayFire(T.deathRay.fireTime, true);
+          addShake(FX.shake.ship * 0.8);
+          rayFlashAt = performance.now();
+          sparks(e.x, e.y, 14, RAY_COLORS.arc || RAY_COLORS.light);
+          break;
+        case 'rayHit': {
+          var nowR = performance.now();
+          if (nowR - lastRayHit > 60) { audio.rayHit(); lastRayHit = nowR; }
+          sparks(e.x, e.y, e.target === 'rock' ? 10 : 16, RAY_COLORS.light);
+          sparks(e.x, e.y, 6, '#ffffff');
+          if (e.target === 'buoy' || e.target === 'pickup') announce('The death ray destroyed the ' + lootName(e.kind) + '.');
+          break;
+        }
+        case 'rayEnd':
+          break;
+        case 'deathRayLost':
+          audio.rayStop();
           break;
         case 'rapidFireEnd':
           if (e.reason === 'expired') {
@@ -992,6 +1054,7 @@ export function mount(root) {
             sparks(e.x, e.y, 5, '#ffd0d6');
           }
           if (e.reason === 'missile') announce('Missile intercepted the bolt.');
+          else if (e.reason === 'ray') announce('The death ray burned the bolt.');
           else if (e.reason === 'halo') announce('Halo blocked the bolt.');
           break;
         case 'tractorBeam':
@@ -1545,6 +1608,7 @@ export function mount(root) {
       if (run.ship.alive) {
         drawShip(run.ship);
         if (run.ship.halo) drawHalo(run.ship);
+        if (run.ship.ray) drawDeathRay(run.ship);
       }
       drawMissileBooms();
       drawCrosshairs();
@@ -1553,6 +1617,7 @@ export function mount(root) {
     }
     drawParticles(true); // exhaust on top, but faint
     drawNukeFx();
+    drawRayFlash();
     drawPopups();
     drawBanner();
     renderCockpit();
@@ -1567,7 +1632,8 @@ export function mount(root) {
     try { fn(); } finally { ctx = mainCtx; }
   }
   var cockpit = createCockpit({
-    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, proximity: Sim.proximity, COLORS: COLORS, MATERIALS: MATERIALS, ALIEN_LOOKS: ALIEN_LOOKS, wrapDelta: Sim.wrapDelta,
+    canvas: $('.sd-cockpit-canvas'), W: W, H: H, T: T, proximity: Sim.proximity, COLORS: COLORS,
+    ray: { geometry: Sim.rayGeometry, level: beamLevel, charge: chargeShape }, MATERIALS: MATERIALS, ALIEN_LOOKS: ALIEN_LOOKS, wrapDelta: Sim.wrapDelta,
     art: {
       rock: function (g, rock, light) {
         paintOn(g, function () {
@@ -1970,6 +2036,41 @@ export function mount(root) {
     });
   }
 
+  // The death ray: the charging sphere round the ship, then the beam from
+  // its nose to the arena's edge (deathray.js draws both).
+  var rayFlashAt = -1e9, lastRayHit = 0;
+  function drawDeathRay(s) {
+    var ray = s.ray, dc = T.deathRay, t = performance.now() / 1000;
+    if (ray.phase === 'charge') {
+      forWrapped(s.x, s.y, 60, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        paintRayCharge(ctx, Math.min(1, ray.t / dc.chargeTime), t, reducedMotion, s.angle);
+        ctx.restore();
+      });
+      return;
+    }
+    var g = Sim.rayGeometry(run);
+    if (!g) return;
+    ctx.save();
+    ctx.translate(g.x0, g.y0);
+    ctx.rotate(g.angle);
+    paintRayBeam(ctx, g.len, Math.min(1, ray.t / dc.fireTime), t, reducedMotion);
+    ctx.restore();
+  }
+
+  // A blue-white flash over the arena as the beam leaves (softer under
+  // reduced motion), gone in under a fifth of a second.
+  function drawRayFlash() {
+    var a = 1 - (performance.now() - rayFlashAt) / 180;
+    if (a <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(140, 200, 255, ' + (a * (reducedMotion ? 0.12 : 0.3)).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
   // A homing missile in the current frame, pointing along +x, centred at
   // (cx, cy). Length is about 22 × k.
   function drawMissileBody(cx, cy, k, flame) {
@@ -2149,6 +2250,7 @@ export function mount(root) {
   // What a Scavenger can steal, by kind: a buoy or a diamond's shield pickup.
   function lootName(kind) {
     return kind === 'rapid' ? 'rapid-fire buoy' : kind === 'missiles' ? 'missile buoy' : kind === 'nuke' ? 'nuke buoy'
+      : kind === 'deathray' ? 'death ray buoy'
       : kind === 'halo' ? 'kinetic halo' : 'electric shield';
   }
 
@@ -2225,17 +2327,18 @@ export function mount(root) {
 
   // Buoy: a violet capsule with a countdown ring that drains and turns red in
   // the final seconds. Its beacon colour and emblem show what it holds: lime
-  // with a trefoil for a nuke, magenta with chevrons for rapid fire.
+  // with a trefoil for a nuke, magenta with chevrons for rapid fire, electric
+  // blue with a lightning bolt for the death ray.
   function drawBuoy(b) {
     var bc = T.buoy;
-    var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles';
+    var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles', ray = b.kind === 'deathray';
     var urgent = b.timer <= bc.warnTime;
     forWrapped(b.x, b.y, 40, function (x, y) {
       ctx.save();
       ctx.translate(x, y);
       // Faint blast-radius hint so players can judge a safe distance.
       ctx.strokeStyle = urgent ? 'rgba(255, 90, 79, 0.22)' : rapid ? 'rgba(255, 107, 214, 0.12)'
-        : missiles ? 'rgba(255, 138, 42, 0.14)' : 'rgba(198, 255, 107, 0.1)';
+        : missiles ? 'rgba(255, 138, 42, 0.14)' : ray ? 'rgba(88, 184, 255, 0.14)' : 'rgba(198, 255, 107, 0.1)';
       ctx.setLineDash([4, 6]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -2257,8 +2360,8 @@ export function mount(root) {
   // A buoy at the origin: countdown ring and capsule (or missile crate).
   function paintBuoy(b) {
     var bc = T.buoy;
-    var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles';
-    var light = rapid ? COLORS.rapid : missiles ? COLORS.missile : COLORS.buoyLight;
+    var rapid = b.kind === 'rapid', missiles = b.kind === 'missiles', ray = b.kind === 'deathray';
+    var light = rapid ? COLORS.rapid : missiles ? COLORS.missile : ray ? RAY_COLORS.light : COLORS.buoyLight;
     var t = performance.now() / 1000;
     var frac = Math.max(0, b.timer / bc.lifetime);
     var urgent = b.timer <= bc.warnTime;
@@ -2297,6 +2400,8 @@ export function mount(root) {
       ctx.moveTo(-3.5, 2); ctx.lineTo(0, 4.5); ctx.lineTo(3.5, 2);
       ctx.moveTo(-3.5, 5.5); ctx.lineTo(0, 8); ctx.lineTo(3.5, 5.5);
       ctx.stroke();
+    } else if (ray) {
+      paintRayEmblem(ctx, 5, light);
     } else {
       for (var k = 0; k < 3; k++) {
         var a0 = -Math.PI / 2 + k * Math.PI * 2 / 3;

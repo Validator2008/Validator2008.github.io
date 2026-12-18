@@ -418,6 +418,138 @@ export function createAudio(initiallyMuted) {
     o.stop(t0 + attack + decay + 0.05);
   }
 
+  // ── Death Ray ─────────────────────────────────────────────────────────
+  // Its sounds last as long as the charge and the beam, so they're kept in
+  // rayNodes to be cut short (pause, a lost ship) and restarted on resume.
+  var rayNodes = [];
+  function rayStop() {
+    rayNodes.forEach(function (n) { try { n.stop(); } catch (e) { /* ignore */ } });
+    rayNodes = [];
+  }
+  function rayKeep(n, t0, end) { n.start(t0); n.stop(end); rayNodes.push(n); return n; }
+  // A gain that rises over attack, holds, and falls over release before end.
+  function held(t0, end, peak, attack, release) {
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+    g.gain.setValueAtTime(peak, Math.max(t0 + attack, end - release));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    g.connect(master);
+    return g;
+  }
+  function rayNoise(t0, end, type, freq, q) {
+    var src = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+    src.buffer = noiseBuf; src.loop = true;
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    src.connect(f);
+    rayKeep(src, t0, end);
+    return f;
+  }
+
+  // Charging: a buzzing electric hum that climbs and tightens, crackling,
+  // then a short inward suck as the sphere collapses. from: share already
+  // charged (when resuming).
+  function rayChargeSound(total, from) {
+    var t = ctx.currentTime, left = total * (1 - from), end = t + left;
+    var f0 = 55 * Math.pow(3, from), f1 = 165;
+    var g = held(t, end + 0.04, 0.2, Math.min(0.15, left / 2), 0.04);
+    // Buzz: two detuned saws, chopped by a square that speeds up.
+    var chop = ctx.createGain(); chop.gain.value = 0.55;
+    var lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(28 + 40 * from, t);
+    lfo.frequency.linearRampToValueAtTime(70, end);
+    depth.gain.value = 0.45;
+    lfo.connect(depth); depth.connect(chop.gain);
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(500 + 1200 * from, t);
+    bp.frequency.exponentialRampToValueAtTime(1700, end);
+    [0, 1.012].forEach(function (d) {
+      var o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0 * (d || 1), t);
+      o.frequency.exponentialRampToValueAtTime(f1 * (d || 1), end);
+      o.connect(bp);
+      rayKeep(o, t, end + 0.05);
+    });
+    bp.connect(chop); chop.connect(g);
+    rayKeep(lfo, t, end + 0.05);
+    // A thin rising whine over it.
+    var w = ctx.createOscillator(), wg = held(t, end + 0.04, 0.035, Math.min(0.2, left / 2), 0.04);
+    w.type = 'sine';
+    w.frequency.setValueAtTime(320 * Math.pow(4, from), t);
+    w.frequency.exponentialRampToValueAtTime(1280, end);
+    w.connect(wg);
+    rayKeep(w, t, end + 0.05);
+    // Crackle: short bright noise ticks at random.
+    var n = Math.round(14 * (1 - from));
+    for (var i = 0; i < n; i++) {
+      var ct = t + Math.random() * left;
+      var src = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), cg = ctx.createGain();
+      src.buffer = noiseBuf;
+      hp.type = 'highpass'; hp.frequency.value = 2600 + Math.random() * 2000;
+      env(cg, ct, 0.06 + Math.random() * 0.06, 0.002, 0.03 + Math.random() * 0.04);
+      src.connect(hp); hp.connect(cg); cg.connect(master);
+      src.start(ct, Math.random() * 0.5); src.stop(ct + 0.1); rayNodes.push(src);
+    }
+    // The collapse: an inward suck over the last fifth.
+    var cs = t + Math.max(0, total * (0.8 - from));
+    if (cs < end) {
+      var sk = ctx.createOscillator(), sg = held(cs, end + 0.02, 0.12, 0.03, 0.03);
+      sk.type = 'triangle';
+      sk.frequency.setValueAtTime(1400, cs);
+      sk.frequency.exponentialRampToValueAtTime(140, end);
+      sk.connect(sg);
+      rayKeep(sk, cs, end + 0.05);
+    }
+  }
+
+  // The beam: a hard electric crack, then a deep, menacing drone (a low
+  // root with a tritone above it, growling through a resonant filter), an
+  // electric snarl and a sub-bass that sags, for as long as it fires.
+  function rayFireSound(dur, fresh) {
+    var t = ctx.currentTime, end = t + dur;
+    if (fresh) {
+      noiseBurst(t, 'highpass', 1800, 0.8, 0.45, 0.16);
+      tone(t, 'square', 1500, 70, 0.12, 0.3);
+    }
+    var g = held(t, end, 0.3, fresh ? 0.02 : 0.08, Math.min(0.22, dur / 2));
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 7;
+    lp.frequency.setValueAtTime(900, t);
+    lp.frequency.exponentialRampToValueAtTime(260, end);
+    var wob = ctx.createOscillator(), wd = ctx.createGain();
+    wob.frequency.value = 7; wd.gain.value = 160;
+    wob.connect(wd); wd.connect(lp.frequency);
+    rayKeep(wob, t, end + 0.05);
+    [[48, 'sawtooth'], [48.6, 'sawtooth'], [67.9, 'sawtooth'], [96, 'square']].forEach(function (v) {
+      var o = ctx.createOscillator();
+      o.type = v[1];
+      o.frequency.setValueAtTime(v[0], t);
+      o.frequency.exponentialRampToValueAtTime(v[0] * 0.86, end);
+      o.connect(lp);
+      rayKeep(o, t, end + 0.05);
+    });
+    lp.connect(g);
+    // Sub-bass.
+    var sb = ctx.createOscillator(), sg = held(t, end, 0.45, 0.03, Math.min(0.25, dur / 2));
+    sb.type = 'sine';
+    sb.frequency.setValueAtTime(40, t);
+    sb.frequency.exponentialRampToValueAtTime(30, end);
+    sb.connect(sg);
+    rayKeep(sb, t, end + 0.05);
+    // Electric snarl: band-passed noise chopped at 55 Hz.
+    var nf = rayNoise(t, end + 0.05, 'bandpass', 2200, 1.6);
+    var ch = ctx.createGain(); ch.gain.value = 0.5;
+    var cl = ctx.createOscillator(), cd = ctx.createGain();
+    cl.type = 'square'; cl.frequency.value = 55; cd.gain.value = 0.5;
+    cl.connect(cd); cd.connect(ch.gain);
+    rayKeep(cl, t, end + 0.05);
+    var ng = held(t, end, 0.14, 0.02, Math.min(0.2, dur / 2));
+    nf.connect(ch); ch.connect(ng);
+  }
+
   // A rock being hit, voiced by its material. size sets pitch and length;
   // v scales the volume (chips use a quieter voice); body adds the crunch of
   // the rock breaking apart.
@@ -810,6 +942,25 @@ export function createAudio(initiallyMuted) {
       });
       setTimeout(function () { speak('Warning. Hunter inbound.'); }, 380);
     },
+    // Death Ray: charging (total seconds; from = share already charged when
+    // resuming), the beam (seconds; fresh = it has just fired), and a stop.
+    rayCharge: function (total, from) {
+      rayStop();
+      if (!live()) return;
+      rayChargeSound(total, from || 0);
+    },
+    rayFire: function (dur, fresh) {
+      rayStop();
+      if (!live()) return;
+      rayFireSound(dur, fresh !== false);
+    },
+    rayStop: rayStop,
+    // The beam burning through something: a short sizzle.
+    rayHit: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'bandpass', 3200, 1.2, 0.12, 0.08);
+    },
     // The Hunter charging a bolt: a quick rising whine.
     hunterCharge: function () {
       if (!live()) return;
@@ -847,6 +998,7 @@ export function createAudio(initiallyMuted) {
     },
     close: function () {
       stopSpeech();
+      rayStop();
       if (ctx) {
         try { ctx.close(); } catch (e) { /* already closed */ }
       }

@@ -31,6 +31,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 | Fire | `Space`, one shot per press (hold for a stream with rapid fire) | **Fire**, one shot per tap (hold with rapid fire) |
 | Use a nuke | `1` | **Nuke** button (also in the score bar on desktop) |
 | Launch a homing missile | `2` | **Missile** button (also in the score bar on desktop) |
+| Fire the death ray | `3` | **Ray** button (also in the score bar on desktop) |
 | Pause / resume | `Esc` | **Pause** |
 | Switch all sound off / on | `M` | **Silent** (top-right corner of the arena) |
 | Full view on / off | `F` | **⛶** (top-left corner of the arena) |
@@ -54,9 +55,9 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Fixed for the run:** the ship can only be picked here or on the Run over screen, before a new run. There's no picker while you play or pause.
   - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
   - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
-  - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.16).
+  - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.17).
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
-- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes. The **Nuke** and **Missile** buttons show how many you have, and the missiles you're carrying are also drawn on your ship's sides.
+- **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes. The **Nuke**, **Missile** and **Ray** buttons show how many you have, and the missiles you're carrying are also drawn on your ship's sides.
 - **Cockpit view:** the strip under the arena is a live view from your ship's cockpit, looking along the nose.
   - **What you see:** the rocks, the alien, buoys, shield and halo pickups, your shots, homing missiles, debris and explosions, each where it really is around you.
   - **Direction:** something straight ahead is in the middle. Something at 90° to your left or right is at the edge. Turn the ship and the whole view swings round.
@@ -98,7 +99,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Leaving:** leaving full screen from the browser itself (`Esc`, or a swipe on a phone) also ends full view and pauses a run in progress, so the jump in layout costs you nothing. Leaving with the button or `F` doesn't pause.
 - **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
-- **Run over:** your final score, personal best and the wave you reached, the ship picker (for the next run), **Play again** and the **global leaderboard** (see 2.16).
+- **Run over:** your final score, personal best and the wave you reached, the ship picker (for the next run), **Play again** and the **global leaderboard** (see 2.17).
 
 ### Tips
 
@@ -108,11 +109,12 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Uranium:** hitting a green rock leaves a radioactive cloud for 2 seconds that wrecks whatever drifts into it, you included. Shoot uranium that sits among other rocks, and keep clear of the cloud.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Rapid fire:** 10 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
+- **Death ray:** line up first. It charges for a second, during which you can still turn to aim, then locks your heading while it fires. A line of rocks, or an alien behind a rock, is the best use of it.
 - **Homing missiles:** launch one the moment an alien appears. It goes for the alien first and flies over any rocks in the way. With no alien, it takes out the biggest rock nearby, so it's a quick way to break up a crowded screen.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
 - **Kinetic halo:** its diamonds sweep round you once every 2 seconds. Drift close to a rock to let a diamond smash it, but don't count on it as armour, because rocks can slip between the diamonds.
-- **Power-ups carry over:** clear a wave and you keep everything you're holding, so a shield or halo saved for later is worth having. Losing your ship is what costs you the halo, missiles and rapid fire.
+- **Power-ups carry over:** clear a wave and you keep everything you're holding, so a shield or halo saved for later is worth having. Losing your ship is what costs you the halo, missiles, death ray and rapid fire.
 
 ---
 
@@ -196,7 +198,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Speed:** rocks drift faster each wave, by **+7%** per wave, up to **1.6×** the base speed.
 - **Safe spawning:** new rocks spawn away from the ship (and away from the respawn point if the ship is down), so you have time to react.
 - **Between waves:** when the last fragment is gone, a "Wave N clear" banner and chime play, and the next wave starts **2 seconds** later.
-- **Power-ups carry over:** completing a wave keeps everything you have: the electric shield and kinetic halo (see 2.12), rapid fire (see 2.13), unlaunched homing missiles (see 2.14) and nukes. Each is still used up in the normal way: the shield by a hit, halo diamonds by rocks, missiles and nukes when launched, and rapid fire by its timer, which keeps running between waves. Shield pickups you haven't collected and buoys already on screen stay too, buoys along with their timers.
+- **Power-ups carry over:** completing a wave keeps everything you have: the electric shield and kinetic halo (see 2.12), rapid fire (see 2.13), unlaunched homing missiles (see 2.14), death ray shots (see 2.15) and nukes. Each is still used up in the normal way: the shield by a hit, halo diamonds by rocks, missiles, death rays and nukes when used, and rapid fire by its timer, which keeps running between waves. Shield pickups you haven't collected and buoys already on screen stay too, buoys along with their timers.
 
 ### 2.7 Lives and respawn
 
@@ -288,12 +290,13 @@ The Hunter doesn't fly past: it hunts you.
 - **Timer:** a buoy stays where it was dropped, with a **20-second** countdown shown above it and as a draining ring.
   - In the last 5 seconds both turn red and it beeps once a second.
   - A faint dashed circle shows how far its blast will reach.
-- **Three kinds:** each buoy holds a **nuke**, **rapid fire** or **homing missiles**, chosen at random with equal odds when the alien is destroyed. You can tell them apart by colour:
+- **Four kinds:** each buoy holds a **nuke**, **rapid fire**, **homing missiles** or a **death ray**, chosen at random with equal odds when the alien is destroyed. You can tell them apart by colour:
   - **Nuke buoy:** lime beacon, countdown ring and a trefoil emblem.
   - **Rapid-fire buoy:** magenta beacon, countdown ring and double-chevron emblem.
   - **Missile buoy:** an open olive ammo crate with two missiles standing in it, an orange countdown ring and an orange lamp on the lid.
-  - Timer, explosion and blast rules are the same for all three.
-- **Pick it up:** fly into it before the timer runs out to collect what it holds: **one nuke** (see 2.11), **rapid fire** (see 2.13) or **two homing missiles** (see 2.14). Invulnerable ships can collect buoys too.
+  - **Death ray buoy:** electric-blue beacon, countdown ring and a lightning-bolt emblem.
+  - Timer, explosion and blast rules are the same for all four.
+- **Pick it up:** fly into it before the timer runs out to collect what it holds: **one nuke** (see 2.11), **rapid fire** (see 2.13), **two homing missiles** (see 2.14) or **one death ray shot** (see 2.15). Invulnerable ships can collect buoys too.
 - **Pickup points:** collecting a buoy before its timer runs out also scores a flat **+2,000** (not multiplied by the streak), whatever it holds and even if it adds nothing. A buoy that explodes scores nothing.
 - **It explodes** if:
   - the timer reaches zero,
@@ -400,12 +403,31 @@ The Hunter doesn't fly past: it hunts you.
 - **Losing your ship:** missiles still on your ship are lost. Missiles already flying keep going. Completing a wave keeps them.
 - **Works alongside everything else:** shields, rapid fire and nukes.
 
-### 2.15 Personal best and settings
+### 2.15 Death Ray
+
+- **Where it comes from:** a death ray buoy, dropped by a destroyed alien (see 2.9).
+- **Pick it up:** each buoy gives **one shot**, and your ship holds up to **two**. With two already aboard, a buoy just scores its 2,000 points. A clunk plays and "DEATH RAY" pops up.
+- **Firing:** press `3` or tap **Ray**. Your ship must be alive, and a ray already charging or firing must finish first.
+  1. **Charge (1 second):** a buzzing sphere of blue electricity swells round your ship, crackling, with arcs striking the hull. You can still turn to aim. For its last fifth it collapses into the centre of the ship with an inward rush.
+  2. **Beam (0.8 seconds):** a bright electric beam fires straight from the nose, with a blue flash over the arena, a hard crack and a deep, menacing drone. **Your ship can't turn while it fires**, so the beam holds its line. You can still thrust and shoot, and the beam moves with you.
+- **Reach:** the beam runs from the nose to the edge of the arena. It **doesn't wrap**, so nothing behind you or past the edge is touched.
+- **What it destroys:** everything it touches while it fires, including things that drift into it:
+  - **Rocks** take the equivalent of **two hits**. A large rock ends up as small fragments; medium and small rocks are gone. A diamond (which takes two hits) breaks into its fragments. Each hit scores and builds the streak as a shot would, and a uranium rock still leaves its cloud.
+  - **The alien:** shot down for its usual points, and it drops its buoy as usual.
+  - **Buoys:** destroyed without going off (no blast).
+  - **Shield and halo pickups:** destroyed.
+  - **Hunter bolts:** burned away.
+  - **Spared:** each rock is hit by one firing only once, together with the fragments it breaks into, and anything that firing makes (fragments, the alien's buoy, a diamond's pickup) is left alone.
+- **Losing your ship:** death ray shots on your ship are lost, and a charge or beam in progress stops. Completing a wave keeps them.
+- **Cockpit view:** while charging, blue electricity crackles in from the edges of the view and draws in to the centre; while firing, the beam runs straight ahead to the vanishing point and the view glows blue.
+- **Reduced motion:** the arcs hold still, the beam doesn't flicker, and the arena flash is much fainter.
+
+### 2.16 Personal best and settings
 
 - **Saved locally:** the personal best, the sound setting (Silent / Mute) and the title-music setting are saved in the browser's local storage.
 - **Without local storage:** the game still works, but the values only last for the session.
 
-### 2.16 Global leaderboard
+### 2.17 Global leaderboard
 
 - **Every run counts:** when a run ends, its score is sent to a global leaderboard shared by everyone who plays.
 - **Your pilot name:** your first run gives you a random pilot name, such as *Cobalt Falcon 41*. It's tied to this browser, and you keep it unless you change it.
@@ -439,6 +461,7 @@ games/shard-drift/
 ├── leaderboard-ui.js  Leaderboard panels: Run over board, title top 10, top 100
 ├── cockpit.js         Cockpit view: first-person projection of the arena under it
 ├── nuke.js            The nuke's explosion: timing, shape and fire colours for both views
+├── deathray.js        The death ray's charge sphere, beam and buoy emblem for both views
 ├── sky.js             The wave's backdrop body: twelve planets, stars and other objects
 ├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
@@ -522,13 +545,14 @@ The design rests on a **strict split between rules and presentation**:
 3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
 4. Move shots (expire after their lifetime) and rocks (wrap, spin).
 5. Alien update (spawn timer, weave or stalk, charge and fire, leave), bolt flight (rocks stop bolts, timeout), and buoy timers (ticks, detonation).
-6. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
-7. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
-8. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
-9. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
-10. Remove dead shots, rocks and buoys.
-11. Respawn or game-over handling.
-12. Wave clear and next-wave countdown. Power-ups are left as they are.
+6. **Death ray** (`updateDeathRay()`): charge countdown, then the beam's hits on rocks (two hits each), the alien, buoys, pickups and bolts. While it fires, step 2 ignores turning.
+7. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
+8. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
+9. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
+10. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
+11. Remove dead shots, rocks and buoys.
+12. Respawn or game-over handling.
+13. Wave clear and next-wave countdown. Power-ups are left as they are.
 
 ### 3.5 Simulation events
 
@@ -548,17 +572,20 @@ The design rests on a **strict split between rules and presentation**:
 | `alienSpawn` / `alienDestroyed` / `alienLeft` | alien ship lifecycle (`alienType` names the type; `cargo` is the kind of a buoy a Scavenger had aboard) | hum, burst in the type's colours, "+1,000" popup, announcement naming the type |
 | `alienSpawn` (Hunter) | the Hunter appears | radio alert and spoken "Warning. Hunter inbound." |
 | `alienCharge` / `boltFired` | the Hunter charges / fires a bolt | rising whine / plasma snap, sparks, announcement |
-| `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
+| `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `ray`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
 | `alienLeaving` | a Hunter starts withdrawing, or a Scavenger gives up with no loot left in reach | announcement |
 | `tractorBeam` / `tractorLost` | a Scavenger starts pulling loot (`buoyId` is its id, `kind`, `source` is `buoy` or `pickup`) / what it pulled is gone | tractor hum and announcement / hum stops |
 | `buoyStolen` | a Scavenger takes loot aboard (`kind`, `source`); a stolen pickup returns with `shieldDrop` (`stolen: true`) when it's shot down | sucking blip, "STOLEN" popup, red sparks, announcement |
 
-| `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid` or `missiles`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE" or "HOMING MISSILES" popup plus "+2,000" (`points`; `full` when missiles were already full), blast effects |
+| `buoySpawn` / `buoyTick` / `buoyPicked` / `buoyExploded` | buoy lifecycle (`kind` is `nuke`, `rapid`, `missiles` or `deathray`) | pings, beeps, pickup chime, overclock whine or clunks, "NUKE +1", "RAPID FIRE", "HOMING MISSILES" or "DEATH RAY" popup plus "+2,000" (`points`; `full` when missiles or death rays were already full; `deathRays` is the count), blast effects |
 | `nuke` | a nuke is used | flash, fireball, fire ring and embers, sound, announcement |
 | `missileLaunch` / `missileBoost` | a missile is pushed out / its engine ignites | air hiss and puff / rocket roar |
 | `missileLock` | a missile picks a target (`retarget` when it changes in flight) | lock beep, crosshair zoom |
 | `missileHit` / `missileFizzle` | a missile hits its target / expires | explosion, sparks, shake / smoke puff |
 | `missilesLost` | unlaunched missiles are removed (ship lost) | (HUD reads state directly) |
+| `rayCharge` / `rayFire` / `rayEnd` | the death ray starts charging (`deathRays` left) / the beam leaves the nose (`x`, `y` to `x1`, `y1`, `angle`) / the beam is over | charging buzz and announcement / beam drone, crack, flash, shake / – |
+| `rayHit` | the beam destroyed something (`target`: `rock`, `alien`, `buoy` or `pickup`; `kind` for loot) | sizzle, blue and white sparks, announcement for destroyed loot |
+| `deathRayLost` | death ray shots removed with the ship (`active` when a charge or beam was cut off) | ray sound stops |
 | `rapidFireEnd` | rapid fire runs out or the ship is lost (`reason`) | power-down sound and announcement (when it runs out) |
 | `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle (`kind` is `electric` or `halo`) | chime, "SHIELD" popup plus "+1,000", or "+1,000" alone for a duplicate (`points`), announcement |
 | `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", crystal shatter and sparks, fade |
@@ -578,7 +605,7 @@ The design rests on a **strict split between rules and presentation**:
 
 - `TUNING`: every gameplay constant (see [section 5](#5-tuning-reference)).
 - `createRun({ seed?, startWave? })`, `step(state, input, dt)`, `advance(state, input, frameDt)`.
-- `useNuke(state)` and `launchMissile(state)` return `false` when they can't fire.
+- `useNuke(state)`, `launchMissile(state)` and `fireDeathRay(state)` return `false` when they can't fire. `rayGeometry(state)` gives the death ray beam's ends while it fires (`null` otherwise).
 - Helpers used by the shell and tests: `startWave`, `spawnAlien` (optionally with a type), `alienDef`, `pickAlienType`, `detonateBuoy`, `addRock`, `pickMaterial`, `destroyRock`, `findSafePoint`, `waveRockCount`, `waveSpeedScale`, `wrapCoord`, `wrapDelta`, `wrappedDist2`, `mulberry32`.
 
 ---
@@ -611,9 +638,9 @@ The design rests on a **strict split between rules and presentation**:
   4. buoys, shield pickups and shockwaves,
   5. alien,
   6. shots and homing missiles,
-  7. ship, then missile explosions and target crosshairs,
+  7. ship (with its death ray charge sphere or beam), then missile explosions and target crosshairs,
   8. exhaust, trails and smoke (translucent),
-  9. nuke fire ring, fireball and flash,
+  9. nuke fire ring, fireball and flash, then the death ray's flash,
   10. score popups,
   11. banners.
 - **Rocks** are generated procedurally from each rock's seed, size and material, then cached by rock ID.
@@ -632,6 +659,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Picker:** a `role="radiogroup"` of tile buttons (`role="radio"`, roving `tabindex`, arrow keys). The tiles' canvases are drawn from the main animation loop while either screen is showing, at up to 2× pixel density.
 - **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's gun (cannon tips, rails, coil or wingtip pods, by design) glows with a pulse under 3 Hz, held steady under reduced motion.
 - **Kinetic halo:** a faint dashed orbit, plus each remaining diamond drawn as a small faceted gem pointing along its direction of travel, with a short motion trail (no trail under reduced motion). Positions come from `Sim.haloPositions()`, so what you see is exactly what collides.
+- **Death ray** (`deathray.js`): `paintRayCharge()` draws the charging sphere (a radial glow, three crackling rings and arcs into the hull, shrinking to a white point for the last fifth, `chargeShape()`), and `paintRayBeam()` the beam along +x from the nose: four additive layers (wide glow, inner glow, blue body, white core), three jagged arcs and flares at both ends, with brightness from `beamLevel()` (snaps on, fades over the last fifth). `Sim.rayGeometry(run)` gives the beam's ends, so the picture matches what it hits. The cockpit gets the same helpers through its `ray` option.
 - **Homing missiles:** one small missile shape (white body, orange band, red nose and fins) is used for both armed missiles under the ship's flanks and flying ones, which add a flickering flame. Boosting missiles shed flame and smoke particles. Each locked target gets one red crosshair that zooms in on lock and turns slowly (held still under reduced motion).
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.
 - **Starfield:** three parallax layers driven by the ship's velocity.
@@ -675,6 +703,7 @@ The design rests on a **strict split between rules and presentation**:
 - **Proximity alert** (`proxCaution`, `proxWarning`, `proxPanic`, driven by `updateProxAlarm()` in `game.js` from `Sim.proximity()` each frame): short low-passed beeps through `beep()`. Caution is sines at 660 then 880 Hz. Warning is two triangle beeps at 540 Hz, quieter for the 1.5 s reminders. Panic is square beeps alternating 1,020 / 760 Hz every 0.13 s.
 - **Radioactive cloud contact** (`acid`): looping noise through a band-pass sinking from 5.2 to 2.3 kHz over 0.75 s, high-passed, with nine tiny random high-passed pops for the fizz.
   - **Obsidian:** volcanic glass cracking, with an electric snap.
+- **Death ray** (`rayCharge`, `rayFire`, `rayStop`, `rayHit`): the charge is two detuned sawtooths climbing from 55 to 165 Hz through a rising band-pass, chopped by a square LFO that speeds up from 28 to 70 Hz, a thin sine whine rising to 1.3 kHz, random high-passed crackles, and a falling triangle "suck" (1.4 kHz to 140 Hz) as the sphere collapses. The beam opens with a high-passed noise crack and a falling square, then holds a deep drone for as long as it fires: sawtooths at 48 and 48.6 Hz with a tritone (67.9 Hz) and a 96 Hz square, through a resonant low-pass that wobbles and closes, over a sagging 40 to 30 Hz sub-bass and band-passed noise chopped at 55 Hz. Its nodes are kept so a pause or a lost ship cuts them off, and resuming restarts the remaining part.
 - **Nuke:** layered low rumbles (looping noise through falling low-passes, soft attacks), a sub-bass drop, and four delayed echoes with slow uneven swells, for about four seconds.
 - **Shots:** a soft falling triangle tone (760 to 210 Hz) with a short muffled puff of noise. Rapid fire uses a shorter, lighter version so 30 shots a second don't whine.
 - **Title music:** an original looping track synthesised in code: 132 BPM, eight bars in E Phrygian/minor, about 14.5 seconds per loop.
@@ -864,12 +893,15 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Hunter bolt | speed / radius / life | 210 u/s / 4 / 3 s |
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
-| Buoy | kinds (weights) | nuke 1 / rapid fire 1 / missiles 1 |
+| Buoy | kinds (weights) | nuke 1 / rapid fire 1 / missiles 1 / death ray 1 |
 | Pickup points | buoy collected in time / shield or halo pickup (`pickupPoints`) | 2,000 / 1,000 (flat, every pickup) |
 | Missiles | per pickup | 2 |
 | Missiles | air push distance / time | 76 (two ship lengths) / 0.45 s |
 | Missiles | boost start speed / top speed / acceleration | 140 / 560 / 1,300 per s² |
 | Missiles | turn rate / lifetime / hit radius | 5.5 rad/s (doubled within 160 of the target) / 5 s / 5 |
+| Death ray | per pickup / most held | 1 / 2 |
+| Death ray | charge / beam time | 1 s / 0.8 s |
+| Death ray | beam half-width / starts ahead of the ship's centre / hits per rock | 9 / 22 / 2 |
 | Rapid fire | duration / fire-rate multiplier | 10 s / ×5 (30 shots per s) |
 | Blast | radius / growth time | 92 (large rock diameter) / 0.4 s |
 | Shield | dropped by | first break of each large diamond |

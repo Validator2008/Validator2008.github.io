@@ -207,7 +207,7 @@
     // pickup scores, including one that adds nothing (already full).
     pickupPoints: {
       untimed: 1000,          // electric shield and kinetic halo pickups
-      timed: 2000             // buoys: nuke, rapid fire, homing missiles
+      timed: 2000             // buoys: nuke, rapid fire, homing missiles, death ray
     },
 
     // Proximity alert (cockpit lights): how close the nearest damaging
@@ -243,7 +243,25 @@
       warnTime: 5,            // final seconds flagged as urgent
       // What a buoy holds, drawn by weight when the alien is destroyed. The
       // timer, shot and blast rules are the same for every kind.
-      kinds: { nuke: 1, rapid: 1, missiles: 1 }
+      kinds: { nuke: 1, rapid: 1, missiles: 1, deathray: 1 }
+    },
+
+    // Death Ray: an alien weapon in a buoy. Fired with key 3: it charges for
+    // chargeTime (the ship can still turn to aim), then a straight beam
+    // leaves the nose for fireTime and the ship can't turn. The beam reaches
+    // the edge of the arena (it doesn't wrap) and destroys everything that
+    // touches it: the alien, buoys, shield and halo pickups and bolts. A
+    // rock takes two hits (a large one ends up as small fragments; medium
+    // and small ones are gone). Each rock, and what it breaks into, is hit
+    // only once per firing; drops it makes are spared.
+    deathRay: {
+      perPickup: 1,           // ray shots a buoy gives
+      max: 2,                 // most ray shots the ship can hold
+      chargeTime: 1.0,        // seconds of charging before it fires
+      fireTime: 0.8,          // seconds the beam lasts
+      halfWidth: 9,           // beam reach either side of its centre line
+      noseOffset: 22,         // the beam starts this far ahead of the ship's centre
+      rockHits: 2             // shot-equivalent hits a rock takes
     },
 
     // Homing missiles: an alien device in a buoy. Each launch pushes a missile
@@ -393,7 +411,9 @@
       shield: false,
       rapidFire: 0,           // seconds of rapid fire left
       halo: null,             // { angle, slots: [true, …] } while equipped
-      missiles: 0             // homing missiles ready to launch (0–2)
+      missiles: 0,            // homing missiles ready to launch (0–2)
+      deathRays: 0,           // death ray shots ready (0–deathRay.max)
+      ray: null               // { phase: 'charge' | 'fire', t, angle, done } while in use
     };
   }
 
@@ -833,6 +853,14 @@
             s.missiles = mc.perPickup;
             state.events.push({ type: 'buoyPicked', kind: 'missiles', id: b.id, x: b.x, y: b.y, refill: refill, points: pts, missiles: s.missiles });
           }
+        } else if (b.kind === 'deathray') {
+          var dr = TUNING.deathRay;
+          if (s.deathRays >= dr.max) {
+            state.events.push({ type: 'buoyPicked', kind: 'deathray', id: b.id, x: b.x, y: b.y, full: true, points: pts, deathRays: s.deathRays });
+          } else {
+            s.deathRays = Math.min(dr.max, s.deathRays + dr.perPickup);
+            state.events.push({ type: 'buoyPicked', kind: 'deathray', id: b.id, x: b.x, y: b.y, points: pts, deathRays: s.deathRays });
+          }
         } else if (b.kind === 'rapid') {
           var refresh = s.rapidFire > 0;
           s.rapidFire = TUNING.rapidFire.duration;
@@ -859,6 +887,121 @@
     }
     state.rocks = state.rocks.filter(function (o) { return !o.dead; });
     return true;
+  }
+
+  // ── Death Ray ─────────────────────────────────────────────────────────────
+  // Starts charging the ray. Returns false if it can't (none ready, the ship
+  // is down, or a ray is already charging or firing).
+  function fireDeathRay(state) {
+    var s = state.ship;
+    if (state.phase !== 'playing' || !s.alive || s.deathRays <= 0 || s.ray) return false;
+    s.deathRays -= 1;
+    s.ray = { phase: 'charge', t: 0, angle: s.angle, done: {} };
+    state.events.push({ type: 'rayCharge', x: s.x, y: s.y, deathRays: s.deathRays });
+    return true;
+  }
+
+  // The beam's centre line while it fires: from the nose to where it leaves
+  // the arena. Null when the ray isn't firing.
+  function rayGeometry(state) {
+    var s = state.ship, ray = s.ray;
+    if (!s.alive || !ray || ray.phase !== 'fire') return null;
+    var dx = Math.cos(ray.angle), dy = Math.sin(ray.angle), dc = TUNING.deathRay;
+    var x0 = s.x + dx * dc.noseOffset, y0 = s.y + dy * dc.noseOffset;
+    // Distance to the arena's edge along the beam (it doesn't wrap).
+    var tx = dx > 1e-9 ? (W - x0) / dx : dx < -1e-9 ? -x0 / dx : Infinity;
+    var ty = dy > 1e-9 ? (H - y0) / dy : dy < -1e-9 ? -y0 / dy : Infinity;
+    var len = Math.max(0, Math.min(tx, ty));
+    return { x0: x0, y0: y0, x1: x0 + dx * len, y1: y0 + dy * len, dx: dx, dy: dy, len: len, angle: ray.angle };
+  }
+
+  // Does a circle at (x, y) of radius r touch the beam? Checks the copies of
+  // a wrapped object across the edges too, as the beam only covers the
+  // arena. Returns the point on the beam nearest the hit, or null.
+  function rayTouches(g, x, y, r) {
+    var reach = TUNING.deathRay.halfWidth + r;
+    for (var ox = -1; ox <= 1; ox++) {
+      for (var oy = -1; oy <= 1; oy++) {
+        var px = x + ox * W, py = y + oy * H;
+        var u = Math.max(0, Math.min(g.len, (px - g.x0) * g.dx + (py - g.y0) * g.dy));
+        var cx = g.x0 + g.dx * u, cy = g.y0 + g.dy * u;
+        if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= reach * reach) return { x: wrapCoord(cx, W), y: wrapCoord(cy, H) };
+      }
+    }
+    return null;
+  }
+
+  // Everything made from here on (fragments, drops) is spared by this firing.
+  function spareNew(ray, state, fromId) {
+    for (var id = fromId; id < state.nextId; id++) ray.done[id] = true;
+  }
+
+  function updateDeathRay(state, dt) {
+    var s = state.ship, ray = s.ray, dc = TUNING.deathRay;
+    if (!ray) return;
+    if (!s.alive) { s.ray = null; return; }
+    ray.t += dt;
+    if (ray.phase === 'charge') {
+      ray.angle = s.angle;
+      if (ray.t < dc.chargeTime) return;
+      ray.phase = 'fire';
+      ray.t = 0;
+      ray.angle = s.angle;
+      var g0 = rayGeometry(state);
+      state.events.push({ type: 'rayFire', x: g0.x0, y: g0.y0, x1: g0.x1, y1: g0.y1, angle: ray.angle });
+    }
+    var g = rayGeometry(state), hit, i, from;
+    // Rocks: two hits each; when the first breaks it, its fragments take the second.
+    var rocks = state.rocks.slice();
+    for (i = 0; i < rocks.length; i++) {
+      var rock = rocks[i];
+      if (rock.dead || ray.done[rock.id]) continue;
+      hit = rayTouches(g, rock.x, rock.y, rock.radius * TUNING.rocks.hitScale);
+      if (!hit) continue;
+      ray.done[rock.id] = true;
+      from = state.nextId;
+      var targets = [rock];
+      for (var k = 0; k < dc.rockHits; k++) {
+        var next = [];
+        for (var j = 0; j < targets.length; j++) {
+          var tg = targets[j];
+          var frags = hitRock(state, tg, g.angle, tg === rock ? hit.x : tg.x, tg === rock ? hit.y : tg.y);
+          if (!tg.dead) next.push(tg); else next = next.concat(frags);
+        }
+        targets = next;
+      }
+      spareNew(ray, state, from);
+      state.events.push({ type: 'rayHit', target: 'rock', x: hit.x, y: hit.y, material: rock.material });
+    }
+    // The alien (while on screen): shot down, its drops spared.
+    var a = state.alien;
+    if (a && alienOnScreen(a, a.hitRadius) && (hit = rayTouches(g, a.x, a.y, a.hitRadius))) {
+      from = state.nextId;
+      destroyAlien(state, true);
+      spareNew(ray, state, from);
+      state.events.push({ type: 'rayHit', target: 'alien', x: hit.x, y: hit.y });
+    }
+    // Buoys and pickups: vaporized (a buoy doesn't go off).
+    var lists = [['buoy', state.buoys, TUNING.buoy.hitRadius], ['pickup', state.shieldPickups, TUNING.shield.radius]];
+    for (var L = 0; L < lists.length; L++) {
+      var list = lists[L][1];
+      for (i = 0; i < list.length; i++) {
+        var o = list[i];
+        if (o.dead || ray.done[o.id]) continue;
+        if (!(hit = rayTouches(g, o.x, o.y, lists[L][2]))) continue;
+        o.dead = true;
+        state.events.push({ type: 'rayHit', target: lists[L][0], kind: o.kind, x: o.x, y: o.y });
+      }
+    }
+    // Alien bolts.
+    for (i = 0; i < state.bolts.length; i++) {
+      var bo = state.bolts[i];
+      if (!bo.dead && (hit = rayTouches(g, bo.x, bo.y, TUNING.alien.bolt.radius))) endBolt(state, bo, 'ray');
+    }
+    if (ray.t >= dc.fireTime) {
+      s.ray = null;
+      state.events.push({ type: 'rayEnd' });
+    }
   }
 
   // ── Homing missiles ───────────────────────────────────────────────────────
@@ -1847,6 +1990,12 @@
       s.missiles = 0;
       state.events.push({ type: 'missilesLost', reason: 'shipLost' });
     }
+    if (s.deathRays > 0 || s.ray) {
+      var wasFiring = !!s.ray;
+      s.deathRays = 0;
+      s.ray = null;
+      state.events.push({ type: 'deathRayLost', reason: 'shipLost', active: wasFiring });
+    }
     if (s.rapidFire > 0) {
       s.rapidFire = 0; // the overclocked gun is lost with the ship
       state.events.push({ type: 'rapidFireEnd', reason: 'shipLost' });
@@ -1937,7 +2086,8 @@
 
     // Ship flight.
     if (s.alive) {
-      var turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      // While the death ray fires the ship can't turn, so the beam holds still.
+      var turn = s.ray && s.ray.phase === 'fire' ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
       s.angle += turn * cfg.ship.turnSpeed * dt;
       if (s.angle > Math.PI) s.angle -= Math.PI * 2;
       else if (s.angle < -Math.PI) s.angle += Math.PI * 2;
@@ -2024,6 +2174,9 @@
     updateAlien(state, dt);
     updateBolts(state, dt);
     updateBuoys(state, dt);
+
+    // Death ray (charging, or a beam sweeping everything in its line).
+    updateDeathRay(state, dt);
 
     // Shots vs alien and rocks: each shot hits at most one target, each rock is destroyed
     // (and scored) at most once. Fragments join the next step's pass.
@@ -2156,7 +2309,7 @@
     if (state.rocks.length === 0 && state.lives > 0) {
       if (state.waveTimer < 0) {
         state.waveTimer = cfg.waves.clearDelay;
-        // Power-ups (shield, halo, rapid fire, missiles, nukes, uncollected
+        // Power-ups (shield, halo, rapid fire, missiles, death rays, nukes, uncollected
         // pickups) carry over to the next wave; only use or a lost ship ends them.
         state.events.push({ type: 'waveClear', wave: state.wave });
       } else {
@@ -2188,6 +2341,8 @@
     spawnAlien: spawnAlien,
     useNuke: useNuke,
     launchMissile: launchMissile,
+    fireDeathRay: fireDeathRay,
+    rayGeometry: rayGeometry,
     detonateBuoy: detonateBuoy,
     addRock: addRock,
     pickMaterial: pickMaterial,

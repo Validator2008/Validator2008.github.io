@@ -24,6 +24,7 @@ export const TEMPLATE =
     '<div class="sd-hud-actions">' +
       '<button type="button" class="sd-btn sd-btn-small sd-nuke-btn" data-action="nuke" aria-label="Use nuke (key 1)" disabled>Nuke</button>' +
       '<button type="button" class="sd-btn sd-btn-small sd-missile-btn" data-action="missile" aria-label="Launch homing missile (key 2)" disabled>Missile</button>' +
+      '<button type="button" class="sd-btn sd-btn-small sd-ray-btn" data-action="deathray" aria-label="Fire death ray (key 3)" disabled>Ray</button>' +
       '<button type="button" class="sd-btn sd-btn-small sd-pause-btn" data-action="pause" aria-label="Pause">Pause</button>' +
     '</div>' +
   '</div>' +
@@ -58,7 +59,7 @@ export const TEMPLATE =
             '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
             '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
             '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (tap)</div>' +
-            '<div><span class="sd-keys"><kbd>1</kbd> / <kbd>2</kbd></span> Nuke / Missile</div>' +
+            '<div><span class="sd-keys"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></span> Nuke / Missile / Death Ray</div>' +
             '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
           '</div>' +
           '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
@@ -112,6 +113,7 @@ export const TEMPLATE =
       '<button type="button" class="sd-touch-btn sd-touch-pause" data-action="pause" aria-label="Pause">Pause</button>' +
       '<button type="button" class="sd-touch-btn sd-touch-nuke" data-action="nuke" aria-label="Use nuke" disabled>Nuke</button>' +
       '<button type="button" class="sd-touch-btn sd-touch-missile" data-action="missile" aria-label="Launch homing missile" disabled>Missile</button>' +
+      '<button type="button" class="sd-touch-btn sd-touch-ray" data-action="deathray" aria-label="Fire death ray" disabled>Ray</button>' +
     '</div>' +
   '<div class="sd-touch sd-touch-right">' +
       '<button type="button" class="sd-touch-btn" data-hold="thrust" tabindex="-1" aria-label="Thrust">Thrust</button>' +

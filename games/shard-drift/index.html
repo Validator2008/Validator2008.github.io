@@ -313,6 +313,10 @@
       border-color: rgba(255, 138, 42, 0.65);
       color: #ff8a2a;
     }
+    .sd-ray-btn:not(:disabled) {
+      border-color: rgba(88, 184, 255, 0.7);
+      color: #58b8ff;
+    }
 
     .sd-play {
       display: grid;
@@ -864,11 +868,13 @@
     .sd-touch-mid { flex-direction: column; }
     .sd-touch-mode .sd-touch.sd-touch-mid { display: flex; }
     .sd-touch-btn.sd-touch-nuke,
-    .sd-touch-btn.sd-touch-missile { min-width: 64px; min-height: 40px; font-size: 0.78rem; white-space: nowrap; }
+    .sd-touch-btn.sd-touch-missile,
+    .sd-touch-btn.sd-touch-ray { min-width: 64px; min-height: 40px; font-size: 0.78rem; white-space: nowrap; }
     .sd-touch-btn.sd-touch-pause { min-height: 40px; }
     .sd-touch-mid .sd-touch-btn { padding-left: 4px; padding-right: 4px; }
     .sd-touch-btn.sd-touch-nuke:not(:disabled) { border-color: #c6ff6b; color: #c6ff6b; background: rgba(198, 255, 107, 0.1); }
     .sd-touch-btn.sd-touch-missile:not(:disabled) { border-color: #ff8a2a; color: #ff8a2a; background: rgba(255, 138, 42, 0.1); }
+    .sd-touch-btn.sd-touch-ray:not(:disabled) { border-color: #58b8ff; color: #58b8ff; background: rgba(88, 184, 255, 0.1); }
     .sd-touch-btn:disabled { opacity: 0.4; }
     .sd-touch-mode .sd-play {
       grid-template-columns: auto minmax(0, 1fr) auto;
@@ -888,7 +894,8 @@
       .sd-touch-mode .sd-touch { gap: 6px; }
       .sd-touch-mode .sd-touch-btn.sd-touch-pause,
       .sd-touch-mode .sd-touch-btn.sd-touch-nuke,
-      .sd-touch-mode .sd-touch-btn.sd-touch-missile { min-height: 38px; padding: 4px 8px; }
+      .sd-touch-mode .sd-touch-btn.sd-touch-missile,
+      .sd-touch-mode .sd-touch-btn.sd-touch-ray { min-height: 38px; padding: 4px 8px; }
       #shard-drift.sd-touch-mode { --sd-controls: 0px; --sd-hud: 46px; }
       .sd-touch-mode .sd-hud { padding-top: 4px; padding-bottom: 4px; }
     }
@@ -904,7 +911,7 @@
     }
     @media (max-width: 380px) {
       .sd-touch-left .sd-touch-btn, .sd-touch-right .sd-touch-btn { min-width: 60px; font-size: 0.82rem; }
-      .sd-touch-btn.sd-touch-nuke, .sd-touch-btn.sd-touch-missile, .sd-touch-btn.sd-touch-pause { min-width: 0; font-size: 0.72rem; }
+      .sd-touch-btn.sd-touch-nuke, .sd-touch-btn.sd-touch-missile, .sd-touch-btn.sd-touch-ray, .sd-touch-btn.sd-touch-pause { min-width: 0; font-size: 0.72rem; }
     }
 
     .sd-visually-hidden {
@@ -1002,22 +1009,23 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-18-hunterwrap",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-18-hunterwrap"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-18-deathray",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-18-deathray",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-18-deathray",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-18-deathray",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-18-deathray",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-18-deathray",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-18-deathray",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-18-deathray",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-18-deathray",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-18-deathray",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-18-deathray",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-18-deathray",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-18-deathray",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-18-deathray",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-18-deathray",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-18-deathray",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-18-deathray"
   }
 }
 </script>

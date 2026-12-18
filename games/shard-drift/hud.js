@@ -1,5 +1,5 @@
 /*
- * Shard Drift — the score bar and its action buttons (Nuke, Missile, Pause).
+ * Shard Drift — the score bar and its action buttons (Nuke, Missile, Ray, Pause).
  * update() reads the run and refreshes only what changed.
  */
 import { T } from './config.js';
@@ -23,6 +23,7 @@ export function createHud(root) {
   };
   var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
   var missileBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="missile"]'));
+  var rayBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="deathray"]'));
   var pauseBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="pause"]'));
   var pauseBtn = {
     set textContent(v) { pauseBtns.forEach(function (b) { b.textContent = v; }); },
@@ -87,6 +88,17 @@ export function createHud(root) {
       });
     }
     root.classList.toggle('sd-has-missiles', missiles > 0);
+    var rays = run && run.ship.alive ? run.ship.deathRays : 0;
+    var canRay = mode === 'playing' && rays > 0 && !run.ship.ray;
+    if (hudCache.canRay !== canRay || hudCache.rayLabel !== rays) {
+      hudCache.canRay = canRay;
+      hudCache.rayLabel = rays;
+      rayBtns.forEach(function (b) {
+        b.disabled = !canRay;
+        b.textContent = rays > 0 ? 'Ray ×' + rays : 'Ray';
+      });
+    }
+    root.classList.toggle('sd-has-rays', rays > 0);
     var shielded = !!(run && run.ship.alive && run.ship.shield);
     setHud('shield', hud.shield, shielded ? 'ON' : '–');
     root.classList.toggle('sd-has-shield', shielded);
