@@ -72,6 +72,7 @@ export const SHIP_SCALE = 1.35; // ship artwork scale (hitbox is TUNING.ship.hit
 
 export const STORAGE_KEYS = {
   best: 'shardDrift.best', muted: 'shardDrift.muted', music: 'shardDrift.titleMusic',
+  ship: 'shardDrift.ship',          // chosen player ship design (ships.js)
   player: 'shardDrift.playerId',     // random id for the global leaderboard
   pilot: 'shardDrift.pilotName',     // pilot name the leaderboard assigned
   pending: 'shardDrift.boardPending' // best score not yet sent (offline)

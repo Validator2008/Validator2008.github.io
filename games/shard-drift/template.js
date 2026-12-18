@@ -52,6 +52,8 @@ export const TEMPLATE =
         '<div class="sd-card">' +
           '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
           '<canvas class="sd-hero" aria-hidden="true"></canvas>' +
+          '<p class="sd-picker-label" id="sd-picker-ready">Choose your ship</p>' +
+          '<div class="sd-ship-picker" role="radiogroup" aria-labelledby="sd-picker-ready" data-ship-picker></div>' +
           '<div class="sd-guide">' +
             '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
             '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
@@ -93,6 +95,8 @@ export const TEMPLATE =
             '<div><dt>Personal best</dt><dd data-text="best">0</dd></div>' +
             '<div><dt>Reached wave</dt><dd data-text="wave">1</dd></div>' +
           '</dl>' +
+          '<p class="sd-picker-label" id="sd-picker-over">Ship for the next run</p>' +
+          '<div class="sd-ship-picker" role="radiogroup" aria-labelledby="sd-picker-over" data-ship-picker></div>' +
           '<button type="button" class="sd-btn sd-primary" data-action="play">Play again</button>' +
           '<section class="sd-board" data-board aria-labelledby="sd-board-title" hidden>' +
             '<h3 class="sd-board-title" id="sd-board-title">Global leaderboard</h3>' +

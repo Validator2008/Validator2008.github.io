@@ -31,6 +31,7 @@ import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState } from './nuke.js';
 import { createSky } from './sky.js';
 import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintTractorBeam } from './aliens.js';
+import { SHIP_ORDER, DEFAULT_SHIP, shipDesign, paintPlayerShip, paintMissile } from './ships.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
 export function mount(root) {
@@ -67,6 +68,9 @@ export function mount(root) {
   // State.
   var best = parseInt(storage.get(STORAGE_KEYS.best), 10) || 0;
   var muted = storage.get(STORAGE_KEYS.muted) === '1';
+  // The pilot's ship design: picked on the title or game-over screen only,
+  // so it can't change during a run (see the ship picker).
+  var shipId = SHIP_ORDER.indexOf(storage.get(STORAGE_KEYS.ship)) >= 0 ? storage.get(STORAGE_KEYS.ship) : DEFAULT_SHIP;
   var audio = createAudio(muted);
   // Title music preference (on unless the player turned it off). Browsers
   // only allow sound after a user gesture, so it starts on the first click,
@@ -406,6 +410,82 @@ export function mount(root) {
       }
     });
   });
+
+  // ── Ship picker ────────────────────────────────────────────────────────
+  // Four tiles on the title and game-over screens, each an animated ship.
+  // A radio group: arrows move the choice, Tab leaves it. The choice is
+  // saved and used from the next Play; there is no picker during a run.
+  var pickerTiles = [];
+  root.querySelectorAll('[data-ship-picker]').forEach(function (group) {
+    SHIP_ORDER.forEach(function (id) {
+      var d = shipDesign(id);
+      var tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'sd-ship-tile';
+      tile.setAttribute('role', 'radio');
+      tile.setAttribute('data-ship', id);
+      tile.setAttribute('aria-label', d.name + ', ' + d.role.toLowerCase());
+      tile.innerHTML = '<canvas class="sd-ship-canvas" aria-hidden="true"></canvas>' +
+        '<span class="sd-ship-name">' + d.name + '</span><span class="sd-ship-role">' + d.role + '</span>';
+      on(tile, 'click', function () { selectShip(id); });
+      on(tile, 'keydown', function (e) {
+        var step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        var next = SHIP_ORDER[(SHIP_ORDER.indexOf(shipId) + step + SHIP_ORDER.length) % SHIP_ORDER.length];
+        selectShip(next);
+        group.querySelector('[data-ship="' + next + '"]').focus();
+      });
+      group.appendChild(tile);
+      pickerTiles.push({ id: id, el: tile, canvas: tile.querySelector('canvas'), seed: Math.random() * 100 });
+    });
+  });
+  function selectShip(id) {
+    if (mode === 'playing' || mode === 'paused') return; // locked for the run
+    shipId = id;
+    storage.set(STORAGE_KEYS.ship, id);
+    syncPicker();
+  }
+  function syncPicker() {
+    pickerTiles.forEach(function (p) {
+      var chosen = p.id === shipId;
+      p.el.setAttribute('aria-checked', chosen ? 'true' : 'false');
+      p.el.tabIndex = chosen ? 0 : -1;
+      p.el.classList.toggle('is-selected', chosen);
+    });
+  }
+  syncPicker();
+
+  // Each tile: the ship at an angle, engines lit, nav lights and seams
+  // animated, both missiles aboard; the selected one also shows its gun hot.
+  function drawPicker(now) {
+    var t = now / 1000, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (var i = 0; i < pickerTiles.length; i++) {
+      var p = pickerTiles[i], cv = p.canvas;
+      if (!cv.offsetParent) continue;                       // overlay hidden
+      var w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) continue;
+      var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+      if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+      var g = cv.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      for (var k = 0; k < 14; k++) {
+        var sx = ((k * 37.1 + p.seed * 9) % w + (reducedMotion ? 0 : (w - (t * 18 + k * 13) % w))) % w;
+        g.fillRect(sx, (k * 23.7 + p.seed * 5) % h, 1, 1);
+      }
+      var sel = p.id === shipId;
+      var ang = -0.3 + (reducedMotion ? 0 : Math.sin(t * 0.8 + p.seed) * 0.08);
+      g.save();
+      g.translate(w * 0.52, h * 0.5 + (reducedMotion ? 0 : Math.sin(t * 1.4 + p.seed) * 1.5));
+      g.rotate(ang);
+      var sc = Math.min(w / 46, h / 34);
+      g.scale(sc, sc);
+      paintPlayerShip(g, p.id, { thrusting: true, rapidFire: sel ? 1 : 0, missiles: 2 }, { t: t, rm: reducedMotion });
+      g.restore();
+    }
+  }
 
   // ── Rules panel ────────────────────────────────────────────────────────
   // A modal <dialog> that drops down over the page and shows README.md,
@@ -1040,12 +1120,12 @@ export function mount(root) {
     var s = run.ship;
     if (!s.alive || !s.thrusting) { exhaustCarry = 0; return; }
     exhaustCarry += FX.exhaustRate * (reducedMotion ? FX.reducedParticleScale : 1) * dt;
-    var cos = Math.cos(s.angle), sin = Math.sin(s.angle);
+    var cos = Math.cos(s.angle), sin = Math.sin(s.angle), d = shipDesign(shipId);
     while (exhaustCarry >= 1) {
       exhaustCarry -= 1;
-      for (var side = -1; side <= 1; side += 2) {
-        // Thruster nozzle in ship-local coords: (-15, ±5.5)
-        var lx = -15 * SHIP_SCALE, ly = side * 5.5 * SHIP_SCALE;
+      for (var e = 0; e < d.engines.length; e++) {
+        // Nozzle exit in ship-local coords, from the design.
+        var lx = d.engines[e][0] * SHIP_SCALE, ly = d.engines[e][1] * SHIP_SCALE;
         var x = s.x + lx * cos - ly * sin;
         var y = s.y + lx * sin + ly * cos;
         var spread = (Math.random() - 0.5) * 0.35;
@@ -1055,7 +1135,7 @@ export function mount(root) {
           vx: s.vx - Math.cos(s.angle + spread) * sp,
           vy: s.vy - Math.sin(s.angle + spread) * sp,
           life: 0.22, max: 0.22, size: 1.6, shard: false, exhaust: true,
-          rot: 0, spin: 0, color: COLORS.cyan, drag: 3
+          rot: 0, spin: 0, color: d.exhaust, drag: 3
         });
       }
     }
@@ -1220,6 +1300,7 @@ export function mount(root) {
     } else if (mode === 'over' || mode === 'ready') {
       updateEffects(dt); // let the last debris settle
     }
+    if (mode === 'ready' || mode === 'over') drawPicker(now);
     if (mode === 'ready') {
       drawHero(dt);
       audio.musicTick();
@@ -1291,9 +1372,9 @@ export function mount(root) {
     hero.exhaustAcc += dt * 40;
     while (hero.exhaustAcc >= 1) {
       hero.exhaustAcc -= 1;
-      var side = Math.random() < 0.5 ? -1 : 1;
+      var eng = shipDesign(shipId).engines, nz = eng[Math.floor(Math.random() * eng.length)];
       var c = Math.cos(ship.angle), s = Math.sin(ship.angle);
-      var lx = -15 * SHIP_SCALE * HERO_SHIP, ly = side * 5.5 * SHIP_SCALE * HERO_SHIP;
+      var lx = nz[0] * SHIP_SCALE * HERO_SHIP, ly = nz[1] * SHIP_SCALE * HERO_SHIP;
       hero.exhaust.push({ x: ship.x + lx * c - ly * s, y: ship.y + lx * s + ly * c,
         vx: -90 - Math.random() * 60, vy: (Math.random() - 0.5) * 20, life: 0.35 + Math.random() * 0.2, t: 0 });
     }
@@ -1364,7 +1445,7 @@ export function mount(root) {
     hero.exhaust.forEach(function (p) {
       var k = 1 - p.t / p.life;
       g.globalAlpha = k * 0.7;
-      g.fillStyle = COLORS.cyan;
+      g.fillStyle = shipDesign(shipId).exhaust;
       g.beginPath(); g.arc(p.x, p.y, 1 + k * 1.6, 0, Math.PI * 2); g.fill();
     });
     g.globalAlpha = 1;
@@ -1882,89 +1963,9 @@ export function mount(root) {
 
       ctx.rotate(s.angle);
       ctx.scale(SHIP_SCALE, SHIP_SCALE);
-
-      // Twin cyan thruster flames.
-      if (s.thrusting) {
-        var flick = reducedMotion ? 1 : 0.8 + Math.random() * 0.4;
-        for (var side = -1; side <= 1; side += 2) {
-          ctx.fillStyle = 'rgba(94, 240, 255, 0.35)';
-          ctx.beginPath();
-          ctx.moveTo(-14, side * 5.5 - 3);
-          ctx.lineTo(-14 - 16 * flick, side * 5.5);
-          ctx.lineTo(-14, side * 5.5 + 3);
-          ctx.fill();
-          ctx.fillStyle = '#e9fdff';
-          ctx.beginPath();
-          ctx.moveTo(-14, side * 5.5 - 1.5);
-          ctx.lineTo(-14 - 8 * flick, side * 5.5);
-          ctx.lineTo(-14, side * 5.5 + 1.5);
-          ctx.fill();
-        }
-      }
-
-      // Thruster pods.
-      for (side = -1; side <= 1; side += 2) {
-        ctx.fillStyle = COLORS.copperDark;
-        roundRect(-15, side * 5.5 - 3.2, 8, 6.4, 2);
-        ctx.fill();
-        ctx.fillStyle = COLORS.cyan;
-        ctx.fillRect(-15.5, side * 5.5 - 2, 1.8, 4);
-      }
-
-      // Homing missiles slung on the flanks: left (port) launches first.
-      var armed = s.missiles || 0;
-      if (armed >= 2) drawMissileBody(-1, -10.4, 0.62, false);
-      if (armed >= 1) drawMissileBody(-1, 10.4, 0.62, false);
-
-      // Salvage claws (forward prongs). They glow magenta while the gun is
-      // overclocked by rapid fire.
-      var overclocked = s.rapidFire > 0;
-      ctx.strokeStyle = overclocked ? COLORS.rapid : COLORS.copperLight;
-      if (overclocked) {
-        ctx.shadowColor = COLORS.rapid;
-        ctx.shadowBlur = reducedMotion ? 6 : 5 + 3 * Math.abs(Math.sin(t * Math.PI * 2));
-      }
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(9, -4); ctx.lineTo(16, -6.5); ctx.lineTo(18.5, -2.5);
-      ctx.moveTo(9, 4); ctx.lineTo(16, 6.5); ctx.lineTo(18.5, 2.5);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // Hull: blunt octagonal salvage body.
-      var hull = [[12, -3.5], [12, 3.5], [5, 8], [-8, 8], [-11, 4], [-11, -4], [-8, -8], [5, -8]];
-      ctx.beginPath();
-      ctx.moveTo(hull[0][0], hull[0][1]);
-      for (var i = 1; i < hull.length; i++) ctx.lineTo(hull[i][0], hull[i][1]);
-      ctx.closePath();
-      var g = ctx.createLinearGradient(0, -8, 0, 8);
-      g.addColorStop(0, COLORS.copperLight);
-      g.addColorStop(0.5, COLORS.copper);
-      g.addColorStop(1, COLORS.copperDark);
-      ctx.fillStyle = g;
-      ctx.fill();
-      ctx.strokeStyle = '#2a1408';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Panel seam + cockpit.
-      ctx.strokeStyle = 'rgba(60, 26, 8, 0.7)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(-8, 0); ctx.lineTo(-1, 0);
-      ctx.moveTo(-4, -8); ctx.lineTo(-4, 8);
-      ctx.stroke();
-      ctx.fillStyle = '#123a44';
-      ctx.beginPath();
-      ctx.ellipse(4.5, 0, 3.6, 2.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(94, 240, 255, 0.7)';
-      ctx.beginPath();
-      ctx.ellipse(5.4, -0.8, 1.4, 0.9, 0, 0, Math.PI * 2);
-      ctx.fill();
-
+      // The chosen design (ships.js): engines, gun glow under rapid fire,
+      // missiles on its hardpoints.
+      paintPlayerShip(ctx, shipId, s, { t: t, rm: reducedMotion });
       ctx.restore();
     });
   }
@@ -1972,42 +1973,7 @@ export function mount(root) {
   // A homing missile in the current frame, pointing along +x, centred at
   // (cx, cy). Length is about 22 × k.
   function drawMissileBody(cx, cy, k, flame) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(k, k);
-    if (flame) {
-      var fl = reducedMotion ? 1 : 0.75 + Math.random() * 0.5;
-      ctx.fillStyle = 'rgba(255, 179, 71, 0.55)';
-      ctx.beginPath();
-      ctx.moveTo(-10, -3); ctx.lineTo(-10 - 18 * fl, 0); ctx.lineTo(-10, 3);
-      ctx.fill();
-      ctx.fillStyle = '#fff4d6';
-      ctx.beginPath();
-      ctx.moveTo(-10, -1.6); ctx.lineTo(-10 - 9 * fl, 0); ctx.lineTo(-10, 1.6);
-      ctx.fill();
-    }
-    // Tail fins.
-    ctx.fillStyle = COLORS.missileNose;
-    ctx.beginPath();
-    ctx.moveTo(-6, -2.4); ctx.lineTo(-11, -5.5); ctx.lineTo(-10, -2.4);
-    ctx.moveTo(-6, 2.4); ctx.lineTo(-11, 5.5); ctx.lineTo(-10, 2.4);
-    ctx.fill();
-    // Body.
-    ctx.fillStyle = COLORS.missileBody;
-    ctx.strokeStyle = '#4a5160';
-    ctx.lineWidth = 0.9;
-    roundRect(-10, -2.4, 16, 4.8, 1.2);
-    ctx.fill();
-    ctx.stroke();
-    // Gold band and red nose cone.
-    ctx.fillStyle = COLORS.missile;
-    ctx.fillRect(-3, -2.4, 2.2, 4.8);
-    ctx.fillStyle = COLORS.missileNose;
-    ctx.beginPath();
-    ctx.moveTo(6, -2.4); ctx.quadraticCurveTo(11.5, -1.2, 12, 0); ctx.quadraticCurveTo(11.5, 1.2, 6, 2.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    paintMissile(ctx, cx, cy, k, flame, reducedMotion);
   }
 
   // Missile buoy: an open olive ammo crate with two missiles standing in

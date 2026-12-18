@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly a copper salvage ship through an endless mineral belt, breaking up drifting rocks, shooting down alien ships, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
+A single-player arcade game in the browser. You fly one of four copper-and-gunmetal fighters through an endless mineral belt, breaking up drifting rocks, shooting down alien ships, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
@@ -40,7 +40,18 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 ### Screens
 
-- **Ready:** the title, a short animation of your ship at work, a controls guide, **Play** and **Rules & guide**.
+- **Ready:** the title, a short animation of your ship at work, the ship picker, a controls guide, **Play** and **Rules & guide**.
+  - **Choose your ship:** four animated tiles, each showing a ship with its engines lit, nav lights blinking and both missiles aboard; the selected one also shows its gun glowing. Click or tap a tile, or use the arrow keys once a tile has focus. Your choice is remembered for next time, and the animation above the guide shows it. On small screens the tiles take that animation's place.
+
+    | Ship | Role | Look |
+    |---|---|---|
+    | **Talon** (default) | strike fighter | a swept copper arrowhead with a gunmetal spine, twin forward cannons, an angular canopy and red/green wingtip lights |
+    | **Wraith** | needle interceptor | a long copper needle on graphite delta wings with canards, serrated wing edges, pulsing cyan energy seams and a twin-rail gun |
+    | **Mantis** | heavy brawler | two heavy copper mandible arms with inward hooks and hazard chevrons round an armoured core, a red visor slit and a glowing energy-coil gun |
+    | **Corsair** | stealth raider | forward-swept dark wings with copper facets and wingtip gun pods, a faceted fuselage and orange afterburners |
+
+  - **Looks only:** all four fly, shoot and take hits exactly the same (same speed, guns and hit radius).
+  - **Fixed for the run:** the ship can only be picked here or on the Run over screen, before a new run. There's no picker while you play or pause.
   - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
   - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
   - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.16).
@@ -87,7 +98,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Leaving:** leaving full screen from the browser itself (`Esc`, or a swipe on a phone) also ends full view and pauses a run in progress, so the jump in layout costs you nothing. Leaving with the button or `F` doesn't pause.
 - **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
-- **Run over:** your final score, personal best and the wave you reached, plus **Play again** and the **global leaderboard** (see 2.16).
+- **Run over:** your final score, personal best and the wave you reached, the ship picker (for the next run), **Play again** and the **global leaderboard** (see 2.16).
 
 ### Tips
 
@@ -352,7 +363,7 @@ The Hunter doesn't fly past: it hunts you.
 - **Where it comes from:** a rapid-fire buoy, dropped by a destroyed alien (see 2.9).
 - **Effect:** an alien device overclocks your gun for **10 seconds**. The gun becomes automatic: holding Fire shoots a continuous stream at **5× the normal cap**, 30 shots a second instead of at most 6.
   - When it ends while you're still holding Fire, the stream stops. Press again to shoot normally.
-  - Shots work exactly as usual (same speed, range and damage) but glow magenta, and the ship's claws glow magenta while it lasts.
+  - Shots work exactly as usual (same speed, range and damage) but glow magenta, and the ship's gun glows magenta while it lasts.
   - The score bar shows the seconds left under **Rapid**. An overclock whine plays on pickup and a power-down when it ends.
 - **Picking up another while active:** the timer restarts at 10 seconds. It doesn't stack beyond that.
 - **Works alongside everything else:** you can have rapid fire, a shield and any number of nukes at the same time. A shield absorbing a hit doesn't end it.
@@ -413,6 +424,7 @@ games/shard-drift/
 ├── index.html         Page: site header/nav, CSS, import map, mount call
 ├── sim.js             Simulation core: all rules and tuning; no DOM, canvas or audio
 ├── game.js            Entry module: mount, input, modes, events, loop, rendering
+├── ships.js           Player ship designs: painters, engines, missile mounts, the missile painter
 ├── config.js          Shared constants: FX, COLORS, MATERIALS, SURFACES, storage keys
 ├── storage.js         localStorage wrapper with an in-memory fallback
 ├── audio.js           Every sound effect and the title music (Web Audio)
@@ -612,8 +624,9 @@ The design rests on a **strict split between rules and presentation**:
   - **Lighting:** each frame, the texture is drawn rotated with the rock. Then a light from the upper left, fixed on screen, is drawn over it: a warm highlight fading to a deep shadow on the far side. Iron, copper, uranium and obsidian also get a metallic or glassy glint. So the craters turn with the rock while the light stays put.
   - **Glowing rocks:** a material with `glow` in `SURFACES` also gets a self-lit layer, baked with the texture and added over the lighting (additive blending), so it shines on the shadow side too. Uranium uses the `ore` mode: the glow follows the light parts of the noise, leaving dark round inclusions. Obsidian uses `bolts`: branching lightning cracks. The layer breathes (uranium) or flickers in surges (obsidian), and an optional `aura` adds a faint halo outside the rim. Under reduced motion the glow holds steady.
   - **Diamonds** stay faceted crystals: a triangle fan with white seams, an inner refraction glow, the same fixed light (softer, since the crystal is translucent), fracture lines once chipped, and a glint.
-- **Ship:** vector art (copper hull, salvage claws, twin cyan thrusters), drawn at 1.35× scale. The hitbox is set separately in `TUNING.ship`.
-- **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's claws glow with a pulse under 3 Hz, held steady under reduced motion.
+- **Ship:** vector art from `ships.js`, drawn at 1.35× scale; the hitbox is set separately in `TUNING.ship`. Each design (`talon`, `wraith`, `mantis`, `corsair`) is a painter plus its engine exits (where exhaust particles start, also on the title animation), exhaust colour and two missile hardpoints. `paintPlayerShip(g, id, ship, { t, rm })` draws one at the origin, nose along +x; `paintMissile()` draws both the hardpoint missiles and those in flight. The choice is kept in `shipId` (saved under `shardDrift.ship`) and can only change while the title or Run over screen is up.
+  - **Picker:** a `role="radiogroup"` of tile buttons (`role="radio"`, roving `tabindex`, arrow keys). The tiles' canvases are drawn from the main animation loop while either screen is showing, at up to 2× pixel density.
+- **Rapid fire:** shots fired while it's active carry a `rapid` flag and are drawn magenta. The ship's gun (cannon tips, rails, coil or wingtip pods, by design) glows with a pulse under 3 Hz, held steady under reduced motion.
 - **Kinetic halo:** a faint dashed orbit, plus each remaining diamond drawn as a small faceted gem pointing along its direction of travel, with a short motion trail (no trail under reduced motion). Positions come from `Sim.haloPositions()`, so what you see is exactly what collides.
 - **Homing missiles:** one small missile shape (white body, orange band, red nose and fins) is used for both armed missiles under the ship's flanks and flying ones, which add a flickering flame. Boosting missiles shed flame and smoke particles. Each locked target gets one red crosshair that zooms in on lock and turns slowly (held still under reduced motion).
 - **Shield:** two jagged rings of arcs, redrawn with fresh random jitter every frame so they crackle. Under reduced motion they use a steady, gentler wobble instead. The rings are deliberately different from the smooth cyan ring that shows respawn invulnerability.

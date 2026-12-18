@@ -689,6 +689,58 @@
     .sd-board-score { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
     .sd-board-more { display: flex; margin: 10px auto 0; min-width: 0; }
 
+    /* Ship picker: four animated tiles (a radio group). */
+    .sd-picker-label {
+      margin: 0 0 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .sd-ship-picker {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      width: 100%;
+      max-width: 380px;
+      margin: 0 auto 14px;
+    }
+    /* Let the card shrink to the arena instead of to the tiles' canvases. */
+    .sd-overlay .sd-card:has(.sd-ship-picker) { min-width: 0; width: min(100%, 470px); }
+    .sd-ship-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      min-width: 0;
+      padding: 4px 3px 6px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: rgba(10, 14, 24, 0.72);
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+    }
+    .sd-ship-tile:hover { border-color: rgba(239, 166, 115, 0.55); transform: translateY(-1px); }
+    .sd-ship-tile:focus-visible { outline: 2px solid var(--sd-cyan, #5ef0ff); outline-offset: 2px; }
+    .sd-ship-tile.is-selected {
+      border-color: var(--sd-copper);
+      background: rgba(239, 166, 115, 0.10);
+      box-shadow: 0 0 0 1px var(--sd-copper), 0 0 14px rgba(239, 166, 115, 0.28);
+    }
+    .sd-ship-canvas { display: block; width: 100%; min-width: 0; height: auto; aspect-ratio: 4 / 3; }
+    .sd-ship-name { font-size: 0.82rem; font-weight: 700; line-height: 1.2; }
+    .sd-ship-tile.is-selected .sd-ship-name { color: var(--sd-copper); }
+    .sd-ship-role { font-size: 0.62rem; color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .sd-overlay[data-overlay="over"] .sd-ship-picker { margin-top: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      .sd-ship-tile { transition: none; }
+      .sd-ship-tile:hover { transform: none; }
+    }
+
     /* Title screen: global top 10 beside the title card (stacked below it on
        narrow arenas, where it shows the top 5). */
     .sd-overlay[data-overlay="ready"] { gap: 26px; justify-content: flex-start; }
@@ -742,6 +794,11 @@
     }
     @container (max-width: 520px) {
       .sd-hero { width: 260px; margin-bottom: 10px; }
+      /* Small arenas: the picker tiles take the flying ship's place. */
+      .sd-hero { display: none; }
+      .sd-ship-picker { gap: 4px; margin-bottom: 10px; }
+      .sd-ship-role { display: none; }
+      .sd-picker-label { margin-bottom: 4px; }
     }
     @container (max-width: 400px) {
       .sd-sub { display: none; }
@@ -945,21 +1002,22 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-17-proxsnd",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-17-proxsnd"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-18-ships",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-18-ships",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-18-ships",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-18-ships",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-18-ships",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-18-ships",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-18-ships",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-18-ships",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-18-ships",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-18-ships",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-18-ships",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-18-ships",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-18-ships",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-18-ships",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-18-ships",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-18-ships"
   }
 }
 </script>
