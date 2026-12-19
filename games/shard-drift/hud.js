@@ -19,8 +19,13 @@ export function createHud(root) {
     nukes: $('[data-hud="nukes"]'),
     shield: $('[data-hud="shield"]'),
     rapid: $('[data-hud="rapid"]'),
-    halo: $('[data-hud="halo"]')
+    halo: $('[data-hud="halo"]'),
+    powerWrap: $('[data-hud="power-wrap"]'),
+    powerName: $('[data-hud="power-name"]'),
+    power: $('[data-hud="power"]'),
+    powerBar: $('[data-hud="power-bar"]')
   };
+  var powerBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="power"]'));
   var nukeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="nuke"]'));
   var missileBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="missile"]'));
   var rayBtns = Array.prototype.slice.call(root.querySelectorAll('[data-action="deathray"]'));
@@ -99,6 +104,7 @@ export function createHud(root) {
       });
     }
     root.classList.toggle('sd-has-rays', rays > 0);
+    updatePower();
     var shielded = !!(run && run.ship.alive && run.ship.shield);
     setHud('shield', hud.shield, shielded ? 'ON' : '–');
     root.classList.toggle('sd-has-shield', shielded);
@@ -115,6 +121,49 @@ export function createHud(root) {
     if (mult > 1) {
       var remain = Math.max(0, 1 - run.streak.sinceKill / T.streak.window);
       hud.streakBar.style.transform = 'scaleX(' + remain.toFixed(3) + ')';
+    }
+  }
+
+  // The ship's super power: its name over the charge (or READY / the
+  // seconds left while it runs), a bar, and the Q button once charged.
+  // Hidden for a design without one.
+  function updatePower() {
+    var p = run && run.power;
+    var has = !!p;
+    if (hudCache.hasPower !== has) {
+      hudCache.hasPower = has;
+      powerBtns.forEach(function (b) { b.hidden = !has; }); // the meter is one of them
+    }
+    root.classList.toggle('sd-has-power', has);
+    if (!has) return;
+    var active = p.active > 0, ready = p.ready && !active;
+    var pct = Math.floor(p.charge);
+    setHud('powerName', hud.powerName, p.name.split(' ')[0]); // the full name is in its label
+    setHud('power', hud.power, active ? Math.ceil(p.active) + 's' : ready ? 'READY' : pct + '%');
+
+    var x = Math.min(1, p.charge / T.power.full).toFixed(3); // empty while it runs
+    if (hudCache.powerBar !== x) {
+      hudCache.powerBar = x;
+      hud.powerBar.style.transform = 'scaleX(' + x + ')';
+    }
+    root.classList.toggle('sd-power-ready', ready);
+    root.classList.toggle('sd-power-active', active);
+    var canUse = mode === 'playing' && ready && run.ship.alive;
+    var short = p.name.split(' ')[0];
+    var label = p.name + (active ? ', active' : ready ? ', ready: press Q' : ', charging, ' + pct + '%');
+    if (hudCache.canPower !== canUse || hudCache.powerLabel !== label) {
+      hudCache.canPower = canUse;
+      hudCache.powerLabel = label;
+      powerBtns.forEach(function (b) {
+        b.disabled = !canUse;
+        if (b === hud.powerWrap) {
+          b.setAttribute('aria-label', label);
+          b.title = p.name + ': ' + (ready ? 'ready, press Q or click' : 'charges as you fly');
+        } else {
+          b.textContent = short;
+          b.setAttribute('aria-label', 'Use ' + p.name);
+        }
+      });
     }
   }
 

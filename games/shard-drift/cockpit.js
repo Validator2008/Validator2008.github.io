@@ -152,9 +152,12 @@ export function predictShotTarget(run, T, wrapDelta) {
   var mx = s.x + cos * st.muzzleOffset, my = s.y + sin * st.muzzleOffset;
   var vx = cos * st.speed + s.vx * st.inheritVelocity, vy = sin * st.speed + s.vy * st.inheritVelocity;
   var best = null;
+  // Under Chrono Drive the world moves at its slowed pace.
+  var pw = run.power, pd = pw && pw.active > 0 && T.power ? T.power.designs[pw.design] : null;
+  var ws = pd && pd.worldScale != null ? pd.worldScale : 1;
   function test(kind, obj, ovx, ovy, R) {
     var qx = wrapDelta(obj.x - mx, W), qy = wrapDelta(obj.y - my, H);
-    var wx = ovx - vx, wy = ovy - vy;
+    var wx = ovx * ws - vx, wy = ovy * ws - vy;
     var ww = wx * wx + wy * wy;
     var t = ww > 0 ? clamp(-(qx * wx + qy * wy) / ww, 0, st.life) : 0;
     var cx = qx + wx * t, cy = qy + wy * t;
@@ -268,12 +271,14 @@ export function createCockpit(opts) {
     items.sort(function (a, b) { return b.d - a.d; });
     for (var i = 0; i < items.length; i++) drawItem(items[i], t, rm);
     if (run) drawInsideTints(run, scene);
+    if (run && scene.chrono > 0.01) drawChronoView(scene.chrono, run, t, rm);
     if (run && run.ship.alive && run.ship.ray && opts.ray) drawRayView(run, t, rm);
     drawCompass();
     if (run && run.ship.alive) drawGunsight(run, scene, t, rm);
     else if (!run) drawReticle('rgba(94, 240, 255, 0.45)');
     if (run) drawStatus(run, scene, t, rm);
     drawFrame();
+    if (run && run.power) drawPower(run.power, run.ship.alive, t, rm);
     if (run && run.alien && run.alien.behavior === 'stalk') drawThreatWarning(run.alien, t, rm);
     if (run && opts.proximity) drawProximity(opts.proximity(run), t, rm);
   }
@@ -1019,6 +1024,54 @@ export function createCockpit(opts) {
     g.font = '600 ' + small + 'px "JetBrains Mono", monospace';
     g.fillStyle = 'rgba(230, 236, 248, 0.7)';
     g.fillText(run.phase === 'playing' && run.lives > 0 ? 'Respawning…' : 'Run over', CW / 2, CH / 2 + big * 0.7);
+  }
+
+  // Chrono Drive from the cockpit: the view loses its colour under a cold
+  // cast, and a cyan frame breathes slowly at the edge.
+  function drawChronoView(a, run, t, rm) {
+    g.save();
+    g.globalCompositeOperation = 'saturation';
+    g.globalAlpha = 0.88 * a;
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, CW, CH);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    tint('rgba(8, 34, 52, ' + (0.28 * a).toFixed(3) + ')');
+    var pulse = rm ? 0.7 : 0.55 + 0.3 * Math.sin(t * Math.PI * 1.1);
+    edge('rgba(94, 240, 255, ' + (0.6 * a * pulse).toFixed(3) + ')', 3);
+    g.restore();
+  }
+
+  // The ship's power, bottom centre: its name and charge over a segmented
+  // bar; READY · Q glows once charged; the seconds left while it runs.
+  function drawPower(p, alive, t, rm) {
+    var ts = Math.min(textScale(), 1.6);
+    var bw = Math.round(150 * Math.min(ts, 1.3)), bh = Math.max(4, Math.round(4 * ts));
+    var x = Math.round(CW / 2 - bw / 2), y = CH - bh - Math.round(7 * ts);
+    var active = p.active > 0, ready = p.ready && !active;
+    var share = Math.min(1, p.charge / T.power.full);
+    var glow = ready ? (rm ? 1 : 0.7 + 0.3 * Math.sin(t * 5)) : 0;
+    g.save();
+    g.fillStyle = 'rgba(5, 10, 18, 0.6)';
+    g.fillRect(x - 1, y - 1, bw + 2, bh + 2);
+    g.fillStyle = ready ? 'rgba(94, 240, 255, ' + (0.75 + 0.25 * glow).toFixed(3) + ')' : 'rgba(94, 240, 255, 0.7)';
+    if (ready) { g.shadowColor = 'rgba(94, 240, 255, 0.9)'; g.shadowBlur = 8 * glow; }
+    g.fillRect(x, y, bw * share, bh);
+    g.shadowBlur = 0;
+    // Ten segments.
+    g.fillStyle = 'rgba(5, 10, 18, 0.7)';
+    for (var i = 1; i < 10; i++) g.fillRect(x + Math.round(bw * i / 10) - 0.5, y, 1, bh);
+    var small = Math.round(9 * ts);
+    g.font = '700 ' + small + 'px "JetBrains Mono", monospace';
+    g.textBaseline = 'bottom';
+    g.textAlign = 'left';
+    g.fillStyle = ready || active ? '#9ff6ff' : 'rgba(200, 236, 255, 0.75)';
+    g.fillText(p.name.toUpperCase(), x, y - 3);
+    g.textAlign = 'right';
+    var right = active ? 'ACTIVE ' + p.active.toFixed(1) + 'S' : ready ? (alive ? 'READY · Q' : 'READY') : Math.floor(p.charge) + '%';
+    if (ready) { g.shadowColor = 'rgba(94, 240, 255, 0.9)'; g.shadowBlur = 6 * glow; }
+    g.fillText(right, x + bw, y - 3);
+    g.restore();
   }
 
   function edge(color, w) {

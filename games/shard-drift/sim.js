@@ -317,6 +317,41 @@
       capBonus: 2000
     },
 
+    // Super powers: one per ship design, charged during play and set off
+    // with Q at 100%. Using it empties the meter, which starts filling again
+    // once the effect is over. A design without an entry here has none.
+    power: {
+      full: 100,              // % for a charged power
+      firstCharge: 50,        // % preloaded at the start of a run
+      passiveRate: 0.5,       // %/s while the ship flies: 100 s to the first, 200 s per cycle after
+      designs: {
+        // Wraith: Chrono Drive. The world slows to worldScale (rocks, aliens
+        // and their bolts, rock spin) while the ship, its shots, missiles and
+        // gun rate keep normal time. Collisions stay lethal.
+        wraith: {
+          id: 'chrono', name: 'Chrono Drive',
+          duration: 10,        // seconds of slowed time
+          worldScale: 0.25,
+          charge: {
+            fastShare: 0.8,       // flying above this share of ship.maxSpeed…
+            fastRate: 0.5,        // …adds this %/s on top of the passive rate
+            nearSpeedShare: 0.6,  // a near miss counts at this share of maxSpeed or faster
+            nearGap: 24,          // a pass with the hulls this close (gap between hit circles)…
+            nearMiss: 6,          // …adds this %
+            closeGap: 8,          // this close…
+            closeMiss: 12,        // …adds this % instead
+            clearGap: 32,         // the pass is over (and scored) once the gap opens past this
+            threadReach: 70,      // rocks within this gap of the ship form a gate…
+            threadGap: 80,        // …when their own surfaces are at most this far apart
+            thread: 10,           // % for flying through such a gate
+            threadCooldown: 2,    // seconds before the same pair scores again
+            killSpeedShare: 0.92, // destroying a rock at this share of maxSpeed or faster…
+            fastKill: 3           // …adds this %
+          }
+        }
+      }
+    },
+
     streak: {
       window: 2.0,          // seconds between destructions to keep a streak
       step: 1,              // multiplier increase per chained destruction
@@ -394,6 +429,8 @@
       bolts: [],             // alien bolts in flight
       repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
+      design: opts.ship || null, // the ship design flown (ships.js id)
+      power: makePower(opts.ship),
       events: []
     };
     state.ship = makeShip(W / 2, H / 2);
@@ -415,6 +452,167 @@
       deathRays: 0,           // death ray shots ready (0–deathRay.max)
       ray: null               // { phase: 'charge' | 'fire', t, angle, done } while in use
     };
+  }
+
+  // ── Super powers ──────────────────────────────────────────────────────────
+  function powerDef(design) {
+    var d = TUNING.power.designs;
+    return design && Object.prototype.hasOwnProperty.call(d, design) ? d[design] : null;
+  }
+
+  // The meter: charge 0–100, ready once full, active = seconds of effect left.
+  // near / pairs / gates are the Wraith's trackers (see chargeWraith).
+  function makePower(design) {
+    var def = powerDef(design);
+    if (!def) return null;
+    return {
+      id: def.id, name: def.name, design: design,
+      charge: TUNING.power.firstCharge, ready: false, active: 0, duration: def.duration,
+      near: {}, pairs: {}, gates: {}
+    };
+  }
+
+  function clearPowerTrackers(p) { p.near = {}; p.pairs = {}; p.gates = {}; }
+
+  // Adds charge; reason (with x, y) marks a reward the game shows.
+  function addCharge(state, amount, reason, x, y) {
+    var p = state.power, full = TUNING.power.full;
+    if (!p || p.active > 0 || !state.ship.alive || p.charge >= full) return;
+    p.charge = Math.min(full, p.charge + amount);
+    if (reason) state.events.push({ type: 'powerGain', reason: reason, amount: amount, x: x, y: y, charge: p.charge });
+    if (p.charge >= full && !p.ready) {
+      p.ready = true;
+      state.events.push({ type: 'powerReady', id: p.id, name: p.name });
+    }
+  }
+
+  // The world's clock under the active power: 1 normally, worldScale while
+  // Chrono Drive runs.
+  function worldScale(state) {
+    var p = state.power;
+    if (!p || !(p.active > 0)) return 1;
+    var def = powerDef(p.design);
+    return def && def.worldScale != null ? def.worldScale : 1;
+  }
+
+  function shipSpeed(s) { return Math.sqrt(s.vx * s.vx + s.vy * s.vy); }
+
+  // Q: sets off a charged power. Returns true if it started.
+  function activatePower(state) {
+    var p = state.power, s = state.ship;
+    if (!p || !p.ready || p.active > 0 || !s.alive || state.phase !== 'playing') return false;
+    p.charge = 0;
+    p.ready = false;
+    p.active = p.duration;
+    clearPowerTrackers(p);
+    state.events.push({ type: 'powerStart', id: p.id, name: p.name, duration: p.duration, x: s.x, y: s.y });
+    return true;
+  }
+
+  function endPower(state, reason) {
+    var p = state.power, s = state.ship;
+    if (!p || !(p.active > 0)) return;
+    p.active = 0;
+    state.events.push({ type: 'powerEnd', id: p.id, reason: reason, x: s.x, y: s.y });
+  }
+
+  // Runs the active effect's clock (in real time, not the slowed one).
+  function tickPower(state, dt) {
+    var p = state.power;
+    if (!p || !(p.active > 0)) return;
+    p.active = Math.max(0, p.active - dt);
+    if (p.active === 0) state.events.push({ type: 'powerEnd', id: p.id, reason: 'expired', x: state.ship.x, y: state.ship.y });
+  }
+
+  // After the step's collisions: passive charge, then the design's own.
+  function chargePower(state, dt) {
+    var p = state.power, s = state.ship;
+    if (!p || !s.alive) return;
+    if (p.active > 0) return;
+    addCharge(state, TUNING.power.passiveRate * dt);
+    var def = powerDef(p.design);
+    if (p.design === 'wraith') chargeWraith(state, def.charge, dt);
+  }
+
+  // Wraith: speed and precision. Fast flight, high-speed near misses (rocks,
+  // the alien, bolts), flying between two close rocks, and kills at top
+  // speed (see powerOnKill).
+  function chargeWraith(state, c, dt) {
+    var s = state.ship, p = state.power, max = TUNING.ship.maxSpeed, hr = TUNING.ship.hitRadius;
+    var speed = shipSpeed(s);
+    if (speed > c.fastShare * max) addCharge(state, c.fastRate * dt);
+    if (s.invulnerable > 0) { clearPowerTrackers(p); return; }
+    var fast = speed >= c.nearSpeedShare * max, seen = {}, gateRocks = [], awards = [];
+    // A pass starts when the gap drops under nearGap and keeps its closest
+    // gap (and whether the ship was fast then); it scores when the gap opens
+    // past clearGap with the ship still in one piece.
+    function scored(key, x, y, r) {
+      var dx = wrapDelta(x - s.x, W), dy = wrapDelta(y - s.y, H);
+      var gap = Math.sqrt(dx * dx + dy * dy) - r - hr;
+      var tr = p.near[key];
+      if (gap < c.nearGap) {
+        if (!tr) tr = p.near[key] = { min: Infinity, fast: false };
+        if (gap < tr.min) { tr.min = gap; tr.fast = fast; }
+      } else if (tr && gap > c.clearGap) {
+        delete p.near[key];
+        if (tr.fast) awards.push(tr.min);
+      }
+      if (p.near[key]) seen[key] = true;
+      return { dx: dx, dy: dy, gap: gap };
+    }
+    var i;
+    for (i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (r.dead) continue;
+      var R = r.radius * TUNING.rocks.hitScale;
+      var res = scored('r' + r.id, r.x, r.y, R);
+      if (res.gap < c.threadReach) gateRocks.push({ id: r.id, dx: res.dx, dy: res.dy, R: R });
+    }
+    var al = state.alien;
+    if (al && alienOnScreen(al, al.hitRadius)) scored('a' + al.id, al.x, al.y, al.hitRadius);
+    for (i = 0; i < state.bolts.length; i++) {
+      var bo = state.bolts[i];
+      if (!bo.dead) scored('b' + bo.id, bo.x, bo.y, TUNING.alien.bolt.radius);
+    }
+    // Trackers whose object is gone (destroyed or left) score nothing.
+    for (var k in p.near) if (!seen[k]) delete p.near[k];
+    for (i = 0; i < awards.length; i++) {
+      var close = awards[i] < c.closeGap;
+      addCharge(state, close ? c.closeMiss : c.nearMiss, close ? 'closeMiss' : 'nearMiss', s.x, s.y);
+    }
+
+    // Gates: for each pair of close rocks with a ship-sized gap between
+    // them, which side of the line through their centres the ship is on.
+    // Crossing it within the gap is a pass between them.
+    var pairs = {};
+    for (i = 0; i < gateRocks.length; i++) {
+      for (var j = i + 1; j < gateRocks.length; j++) {
+        var A = gateRocks[i], B = gateRocks[j];
+        var ex = B.dx - A.dx, ey = B.dy - A.dy, L = Math.sqrt(ex * ex + ey * ey);
+        var surface = L - A.R - B.R;
+        if (L < 1e-6 || surface <= 0 || surface > c.threadGap) continue;
+        var along = (-A.dx * ex - A.dy * ey) / L;            // the ship's place along A→B
+        var side = ex * -A.dy - ey * -A.dx;                   // which side of the line
+        var inGap = along > A.R && along < L - B.R;
+        var key = A.id < B.id ? A.id + '-' + B.id : B.id + '-' + A.id;
+        var prev = p.pairs[key];
+        pairs[key] = { side: side, inGap: inGap };
+        if (prev && prev.side * side < 0 && (inGap || prev.inGap) && !(p.gates[key] > state.time)) {
+          p.gates[key] = state.time + c.threadCooldown;
+          addCharge(state, c.thread, 'thread', s.x, s.y);
+        }
+      }
+    }
+    p.pairs = pairs;
+    for (var g in p.gates) if (p.gates[g] <= state.time) delete p.gates[g];
+  }
+
+  // A rock destroyed for points: the Wraith's top-speed kill.
+  function powerOnKill(state, rock) {
+    var p = state.power, s = state.ship;
+    if (!p || p.design !== 'wraith' || !s.alive || p.active > 0) return;
+    var c = powerDef('wraith').charge;
+    if (shipSpeed(s) >= c.killSpeedShare * TUNING.ship.maxSpeed) addCharge(state, c.fastKill, 'fastKill', rock.x, rock.y);
   }
 
   function resetStreak(state) {
@@ -1746,7 +1944,9 @@
     var out = { level: -1, gap: Infinity, ttc: Infinity, kind: null };
     if (!s.alive) return out;
     out.level = 0;
+    var ws = worldScale(state); // Chrono Drive slows everything but the ship
     function check(kind, x, y, vx, vy, r) {
+      vx *= ws; vy *= ws;
       var dx = wrapDelta(x - s.x, W), dy = wrapDelta(y - s.y, H);
       var R = r + TUNING.ship.hitRadius;
       var dist = Math.sqrt(dx * dx + dy * dy), gap = dist - R;
@@ -1832,6 +2032,7 @@
       points: points, mult: mult, byShip: !awardPoints
     });
     if (rockUnits) addRepair(state, rockUnits, rock.x, rock.y);
+    if (awardPoints) powerOnKill(state, rock);
     var sc = TUNING.shield;
     if (rock.material === sc.dropMaterial && rock.size === sc.dropSize) {
       var sp = { id: state.nextId++, x: rock.x, y: rock.y, kind: pickWeighted(state.rng, sc.kinds) };
@@ -1980,6 +2181,8 @@
 
   function killShip(state) {
     var s = state.ship;
+    endPower(state, 'shipLost'); // the meter's charge is kept
+    if (state.power) clearPowerTrackers(state.power);
     s.alive = false;
     s.thrusting = false;
     if (s.halo) {
@@ -2077,6 +2280,9 @@
     state.time += dt;
     var cfg = TUNING;
     var s = state.ship;
+    // An active power's clock runs in real time; the world's may be slowed.
+    tickPower(state, dt);
+    var wdt = dt * worldScale(state);
 
     // Streak expiry.
     state.streak.sinceKill += dt;
@@ -2165,14 +2371,15 @@
     // Rocks.
     for (i = 0; i < state.rocks.length; i++) {
       var r = state.rocks[i];
-      r.x = wrapCoord(r.x + r.vx * dt, W);
-      r.y = wrapCoord(r.y + r.vy * dt, H);
-      r.rot += r.spin * dt;
+      r.x = wrapCoord(r.x + r.vx * wdt, W);
+      r.y = wrapCoord(r.y + r.vy * wdt, H);
+      r.rot += r.spin * wdt;
     }
 
     // Alien, its bolts and buoys.
-    updateAlien(state, dt);
-    updateBolts(state, dt);
+    // Alien and bolts on the world's clock (slowed under Chrono Drive).
+    updateAlien(state, wdt);
+    updateBolts(state, wdt);
     updateBuoys(state, dt);
 
     // Death ray (charging, or a beam sweeping everything in its line).
@@ -2263,6 +2470,10 @@
       hurtShip(state, 'alien');
     }
 
+    // Super power charge (after this step's hits, so a pass is only
+    // rewarded with the ship still in one piece).
+    chargePower(state, dt);
+
     // Buoy pickup, then shockwaves.
     pickUpBuoys(state);
     pickUpShields(state);
@@ -2343,6 +2554,9 @@
     launchMissile: launchMissile,
     fireDeathRay: fireDeathRay,
     rayGeometry: rayGeometry,
+    activatePower: activatePower,
+    powerDef: powerDef,
+    worldScale: worldScale,
     detonateBuoy: detonateBuoy,
     addRock: addRock,
     pickMaterial: pickMaterial,

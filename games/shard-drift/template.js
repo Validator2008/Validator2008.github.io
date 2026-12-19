@@ -21,6 +21,10 @@ export const TEMPLATE =
     '<div class="sd-stat sd-halo-stat"><span class="sd-label">Halo</span><span class="sd-val" data-hud="halo">–</span></div>' +
     '<div class="sd-stat sd-rapid-stat"><span class="sd-label">Rapid</span><span class="sd-val" data-hud="rapid">–</span></div>' +
     '<div class="sd-stat sd-nukes"><span class="sd-label">Nukes</span><span class="sd-val" data-hud="nukes">0</span></div>' +
+    '<button type="button" class="sd-stat sd-power-stat" data-hud="power-wrap" data-action="power" disabled hidden>' +
+      '<span class="sd-label" data-hud="power-name">Power</span><span class="sd-val" data-hud="power">0%</span>' +
+      '<span class="sd-power-bar"><span data-hud="power-bar"></span></span>' +
+    '</button>' +
     '<div class="sd-hud-actions">' +
       '<button type="button" class="sd-btn sd-btn-small sd-nuke-btn" data-action="nuke" aria-label="Use nuke (key 1)" disabled>Nuke</button>' +
       '<button type="button" class="sd-btn sd-btn-small sd-missile-btn" data-action="missile" aria-label="Launch homing missile (key 2)" disabled>Missile</button>' +
@@ -60,6 +64,7 @@ export const TEMPLATE =
             '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
             '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (tap)</div>' +
             '<div><span class="sd-keys"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></span> Nuke / Missile / Death Ray</div>' +
+            '<div><span class="sd-keys"><kbd>Q</kbd></span> Ship power, when charged <span class="sd-guide-power" data-guide-power></span></div>' +
             '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
           '</div>' +
           '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
@@ -116,6 +121,7 @@ export const TEMPLATE =
       '<button type="button" class="sd-touch-btn sd-touch-ray" data-action="deathray" aria-label="Fire death ray" disabled>Ray</button>' +
     '</div>' +
   '<div class="sd-touch sd-touch-right">' +
+      '<button type="button" class="sd-touch-btn sd-touch-power" data-action="power" aria-label="Use ship power" disabled hidden>Power</button>' +
       '<button type="button" class="sd-touch-btn" data-hold="thrust" tabindex="-1" aria-label="Thrust">Thrust</button>' +
       '<button type="button" class="sd-touch-btn sd-fire" data-hold="fire" tabindex="-1" aria-label="Fire">Fire</button>' +
     '</div>' +

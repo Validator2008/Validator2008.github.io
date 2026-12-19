@@ -317,6 +317,57 @@
       border-color: rgba(88, 184, 255, 0.7);
       color: #58b8ff;
     }
+    /* Ship power: name, charge and a bar; READY glows, and the Q button
+       lights up once charged. Hidden for a ship without a power. */
+    /* The meter is a button: click it (or press Q) once charged. */
+    .sd-power-stat {
+      min-width: 4.4em;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      font: inherit;
+      line-height: 1.2;
+      text-align: left;
+      color: inherit;
+      cursor: default;
+    }
+    .sd-power-stat:not(:disabled) { cursor: pointer; }
+    .sd-power-stat:focus-visible { outline: 2px solid var(--sd-cyan); outline-offset: 3px; border-radius: 3px; }
+    .sd-power-stat[hidden] { display: none; }
+    /* Room for the meter on one row: tighter gaps and stat widths. */
+    .sd-has-power .sd-hud { gap: 6px 10px; }
+    .sd-has-power .sd-stat:not(.sd-lives-stat):not(.sd-streak):not(.sd-power-stat) { min-width: 2.9em; }
+    .sd-power-stat .sd-val { color: #9fe8ff; }
+    .sd-power-bar {
+      display: block;
+      height: 3px;
+      margin-top: 3px;
+      border-radius: 2px;
+      background: rgba(94, 240, 255, 0.16);
+      overflow: hidden;
+    }
+    .sd-power-bar span {
+      display: block;
+      height: 100%;
+      background: var(--sd-cyan);
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 0.25s ease-out;
+    }
+    .sd-power-ready .sd-power-stat .sd-val { color: var(--sd-cyan); font-weight: 700; text-shadow: 0 0 8px rgba(94, 240, 255, 0.7); }
+    .sd-power-ready .sd-power-bar span { box-shadow: 0 0 8px var(--sd-cyan); animation: sd-power-pulse 1.1s ease-in-out infinite; }
+    .sd-power-active .sd-power-stat .sd-val { color: #e6fbff; font-weight: 700; }
+    .sd-power-flash .sd-power-stat { animation: sd-power-flash 0.9s ease-out; }
+    @keyframes sd-power-pulse { 50% { opacity: 0.55; } }
+    @keyframes sd-power-flash { 0%, 40% { text-shadow: 0 0 12px var(--sd-cyan); } 100% { text-shadow: none; } }
+    @media (prefers-reduced-motion: reduce) {
+      .sd-power-bar span { transition: none; }
+      .sd-power-ready .sd-power-bar span { animation: none; }
+      .sd-power-flash .sd-power-stat { animation-duration: 0.01s; }
+    }
+    .sd-touch-power[hidden] { display: none; }
+    .sd-guide-power { color: var(--muted); }
 
     .sd-play {
       display: grid;
@@ -843,6 +894,10 @@
     .sd-touch-mode .sd-touch { display: flex; }
     .sd-touch-left { grid-area: left; justify-self: start; }
     .sd-touch-right { grid-area: right; justify-self: end; }
+    /* The ship power sits over Thrust and Fire: a full-width strip on the
+       row in portrait, the top of the column in landscape. */
+    .sd-touch-mode .sd-touch.sd-touch-right { display: grid; grid-template-columns: auto auto; align-content: end; }
+    .sd-touch-right .sd-touch-power { grid-column: 1 / -1; }
     .sd-touch-btn {
       min-width: 78px;
       min-height: 66px;
@@ -869,12 +924,14 @@
     .sd-touch-mode .sd-touch.sd-touch-mid { display: flex; }
     .sd-touch-btn.sd-touch-nuke,
     .sd-touch-btn.sd-touch-missile,
-    .sd-touch-btn.sd-touch-ray { min-width: 64px; min-height: 40px; font-size: 0.78rem; white-space: nowrap; }
+    .sd-touch-btn.sd-touch-ray,
+    .sd-touch-btn.sd-touch-power { min-width: 64px; min-height: 40px; font-size: 0.78rem; white-space: nowrap; }
     .sd-touch-btn.sd-touch-pause { min-height: 40px; }
     .sd-touch-mid .sd-touch-btn { padding-left: 4px; padding-right: 4px; }
     .sd-touch-btn.sd-touch-nuke:not(:disabled) { border-color: #c6ff6b; color: #c6ff6b; background: rgba(198, 255, 107, 0.1); }
     .sd-touch-btn.sd-touch-missile:not(:disabled) { border-color: #ff8a2a; color: #ff8a2a; background: rgba(255, 138, 42, 0.1); }
     .sd-touch-btn.sd-touch-ray:not(:disabled) { border-color: #58b8ff; color: #58b8ff; background: rgba(88, 184, 255, 0.1); }
+    .sd-touch-btn.sd-touch-power:not(:disabled) { border-color: var(--sd-cyan); color: var(--sd-cyan); background: rgba(94, 240, 255, 0.12); }
     .sd-touch-btn:disabled { opacity: 0.4; }
     .sd-touch-mode .sd-play {
       grid-template-columns: auto minmax(0, 1fr) auto;
@@ -890,12 +947,14 @@
       }
       .sd-touch-mode .sd-touch-mid { align-self: start; }
       .sd-touch-mode .sd-touch { flex-direction: column; }
+      .sd-touch-mode .sd-touch.sd-touch-right { grid-template-columns: auto; align-content: start; }
       .sd-touch-mode .sd-touch-btn { min-width: 72px; min-height: 54px; }
       .sd-touch-mode .sd-touch { gap: 6px; }
       .sd-touch-mode .sd-touch-btn.sd-touch-pause,
       .sd-touch-mode .sd-touch-btn.sd-touch-nuke,
       .sd-touch-mode .sd-touch-btn.sd-touch-missile,
-      .sd-touch-mode .sd-touch-btn.sd-touch-ray { min-height: 38px; padding: 4px 8px; }
+      .sd-touch-mode .sd-touch-btn.sd-touch-ray,
+      .sd-touch-mode .sd-touch-btn.sd-touch-power { min-height: 38px; padding: 4px 8px; }
       #shard-drift.sd-touch-mode { --sd-controls: 0px; --sd-hud: 46px; }
       .sd-touch-mode .sd-hud { padding-top: 4px; padding-bottom: 4px; }
     }
@@ -911,7 +970,7 @@
     }
     @media (max-width: 380px) {
       .sd-touch-left .sd-touch-btn, .sd-touch-right .sd-touch-btn { min-width: 60px; font-size: 0.82rem; }
-      .sd-touch-btn.sd-touch-nuke, .sd-touch-btn.sd-touch-missile, .sd-touch-btn.sd-touch-ray, .sd-touch-btn.sd-touch-pause { min-width: 0; font-size: 0.72rem; }
+      .sd-touch-btn.sd-touch-nuke, .sd-touch-btn.sd-touch-missile, .sd-touch-btn.sd-touch-ray, .sd-touch-btn.sd-touch-power, .sd-touch-btn.sd-touch-pause { min-width: 0; font-size: 0.72rem; }
     }
 
     .sd-visually-hidden {
@@ -1009,23 +1068,23 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-18-booms",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-18-booms",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-18-booms",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-18-booms",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-18-booms",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-18-booms",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-18-booms",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-18-booms",
-    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-18-booms",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-18-booms",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-18-booms",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-18-booms",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-18-booms",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-18-booms",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-18-booms",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-18-booms",
-    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-18-booms"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-19-chrono",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-19-chrono",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-19-chrono",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-19-chrono",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-19-chrono",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-19-chrono",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-19-chrono",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-19-chrono",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-19-chrono",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-19-chrono",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-19-chrono",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-19-chrono",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-19-chrono",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-19-chrono",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-19-chrono",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-19-chrono",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-19-chrono"
   }
 }
 </script>

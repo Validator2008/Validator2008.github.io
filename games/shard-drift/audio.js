@@ -6,6 +6,10 @@
 export function createAudio(initiallyMuted) {
   var tractorVoice = null;
   var ctx = null, master = null, noiseBuf = null, thrustGain = null, alienGain = null, shieldGain = null;
+  // master: where every sound goes. It splits into a clean path and the
+  // time-warp path (Chrono Drive), which meet in out, the volume and mute.
+  // clear: straight to out, for the power's own sounds that must not warp.
+  var out = null, clear = null, warp = null;
   var muted = initiallyMuted;
   var VOLUME = 0.5;
 
@@ -86,9 +90,13 @@ export function createAudio(initiallyMuted) {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     try { ctx = new AC(); } catch (e) { ctx = null; return false; }
+    out = ctx.createGain();
+    out.gain.value = muted ? 0 : VOLUME;
+    out.connect(ctx.destination);
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : VOLUME;
-    master.connect(ctx.destination);
+    clear = ctx.createGain();
+    clear.connect(out);
+    warp = buildWarp();
 
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     var data = noiseBuf.getChannelData(0);
@@ -173,6 +181,149 @@ export function createAudio(initiallyMuted) {
     src.start(t0, Math.random() * 0.5);
     src.stop(t0 + decay + 0.05);
     return f;
+  }
+
+
+  // ── Super powers ───────────────────────────────────────────────────────
+  // Time warp: master feeds a clean path (dry) and a warped one (wet): a
+  // low-pass, soft distortion and a short smearing echo, so the world
+  // sounds deep, muffled and stretched. Chrono Drive cross-fades to it.
+  function buildWarp() {
+    var dry = ctx.createGain(), wet = ctx.createGain();
+    dry.gain.value = 1; wet.gain.value = 0;
+    master.connect(dry); dry.connect(out);
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 2.2;
+    var drive = ctx.createWaveShaper(), curve = new Float32Array(1024);
+    for (var i = 0; i < curve.length; i++) {
+      var x = i / (curve.length - 1) * 2 - 1;
+      curve[i] = Math.tanh(3.2 * x) / Math.tanh(3.2);
+    }
+    drive.curve = curve;
+    var pre = ctx.createGain(); pre.gain.value = 1.0;
+    var post = ctx.createGain(); post.gain.value = 0.3;
+    var delay = ctx.createDelay(1), fb = ctx.createGain(), dlp = ctx.createBiquadFilter();
+    delay.delayTime.value = 0.13; fb.gain.value = 0.36;
+    dlp.type = 'lowpass'; dlp.frequency.value = 420;
+    master.connect(pre); pre.connect(lp); lp.connect(drive); drive.connect(post); post.connect(wet);
+    post.connect(delay); delay.connect(dlp); dlp.connect(fb); fb.connect(delay); dlp.connect(wet);
+    wet.connect(out);
+    return { dry: dry, wet: wet, lp: lp };
+  }
+  var chronoNodes = [];
+  function chronoStop() {
+    var now = ctx ? ctx.currentTime : 0;
+    chronoNodes.forEach(function (n) { try { n.stop(now); } catch (e) { /* not started */ } });
+    chronoNodes = [];
+    if (warp && ctx) {
+      var t = ctx.currentTime;
+      [warp.dry, warp.wet].forEach(function (g) { g.gain.cancelScheduledValues(t); });
+      warp.dry.gain.setValueAtTime(1, t);
+      warp.wet.gain.setValueAtTime(0, t);
+    }
+  }
+  function warpTo(on, t, time) {
+    var d = warp.dry.gain, w = warp.wet.gain;
+    d.cancelScheduledValues(t); w.cancelScheduledValues(t);
+    d.setValueAtTime(d.value, t); w.setValueAtTime(w.value, t);
+    d.linearRampToValueAtTime(on ? 0.06 : 1, t + time);
+    w.linearRampToValueAtTime(on ? 1 : 0, t + time);
+    if (on) {
+      warp.lp.frequency.cancelScheduledValues(t);
+      warp.lp.frequency.setValueAtTime(2400, t);
+      warp.lp.frequency.exponentialRampToValueAtTime(520, t + time * 1.6);
+    }
+  }
+  // A tone on the clear path.
+  function clearTone(t0, type, f0, f1, peak, attack, decay, cutoff) {
+    var o = ctx.createOscillator(), g = ctx.createGain(), dest = g;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + attack + decay);
+    env(g, t0, peak, attack, decay);
+    if (cutoff) {
+      var f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = cutoff;
+      o.connect(f); f.connect(g);
+    } else o.connect(g);
+    dest.connect(clear);
+    o.start(t0); o.stop(t0 + attack + decay + 0.05);
+    return o;
+  }
+  function clearNoise(t0, buf, type, f0, f1, q, peak, attack, decay) {
+    var src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; src.loop = true;
+    f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t0 + attack + decay);
+    env(g, t0, peak, attack, decay);
+    src.connect(f); f.connect(g); g.connect(clear);
+    src.start(t0, Math.random() * 0.5); src.stop(t0 + attack + decay + 0.05);
+    return src;
+  }
+  function lowBuf() { return brownBuf || noiseBuf; }
+
+  // Chrono Drive. Start: time drops away (a falling sweep and a sub thud),
+  // the world warps, a deep two-saw drone breathes under it and a slow
+  // clock ticks. End: the warp snaps off with a sonic boom (a double crack,
+  // as a real one has, over a heavy low body).
+  function chronoStartSound(duration) {
+    var t = ctx.currentTime;
+    ensureBoom();
+    warpTo(true, t, 0.35);
+    clearTone(t, 'sine', 980, 55, 0.22, 0.01, 0.7);
+    clearTone(t, 'triangle', 1960, 110, 0.06, 0.01, 0.6);
+    clearNoise(t, noiseBuf, 'bandpass', 5200, 260, 1.4, 0.18, 0.02, 0.7);
+    clearTone(t + 0.05, 'sine', 90, 34, 0.42, 0.01, 0.55);
+    // Drone for the whole effect.
+    var end = t + duration;
+    var lp = ctx.createBiquadFilter(), g = ctx.createGain(), trem = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 190; lp.Q.value = 3;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.11, t + 0.5);
+    g.gain.setValueAtTime(0.11, Math.max(t + 0.5, end - 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    lfo.frequency.value = 1.1; depth.gain.value = 0.35; trem.gain.value = 0.65;
+    lfo.connect(depth); depth.connect(trem.gain);
+    [36, 36.6, 54.2].forEach(function (f, i) {
+      var o = ctx.createOscillator();
+      o.type = i < 2 ? 'sawtooth' : 'sine';
+      o.frequency.value = f;
+      o.connect(lp);
+      o.start(t); o.stop(end + 0.1);
+      chronoNodes.push(o);
+    });
+    lp.connect(trem); trem.connect(g); g.connect(clear);
+    lfo.start(t); lfo.stop(end + 0.1); chronoNodes.push(lfo);
+    // Tick… tock, twice a second, deep and woody.
+    for (var k = 1, tt = t + 0.5; tt < end - 0.15; k++, tt += 0.5) {
+      chronoNodes.push(clearTone(tt, 'triangle', k % 2 ? 520 : 390, k % 2 ? 470 : 350, 0.07, 0.002, 0.09, 1400));
+    }
+  }
+  function sonicBoom() {
+    var t = ctx.currentTime;
+    ensureBoom();
+    warpTo(false, t, 0.06);
+    // N-wave: two sharp cracks ~0.1 s apart.
+    [0, 0.1].forEach(function (d, i) {
+      clearNoise(t + d, noiseBuf, 'highpass', 1500, 900, 0.7, i ? 0.42 : 0.55, 0.002, 0.14);
+      clearNoise(t + d, noiseBuf, 'bandpass', 2600, 1200, 0.9, 0.22, 0.002, 0.08);
+    });
+    // Heavy body and sub.
+    clearNoise(t, lowBuf(), 'lowpass', 900, 70, 0.8, 0.95, 0.006, 1.2);
+    clearTone(t, 'sine', 78, 30, 0.6, 0.006, 0.9);
+    clearTone(t + 0.1, 'sine', 62, 28, 0.4, 0.006, 0.8);
+    // A bright release: time snapping back.
+    clearTone(t + 0.02, 'sine', 180, 1400, 0.07, 0.01, 0.35);
+  }
+  // Charged: a glassy rising chime, then the voice names the power.
+  function powerReadySound(name) {
+    var t = ctx.currentTime;
+    [659.25, 987.77, 1318.5, 1975.5].forEach(function (f, i) {
+      clearTone(t + i * 0.07, 'sine', f, f, 0.11, 0.004, 0.5);
+      clearTone(t + i * 0.07, 'triangle', f * 2, f * 2, 0.025, 0.004, 0.3);
+    });
+    setTimeout(function () { speak(name + ' ready.'); }, 420);
   }
 
   // ── Title music ─────────────────────────────────────────────────────
@@ -1153,6 +1304,27 @@ export function createAudio(initiallyMuted) {
       rayFireSound(dur, fresh !== false);
     },
     rayStop: rayStop,
+    // Super powers.
+    powerReady: function (name) {
+      if (!live()) return;
+      powerReadySound(name);
+    },
+    chronoStart: function (duration) {
+      chronoStop();
+      if (!live() || !warp) return;
+      chronoStartSound(duration);
+    },
+    // The effect is over: a sonic boom, or (boom false, e.g. the ship was
+    // lost) just a quick return to normal.
+    chronoEnd: function (boom) {
+      var now = ctx ? ctx.currentTime : 0;
+      chronoNodes.forEach(function (n) { try { n.stop(now); } catch (e) { /* not started */ } });
+      chronoNodes = [];
+      if (!ctx || !warp) return;
+      if (boom && live()) sonicBoom();
+      else warpTo(false, ctx.currentTime, 0.15);
+    },
+    chronoStop: chronoStop,
     // The beam burning through something: a short sizzle.
     rayHit: function () {
       if (!live()) return;
@@ -1188,7 +1360,8 @@ export function createAudio(initiallyMuted) {
     setMuted: function (m) {
       muted = m;
       if (m) stopSpeech();
-      if (master) master.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
+      if (m) chronoStop();
+      if (out) out.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
     },
     suspend: function () {
       stopSpeech();
@@ -1197,10 +1370,11 @@ export function createAudio(initiallyMuted) {
     close: function () {
       stopSpeech();
       rayStop();
+      chronoStop();
       if (ctx) {
         try { ctx.close(); } catch (e) { /* already closed */ }
       }
-      ctx = null; master = null; thrustGain = null; alienGain = null; shieldGain = null;
+      ctx = null; master = null; out = null; clear = null; warp = null; thrustGain = null; alienGain = null; shieldGain = null;
       boomBus = null; softClip = null; brownBuf = null; impactTimes = [];
       music = null;
     }

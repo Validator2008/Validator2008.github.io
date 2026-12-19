@@ -110,6 +110,12 @@ export function mount(root) {
   var blastFx = [];          // buoy blasts drawn as fireballs (nuke.js); each has .st, this frame's state
   var nukeFx = null;
   var exhaustCarry = 0;
+  // Chrono Drive's look: amt eases 0–1 with the effect (desaturation, star
+  // streaks), ghosts are the afterimages behind the ship, rings the pulses
+  // at its start ('in', closing on the ship) and end ('boom').
+  var chrono = { amt: 0, ghosts: [], ghostCarry: 0, rings: [] };
+  var ghostSprites = {};     // shipId → cyan silhouette canvas
+  var POWER_GAINS = { nearMiss: 'NEAR MISS', closeMiss: 'CLOSE CALL', thread: 'THREADED', fastKill: 'TOP SPEED' };
   var stars = FX.stars.map(function (layer) {
     var list = [];
     for (var i = 0; i < layer.count; i++) {
@@ -305,6 +311,11 @@ export function mount(root) {
       if (!e.repeat) triggerDeathRay();
       return;
     }
+    if (mode === 'playing' && (e.code === 'KeyQ' || e.key === 'q' || e.key === 'Q')) {
+      e.preventDefault();
+      if (!e.repeat) triggerPower();
+      return;
+    }
     if (mode !== 'playing') {
       // A key still held (auto-repeating) from play must not activate the
       // overlay button that just received focus.
@@ -418,6 +429,10 @@ export function mount(root) {
           triggerDeathRay();
           if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
           break;
+        case 'power':
+          triggerPower();
+          if (mode === 'playing' && !root.classList.contains('sd-touch-mode')) arena.focus({ preventScroll: true });
+          break;
       }
     });
   });
@@ -463,6 +478,11 @@ export function mount(root) {
       p.el.setAttribute('aria-checked', chosen ? 'true' : 'false');
       p.el.tabIndex = chosen ? 0 : -1;
       p.el.classList.toggle('is-selected', chosen);
+    });
+    // The controls list names the chosen ship's power.
+    var pw = Sim.powerDef(shipId);
+    root.querySelectorAll('[data-guide-power]').forEach(function (el) {
+      el.textContent = '(' + shipDesign(shipId).name + ': ' + (pw ? pw.name : 'none yet') + ')';
     });
   }
   syncPicker();
@@ -626,7 +646,9 @@ export function mount(root) {
   function startRun() {
     audio.ensure(); // inside the click gesture
     audio.musicStop(0.8); // title music fades out as the run begins
-    run = Sim.createRun();
+    run = Sim.createRun({ ship: shipId });
+    audio.chronoStop();
+    chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0;
     particles.length = 0;
     popups.length = 0;
     rockShapes.clear();
@@ -685,6 +707,12 @@ export function mount(root) {
     if (Sim.fireDeathRay(run)) handleEvents(run.events.splice(0));
   }
 
+  // Q: the ship's super power, once charged.
+  function triggerPower() {
+    if (mode !== 'playing' || !run) return;
+    if (Sim.activatePower(run)) handleEvents(run.events.splice(0));
+  }
+
   // Restarts the ray's sound where it was (after a pause).
   function resumeRaySound() {
     var ray = run && run.ship.alive && run.ship.ray, dc = T.deathRay;
@@ -727,6 +755,7 @@ export function mount(root) {
   function gameOver() {
     mode = 'over';
     clearInputs();
+    audio.chronoStop();
     var isNewBest = run.score > best;
     saveBest();
     $('[data-text="final"]').textContent = run.score.toLocaleString();
@@ -1095,6 +1124,39 @@ export function mount(root) {
           banner = { text: 'Wave ' + e.wave, sub: e.rocks + ' large rocks', t: 0, max: FX.waveBannerTime };
           if (e.wave > 1) announce('Wave ' + e.wave + ' begins.');
           break;
+        case 'powerGain':
+          var gainWord = POWER_GAINS[e.reason];
+          if (gainWord) {
+            // A kill's reward sits under its points; the rest above the ship.
+            var gy = e.reason === 'fastKill' ? e.y + 26 : e.y - 34;
+            popups.push({ x: e.x, y: gy, t: 0, text: gainWord + ' +' + e.amount + '%', hot: true, color: COLORS.cyan });
+          }
+          break;
+        case 'powerReady':
+          audio.powerReady(e.name);
+          flashHud('sd-power-flash');
+          if (run.ship.alive) popups.push({ x: run.ship.x, y: run.ship.y - 40, t: 0, text: e.name.toUpperCase() + ' READY', hot: true, big: true, color: COLORS.cyan });
+          announce(e.name + ' ready. Press Q.');
+          break;
+        case 'powerStart':
+          if (e.id === 'chrono') {
+            audio.chronoStart(e.duration);
+            chrono.rings.push({ x: e.x, y: e.y, t: 0, kind: 'in' });
+            chrono.ghosts.length = 0;
+          }
+          announce(e.name + ' engaged.');
+          break;
+        case 'powerEnd':
+          if (e.id === 'chrono') {
+            var boom = e.reason === 'expired';
+            audio.chronoEnd(boom);
+            if (boom) {
+              chrono.rings.push({ x: e.x, y: e.y, t: 0, kind: 'boom' });
+              shake = Math.max(shake, 6);
+              sparks(e.x, e.y, 22, COLORS.cyan);
+            }
+          }
+          break;
         case 'gameOver':
           // handled after the step loop
           break;
@@ -1262,15 +1324,20 @@ export function mount(root) {
   }
 
   function updateEffects(dt) {
+    // Under Chrono Drive the world's debris drifts slowly too; the ship's
+    // own exhaust does not.
+    var wscale = run && mode === 'playing' ? Sim.worldScale(run) : 1;
+    updateChrono(dt);
     for (var i = particles.length - 1; i >= 0; i--) {
       var p = particles[i];
-      p.life -= dt;
+      var pdt = p.exhaust ? dt : dt * wscale;
+      p.life -= pdt;
       if (p.life <= 0) { particles.splice(i, 1); continue; }
-      var d = Math.exp(-p.drag * dt);
+      var d = Math.exp(-p.drag * pdt);
       p.vx *= d; p.vy *= d;
-      p.x = Sim.wrapCoord(p.x + p.vx * dt, W);
-      p.y = Sim.wrapCoord(p.y + p.vy * dt, H);
-      p.rot += p.spin * dt;
+      p.x = Sim.wrapCoord(p.x + p.vx * pdt, W);
+      p.y = Sim.wrapCoord(p.y + p.vy * pdt, H);
+      p.rot += p.spin * pdt;
     }
     for (i = popups.length - 1; i >= 0; i--) {
       popups[i].t += dt;
@@ -1306,6 +1373,35 @@ export function mount(root) {
     } else if (!run && !reducedMotion) {
       cam.x += 6 * dt; // gentle drift behind the ready screen
       cam.y += 2 * dt;
+    }
+  }
+
+  // Chrono Drive's look over time: the fade in and out, an afterimage
+  // dropped every ghostEvery seconds while the ship flies, and the rings.
+  var CHRONO_FX = { fadeIn: 0.25, fadeOut: 0.45, ghostEvery: 0.085, ghostLife: 0.5, maxGhosts: 6, inTime: 0.35, boomTime: 0.7 };
+  function chronoActive() {
+    return !!(run && run.power && run.power.id === 'chrono' && run.power.active > 0);
+  }
+  function updateChrono(dt) {
+    var on = chronoActive() && mode !== 'over';
+    chrono.amt = on ? Math.min(1, chrono.amt + dt / CHRONO_FX.fadeIn) : Math.max(0, chrono.amt - dt / CHRONO_FX.fadeOut);
+    var g = chrono.ghosts, i;
+    for (i = g.length - 1; i >= 0; i--) {
+      g[i].t += dt;
+      if (g[i].t >= CHRONO_FX.ghostLife) g.splice(i, 1);
+    }
+    if (on && run.ship.alive) {
+      chrono.ghostCarry += dt;
+      while (chrono.ghostCarry >= CHRONO_FX.ghostEvery) {
+        chrono.ghostCarry -= CHRONO_FX.ghostEvery;
+        g.push({ x: run.ship.x, y: run.ship.y, a: run.ship.angle, t: 0 });
+        if (g.length > CHRONO_FX.maxGhosts) g.shift();
+      }
+    } else chrono.ghostCarry = 0;
+    for (i = chrono.rings.length - 1; i >= 0; i--) {
+      var r = chrono.rings[i];
+      r.t += dt;
+      if (r.t >= (r.kind === 'in' ? CHRONO_FX.inTime : CHRONO_FX.boomTime)) chrono.rings.splice(i, 1);
     }
   }
 
@@ -1603,8 +1699,10 @@ export function mount(root) {
       drawClouds();
       if (run.alien) drawAlien(run.alien);
       drawBolts();
+      drawChronoWorld();
       drawShots();
       drawMissiles();
+      drawGhosts();
       if (run.ship.alive) {
         drawShip(run.ship);
         if (run.ship.halo) drawHalo(run.ship);
@@ -1612,6 +1710,7 @@ export function mount(root) {
       }
       drawMissileBooms();
       drawCrosshairs();
+      drawChronoRings();
     } else {
       for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
     }
@@ -1683,7 +1782,7 @@ export function mount(root) {
     cockpit.render({
       run: run, cam: cockpitCam, time: t, reducedMotion: reducedMotion, shake: shake,
       particles: particles, missileBooms: missileBooms, blastFx: blastFx, nukeFx: nukeFx,
-      decoRocks: decoRocks, haloPositions: Sim.haloPositions,
+      decoRocks: decoRocks, haloPositions: Sim.haloPositions, chrono: chrono.amt,
       sky: sky,
       nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
@@ -1698,6 +1797,7 @@ export function mount(root) {
     ctx.fillRect(0, 0, W, H);
 
     var t = performance.now() / 1000;
+    if (chrono.amt > 0.01) { drawStarStreaks(); sky.draw(ctx, t, reducedMotion, cam); return; }
     for (var l = 0; l < stars.length; l++) {
       var layer = stars[l], cfg = layer.cfg;
       var ox = reducedMotion ? 0 : cam.x * cfg.depth;
@@ -1713,6 +1813,138 @@ export function mount(root) {
     }
     ctx.globalAlpha = 1;
     sky.draw(ctx, t, reducedMotion, cam);
+  }
+
+  // Chrono Drive: the stars stretch into thin lines trailing back from the
+  // ship's motion (its heading when it barely moves), longer for nearer
+  // layers and at higher speed.
+  function drawStarStreaks() {
+    var s = run && run.ship, ux = 0, uy = -1, speed = 0;
+    if (s) {
+      speed = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+      if (speed > 40) { ux = s.vx / speed; uy = s.vy / speed; }
+      else { ux = Math.cos(s.angle); uy = Math.sin(s.angle); }
+    }
+    var k = chrono.amt * (0.55 + 0.45 * Math.min(1, speed / T.ship.maxSpeed)) * (reducedMotion ? 0.6 : 1);
+    ctx.strokeStyle = '#dfe8ff';
+    ctx.lineCap = 'round';
+    for (var l = 0; l < stars.length; l++) {
+      var layer = stars[l], cfg = layer.cfg;
+      var ox = reducedMotion ? 0 : cam.x * cfg.depth, oy = reducedMotion ? 0 : cam.y * cfg.depth;
+      var len = k * (10 + 1000 * cfg.depth);
+      ctx.globalAlpha = cfg.alpha * (0.85 - 0.25 * chrono.amt);
+      ctx.lineWidth = Math.max(0.6, cfg.size * (1 - 0.4 * chrono.amt));
+      ctx.beginPath();
+      for (var i = 0; i < layer.list.length; i++) {
+        var st = layer.list[i];
+        var x = Sim.wrapCoord(st.x - ox, W), y = Sim.wrapCoord(st.y - oy, H);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - ux * len, y - uy * len);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'butt';
+  }
+
+  // Chrono Drive: everything drawn so far (sky, debris, rocks, aliens,
+  // bolts) loses its colour, under a cold vignette. Shots, missiles and the
+  // ship come after, so they keep theirs.
+  function drawChronoWorld() {
+    var a = chrono.amt;
+    if (a <= 0.01) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.globalAlpha = 0.88 * a;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = a;
+    var v = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.72);
+    v.addColorStop(0, 'rgba(20, 60, 80, 0)');
+    v.addColorStop(1, 'rgba(6, 26, 40, 0.55)');
+    ctx.fillStyle = v;
+    ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.restore();
+  }
+
+  // The ship's silhouette in translucent cyan, drawn once per design.
+  function ghostSprite() {
+    var c = ghostSprites[shipId];
+    if (c) return c;
+    var px = 2, size = 64;
+    c = document.createElement('canvas');
+    c.width = c.height = size * px;
+    var g = c.getContext('2d');
+    g.setTransform(px * SHIP_SCALE, 0, 0, px * SHIP_SCALE, size * px / 2, size * px / 2);
+    paintPlayerShip(g, shipId, { thrusting: false, rapidFire: 0, missiles: 0 }, { t: 0, rm: true });
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(94, 240, 255, 0.82)';
+    g.fillRect(0, 0, c.width, c.height);
+    ghostSprites[shipId] = c;
+    return c;
+  }
+
+  // Afterimages: translucent cyan copies left behind, fading as they age.
+  function drawGhosts() {
+    var g = chrono.ghosts;
+    if (!g.length || !run.ship.alive) return;
+    var spr = ghostSprite(), half = 32;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < g.length; i++) {
+      var o = g[i], u = o.t / CHRONO_FX.ghostLife;
+      var alpha = 0.42 * (1 - u) * Math.max(0.3, chrono.amt);
+      // Skip the newest while it still sits on the ship.
+      var dx = Sim.wrapDelta(o.x - run.ship.x, W), dy = Sim.wrapDelta(o.y - run.ship.y, H);
+      if (dx * dx + dy * dy < 36) continue;
+      forWrapped(o.x, o.y, 40, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(o.a);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(spr, -half, -half, half * 2, half * 2);
+        ctx.restore();
+      });
+    }
+    ctx.restore();
+  }
+
+  // Start: a cyan ring closing in on the ship. End: the sonic boom, a
+  // bright shock ring racing out with a fainter one behind it.
+  function drawChronoRings() {
+    for (var i = 0; i < chrono.rings.length; i++) {
+      var r = chrono.rings[i];
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (r.kind === 'in') {
+        var u = r.t / CHRONO_FX.inTime, R = 150 * (1 - u) * (1 - u) + 20;
+        ctx.strokeStyle = 'rgba(94, 240, 255, ' + (0.85 * (0.3 + 0.7 * u)).toFixed(3) + ')';
+        ctx.lineWidth = 2 + 4 * u;
+        forWrapped(r.x, r.y, R + 6, function (x, y) {
+          ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke();
+        });
+      } else {
+        var b = r.t / CHRONO_FX.boomTime, e = 1 - (1 - b) * (1 - b) * (1 - b);
+        forWrapped(r.x, r.y, 18 + 300 * e + 8, function (x, y) {
+          [[1, 0.9, 7], [0.72, 0.45, 3]].forEach(function (L) {
+            var RR = 18 + 300 * e * L[0];
+            ctx.strokeStyle = 'rgba(220, 250, 255, ' + (L[1] * (1 - b)).toFixed(3) + ')';
+            ctx.lineWidth = L[2] * (1 - b) + 1;
+            ctx.beginPath(); ctx.arc(x, y, RR, 0, Math.PI * 2); ctx.stroke();
+          });
+          if (b < 0.25) {
+            var fl = ctx.createRadialGradient(x, y, 0, x, y, 90);
+            fl.addColorStop(0, 'rgba(255, 255, 255, ' + (0.7 * (1 - b / 0.25)).toFixed(3) + ')');
+            fl.addColorStop(1, 'rgba(94, 240, 255, 0)');
+            ctx.fillStyle = fl;
+            ctx.fillRect(x - 90, y - 90, 180, 180);
+          }
+        });
+      }
+      ctx.restore();
+    }
   }
 
   function getRockShape(rock) {

@@ -32,6 +32,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 | Use a nuke | `1` | **Nuke** button (also in the score bar on desktop) |
 | Launch a homing missile | `2` | **Missile** button (also in the score bar on desktop) |
 | Fire the death ray | `3` | **Ray** button (also in the score bar on desktop) |
+| Use your ship's power, once charged | `Q` | the power's button above **Thrust** and **Fire** (for the Wraith, **Chrono**); on desktop you can also click its meter in the score bar |
 | Pause / resume | `Esc` | **Pause** |
 | Switch all sound off / on | `M` | **Silent** (top-right corner of the arena) |
 | Full view on / off | `F` | **⛶** (top-left corner of the arena) |
@@ -51,11 +52,12 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
     | **Mantis** | heavy brawler | two heavy copper mandible arms with inward hooks and hazard chevrons round an armoured core, a red visor slit and a glowing energy-coil gun |
     | **Corsair** | stealth raider | forward-swept dark wings with copper facets and wingtip gun pods, a faceted fuselage and orange afterburners |
 
-  - **Looks only:** all four fly, shoot and take hits exactly the same (same speed, guns and hit radius).
+  - **Same flight and guns:** all four fly, shoot and take hits exactly the same (same speed, guns and hit radius).
+  - **Ship powers:** each design is getting a super power of its own, charged in play and used with `Q` (see 2.16). The **Wraith** has the first, **Chrono Drive**. The other ships don't have one yet. The controls guide names the chosen ship's power.
   - **Fixed for the run:** the ship can only be picked here or on the Run over screen, before a new run. There's no picker while you play or pause.
   - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
   - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
-  - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.17).
+  - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.18).
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
 - **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes. The **Nuke**, **Missile** and **Ray** buttons show how many you have, and the missiles you're carrying are also drawn on your ship's sides.
 - **Cockpit view:** the strip under the arena is a live view from your ship's cockpit, looking along the nose.
@@ -99,7 +101,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Leaving:** leaving full screen from the browser itself (`Esc`, or a swipe on a phone) also ends full view and pauses a run in progress, so the jump in layout costs you nothing. Leaving with the button or `F` doesn't pause.
 - **Silent:** during a run, the **Silent** button in the arena's top-right corner (or `M`) switches off every sound, music included. Press it again to bring sound back. It turns red with a crossed-out speaker while sound is off. It's the same setting as **Mute** on the pause screen, and it's remembered.
 - **Paused:** **Resume** and **Mute**. The game also pauses by itself when the tab is hidden or the window loses focus, and it always waits for you to resume.
-- **Run over:** your final score, personal best and the wave you reached, the ship picker (for the next run), **Play again** and the **global leaderboard** (see 2.17).
+- **Run over:** your final score, personal best and the wave you reached, the ship picker (for the next run), **Play again** and the **global leaderboard** (see 2.18).
 
 ### Tips
 
@@ -422,12 +424,50 @@ The Hunter doesn't fly past: it hunts you.
 - **Cockpit view:** while charging, blue electricity crackles in from the edges of the view and draws in to the centre; while firing, the beam runs straight ahead to the vanishing point and the view glows blue.
 - **Reduced motion:** the arcs hold still, the beam doesn't flicker, and the arena flash is much fainter.
 
-### 2.16 Personal best and settings
+### 2.16 Ship powers
+
+Each ship design has its own super power. It charges while you play, and once it's full you set it off with `Q`. So far only the **Wraith** has one: **Chrono Drive**. The other ships have no meter yet.
+
+- **The meter:** in the score bar, the power's name over its charge and a cyan bar. In the cockpit view, the same bar sits bottom centre in ten segments with the full name.
+- **Start:** each run starts with the meter **half full (50%)**.
+- **Passive charge:** while your ship flies, it gains **0.5% a second**. On its own that fills the first charge in 100 seconds and every later one in 200 seconds.
+- **Your ship's own ways to charge it:** each design charges faster by playing to its style (see Wraith below).
+- **Ready:** at 100% a glassy chime plays and a voice says the power's name and "ready" ("Chrono Drive ready."). "CHRONO DRIVE READY" pops up over your ship, the meter reads **READY** and glows, and the button lights up.
+- **Using it:** press `Q`, tap its button, or click the meter. Your ship must be alive. The meter **empties at once** and stays empty while the power works. It starts charging again once the effect is over.
+- **Losing your ship:** the charge you've built up is kept. A power that's running ends at once.
+- **Waves:** the charge carries over, like everything else.
+
+#### Wraith: Chrono Drive
+
+*Time manipulation · high-speed precision.* The Wraith speeds up its own perception of time, so everything around it seems to move in slow motion.
+
+- **Charging it** (on top of the passive 0.5%/s):
+
+  | Action | Charge |
+  |---|---|
+  | Flying above 80% of top speed | +0.5% a second |
+  | High-speed near miss: a rock, the alien or a bolt passes within 24 units of your hull while you fly at 60% of top speed or faster | +6% |
+  | Extremely close near miss: the same within 8 units | +12% (instead of 6%) |
+  | Flying between two rocks: you pass through the gap between two rocks that are close to you and at most 80 units apart (each pair counts once every 2 seconds) | +10% |
+  | Destroying a rock while at top speed (92% or more) | +3% |
+
+  - **A near miss is scored when it's over:** once the gap opens again with your ship in one piece. Each pass counts once. Nothing counts while you're invulnerable after a respawn, and a rock you shoot point-blank isn't a near miss.
+  - **Popups:** each reward shows over your ship in cyan: "NEAR MISS +6%", "CLOSE CALL +12%", "THREADED +10%", or "TOP SPEED +3%" under a kill's points.
+- **What it does, for 4 seconds:**
+  - Rocks (and their spin), the alien and its bolts move at **25% of normal speed**. The alien's timers run slow too.
+  - **Your ship keeps its normal speed and turning.** Your shots, missiles and death ray also keep normal speed, and your fire rate doesn't change.
+  - **Collisions are still lethal.**
+  - Debris from explosions drifts slowly too, but your exhaust doesn't. The proximity alert and the cockpit's gunsight allow for the slower world.
+- **What you see:** a cyan ring closes in on your ship as it starts. The arena loses its colour under a cold vignette, while your ship, shots and missiles keep theirs. The stars stretch into thin lines streaming back from your motion, and the Wraith leaves a trail of translucent cyan afterimages. When normal time returns, a **sonic boom**: a white flash and a double shock ring racing out from the ship, with a shake and cyan sparks. In the cockpit view the scene goes grey under a cyan frame that breathes slowly, and the gauge counts down the seconds.
+- **What you hear:** time drops away with a falling sweep and a sub thud. Then the world goes deep, muffled and smeared: everything passes through a low-pass filter, soft distortion and a short echo. A low drone breathes underneath, and a slow wooden clock ticks twice a second. When time snaps back, a sonic boom: two sharp cracks a tenth of a second apart, over a heavy low body.
+- **Reduced motion:** the star streaks are shorter, and the screen-wide effects don't flicker.
+
+### 2.17 Personal best and settings
 
 - **Saved locally:** the personal best, the sound setting (Silent / Mute) and the title-music setting are saved in the browser's local storage.
 - **Without local storage:** the game still works, but the values only last for the session.
 
-### 2.17 Global leaderboard
+### 2.18 Global leaderboard
 
 - **Every run counts:** when a run ends, its score is sent to a global leaderboard shared by everyone who plays.
 - **Your pilot name:** your first run gives you a random pilot name, such as *Cobalt Falcon 41*. It's tied to this browser, and you keep it unless you change it.
@@ -540,19 +580,20 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 3.4 Order of operations in one simulation step
 
-1. Streak expiry check.
+1. Streak expiry check, and the running ship power's clock (real time). While Chrono Drive runs, the world's clock for steps 4 and 5 is slowed to `worldScale` (0.25).
 2. Ship flight (rotate, thrust, drag, speed cap, move, wrap) and invulnerability countdown.
 3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
-4. Move shots (expire after their lifetime) and rocks (wrap, spin).
-5. Alien update (spawn timer, weave or stalk, charge and fire, leave), bolt flight (rocks stop bolts, timeout), and buoy timers (ticks, detonation).
+4. Move shots (expire after their lifetime) and rocks (wrap, spin; on the world's clock).
+5. Alien update (on the world's clock) (spawn timer, weave or stalk, charge and fire, leave), bolt flight (rocks stop bolts, timeout), and buoy timers (ticks, detonation).
 6. **Death ray** (`updateDeathRay()`): charge countdown, then the beam's hits on rocks (two hits each), the alien, buoys, pickups and bolts. While it fires, step 2 ignores turning.
 7. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
 8. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
 9. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
-10. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
-11. Remove dead shots, rocks and buoys.
-12. Respawn or game-over handling.
-13. Wave clear and next-wave countdown. Power-ups are left as they are.
+10. **Ship power charge** (`chargePower()`): the passive rate, then the design's own rules (the Wraith's speed, near misses and gaps between rocks). It runs after the hits, so a pass only scores with the ship still in one piece. Top-speed kills are counted in `destroyRock()`.
+11. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
+12. Remove dead shots, rocks and buoys.
+13. Respawn or game-over handling.
+14. Wave clear and next-wave countdown. Power-ups are left as they are.
 
 ### 3.5 Simulation events
 
@@ -586,6 +627,9 @@ The design rests on a **strict split between rules and presentation**:
 | `rayCharge` / `rayFire` / `rayEnd` | the death ray starts charging (`deathRays` left) / the beam leaves the nose (`x`, `y` to `x1`, `y1`, `angle`) / the beam is over | charging buzz and announcement / beam drone, crack, flash, shake / – |
 | `rayHit` | the beam destroyed something (`target`: `rock`, `alien`, `buoy` or `pickup`; `kind` for loot) | sizzle, blue and white sparks, announcement for destroyed loot |
 | `deathRayLost` | death ray shots removed with the ship (`active` when a charge or beam was cut off) | ray sound stops |
+| `powerGain` | the ship power gains charge from one of the design's actions (`reason`: `nearMiss`, `closeMiss`, `thread` or `fastKill`; `amount` in %) | cyan popup such as "NEAR MISS +6%" |
+| `powerReady` | the meter reaches 100% (`id`, `name`) | chime, spoken "Chrono Drive ready.", popup, HUD flash, announcement |
+| `powerStart` / `powerEnd` | the power is set off (`duration`) / its effect is over (`reason`: `expired` or `shipLost`) | Chrono Drive: time-warp sound, closing ring, slow-motion look / sonic boom (when it expires), or a quick return to normal |
 | `rapidFireEnd` | rapid fire runs out or the ship is lost (`reason`) | power-down sound and announcement (when it runs out) |
 | `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle (`kind` is `electric` or `halo`) | chime, "SHIELD" popup plus "+1,000", or "+1,000" alone for a duplicate (`points`), announcement |
 | `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", crystal shatter and sparks, fade |
@@ -604,7 +648,8 @@ The design rests on a **strict split between rules and presentation**:
 **`ShardDriftSim`** (sim.js; `window.ShardDriftSim` in the browser, `module.exports` in Node):
 
 - `TUNING`: every gameplay constant (see [section 5](#5-tuning-reference)).
-- `createRun({ seed?, startWave? })`, `step(state, input, dt)`, `advance(state, input, frameDt)`.
+- `createRun({ seed?, startWave?, ship? })`, `step(state, input, dt)`, `advance(state, input, frameDt)`. `ship` is the design id from `ships.js`; it decides the run's power (`state.power`, `null` for a design without one).
+- `activatePower(state)` sets off a charged power and returns `false` when it can't. `powerDef(design)` gives a design's power settings (or `null`), and `worldScale(state)` the world's clock (0.25 while Chrono Drive runs, otherwise 1).
 - `useNuke(state)`, `launchMissile(state)` and `fireDeathRay(state)` return `false` when they can't fire. `rayGeometry(state)` gives the death ray beam's ends while it fires (`null` otherwise).
 - Helpers used by the shell and tests: `startWave`, `spawnAlien` (optionally with a type), `alienDef`, `pickAlienType`, `detonateBuoy`, `addRock`, `pickMaterial`, `destroyRock`, `findSafePoint`, `waveRockCount`, `waveSpeedScale`, `wrapCoord`, `wrapDelta`, `wrappedDist2`, `mulberry32`.
 
@@ -677,6 +722,7 @@ The design rests on a **strict split between rules and presentation**:
   - **On the arena:** layers from the inside out: a fading afterglow, the burning band (deep red to yellow), the flame tongues and a white-hot leading edge. The fireball is a glowing core with billows that fade as it cools.
   - **Buoy blasts** reuse the fireball: `createBlastFire()` and `blastFireState()` give the same state shape as the nuke, holding only a fireball. Its drawn edge follows the shockwave's hit radius (× 1.15, since the glow fades towards its rim) while it grows, then swells slightly and cools over `BLAST.cool` (1.1 s).
   - **In the cockpit view:** for each bearing, the view line is intersected with the ring to find how far away the front is. The flame wall stands there, its height following the same tongue shape as on the arena, over a dull red glow on the near side. It's depth-sorted with everything else, and being inside the fireball tints the whole view.
+- **Chrono Drive** (`game.js`, from `run.power` and the `chrono` effect state, which eases in over 0.25 s and out over 0.45 s): `drawStarStreaks()` replaces the starfield with lines along the ship's motion; `drawChronoWorld()` desaturates everything drawn so far with a grey `saturation` fill plus a cold vignette, before shots, missiles and the ship, which keep their colour; `drawGhosts()` drops an afterimage every 0.085 s (six at most, each fading over 0.5 s), a cyan silhouette of the ship baked once per design; and `drawChronoRings()` draws the closing ring and the sonic boom, wrapped across the edges. In the cockpit, `drawChronoView()` desaturates the view under a breathing cyan frame, and `drawPower()` draws the gauge.
 - **Cockpit view** (`cockpit.js`): a second canvas under the arena, the same width and 20% of its height (960 × 144 logical units). It's drawn after the arena, from the same state.
   - **Camera:** at the ship's centre, 8 units above the plane of play, looking along the nose. In-plane objects therefore sit below the horizon, by an amount that falls off with distance.
   - **Projection:** a Panini projection (d = 1). The horizontal position is `2K·tan(θ/2)` for bearing θ, so ±90° lands on the panel edges (K = 240). Its vertical scale matches the horizontal one at every bearing, so balls stay round across the whole 180° field. A flat-lens projection on a panel this wide and short would either make everything fill the height or smear objects near the edges.
@@ -690,7 +736,8 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 4.4 Audio
 
-- **Engine:** all sound is synthesised with the Web Audio API through one master gain. Each effect is short oscillator tones, filtered noise bursts or both.
+- **Engine:** all sound is synthesised with the Web Audio API. Each effect is short oscillator tones, filtered noise bursts or both.
+- **Routing:** every sound goes into `master`, which feeds a clean path and the time-warp path (see Chrono Drive below). They meet in `out`, which holds the volume and mute. `clear` goes straight to `out`, for the power's own sounds, which must never be warped.
 - **Start:** the `AudioContext` is created inside the Play click, because browsers only allow audio to start from a user action.
 - **Spoken warnings:** the Hunter's arrival is announced with the Web Speech API (`speechSynthesis`), which uses the voices already on the device; nothing is downloaded. `audio.js` picks a male English voice from a ranked list of known male voice names (`MALE_VOICES`: Daniel first, then Google UK English Male, Microsoft Ryan/Guy/George/David/Mark, Arthur, Oliver, Alex, Fred and others); known female voices are never chosen. Browsers fill the voice list late (Chrome only after `voiceschanged`), so the choice is made when the list arrives, and a warning raised before then waits up to 0.4 s for it instead of falling back to the system default voice, which is often female. On a device with no male English voice, the default voice is used at a much lower pitch. It speaks only while sound is live, and cancels speech when the game is muted, paused or closed. Some browsers (iOS Safari) only allow speech after one utterance that started inside a tap, so `ensure()`, which runs inside the Play click, speaks a silent one first.
 - **Continuous sounds:** the thruster rumble, the alien hum and the shield hum are loops that run constantly and are switched on and off with gain nodes. The shield hum is two slightly detuned low sawtooths through a low-pass filter at 340 Hz, with a slow, gentle shimmer, kept quiet so it stays in the background.
@@ -715,6 +762,13 @@ The design rests on a **strict split between rules and presentation**:
 - **Proximity alert** (`proxCaution`, `proxWarning`, `proxPanic`, driven by `updateProxAlarm()` in `game.js` from `Sim.proximity()` each frame): short low-passed beeps through `beep()`. Caution is sines at 660 then 880 Hz. Warning is two triangle beeps at 540 Hz, quieter for the 1.5 s reminders. Panic is square beeps alternating 1,020 / 760 Hz every 0.13 s.
 - **Radioactive cloud contact** (`acid`): looping noise through a band-pass sinking from 5.2 to 2.3 kHz over 0.75 s, high-passed, with nine tiny random high-passed pops for the fizz.
 - **Death ray** (`rayCharge`, `rayFire`, `rayStop`, `rayHit`): the charge is two detuned sawtooths climbing from 55 to 165 Hz through a rising band-pass, chopped by a square LFO that speeds up from 28 to 70 Hz, a thin sine whine rising to 1.3 kHz, random high-passed crackles, and a falling triangle "suck" (1.4 kHz to 140 Hz) as the sphere collapses. The beam opens with a high-passed noise crack and a falling square, then holds a deep drone for as long as it fires: sawtooths at 48 and 48.6 Hz with a tritone (67.9 Hz) and a 96 Hz square, through a resonant low-pass that wobbles and closes, over a sagging 40 to 30 Hz sub-bass and band-passed noise chopped at 55 Hz. Its nodes are kept so a pause or a lost ship cuts them off, and resuming restarts the remaining part.
+- **Ship powers:** `powerReady` plays a glassy rising chime (E5, B5, E6, B6 sines with soft triangle overtones), then speaks "<name> ready.".
+- **Chrono Drive** (`chronoStart`, `chronoEnd`, `chronoStop`):
+  - **Time warp:** the clean path fades to 6% and the warped one in over 0.35 s. The warped path is a resonant low-pass sweeping from 2.4 kHz down to 520 Hz, a tanh soft clipper and a 0.13 s echo with feedback through a 420 Hz low-pass. It's kept at about the loudness of normal play, only darker.
+  - **Start:** a falling sine sweep (980 to 55 Hz) with a triangle octave, a band-passed noise whoosh sinking from 5.2 kHz, and a sub thud.
+  - **While it runs:** a drone of two detuned 36 Hz sawtooths and a 54 Hz sine through a resonant 190 Hz low-pass, breathing at 1.1 Hz, and a wooden tick-tock (triangle at 520 and 390 Hz) every half second.
+  - **End:** a sonic boom as the warp snaps off in 60 ms: two high-passed noise cracks 0.1 s apart (the N-wave of a real boom), a heavy low-passed brown-noise body, two falling sub sines, and a bright rising release. If the ship is lost instead, the warp just fades out.
+  - Muting, a new run, game over and closing reset it at once. Pausing suspends the context, so the effect resumes where it was.
 - **Nuke:** layered low rumbles (looping noise through falling low-passes, soft attacks), a sub-bass drop, and four delayed echoes with slow uneven swells, for about four seconds.
 - **Shots:** a soft falling triangle tone (760 to 210 Hz) with a short muffled puff of noise. Rapid fire uses a shorter, lighter version so 30 shots a second don't whine.
 - **Title music:** an original looping track synthesised in code: 132 BPM, eight bars in E Phrygian/minor, about 14.5 seconds per loop.
@@ -723,7 +777,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Routing:** it goes through its own gain node into the master gain, so **Mute** silences it too. Turning the music on with the title button also unmutes.
   - **When it plays:** it starts on the first page interaction while the title screen is showing (a capture-phase `pointerdown`/`keydown` listener that ignores **Play**), fades over 0.8 s when a run starts, keeps playing while the Rules & guide panel is open, and stops with the context when the tab is hidden or the page is left.
 - **Pausing and leaving:** pausing or hiding the tab suspends the context. Leaving the page (`pagehide`) or calling `destroy()` closes it.
-- **Mute:** sets the master gain to 0 and is saved.
+- **Mute:** sets the output gain (`out`) to 0 and is saved.
 
 ### 4.5 Input
 
@@ -849,6 +903,10 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
 
   - **Give a type a new quality:** add the field to `typeDefaults` with a value that changes nothing, copy it onto the alien in `spawnAlien()` (or read it through `alienDef(a.type)`), use it where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.alien.types` and a matching entry with a painter to `ALIEN_LOOKS`.
+- **Ship powers:** a design gets a power by adding an entry under `TUNING.power.designs` in `sim.js`, keyed by its id in `ships.js`: `{ id, name, duration, … }`. The meter, the charge (start, passive rate, ready event, empty on use, nothing while it runs), the `Q` key, the HUD, the cockpit gauge, the touch button and the spoken "<name> ready." are shared and work for it at once. Then:
+  1. Add its own charge rules as a branch in `chargePower()` (and `powerOnKill()` for kills), calling `addCharge(state, amount, reason, x, y)`. Give each `reason` a popup word in `POWER_GAINS` in `game.js`.
+  2. Make the effect: read `state.power.active > 0` where the rule lives (as `worldScale()` does for Chrono Drive).
+  3. Handle its `powerStart` and `powerEnd` in `handleEvents()` for its look and sound.
 - **Add a backdrop body:** add a factory to `FACTORIES` in `sky.js` that returns `{ kind, R, bounds, job }`, plus optional `under`, `occlude` and `live`. Then add its name to `SKY_KINDS`.
 - **Add a new mechanic:**
   1. Implement the rule in `sim.js` and push an event for anything the player should see or hear.
@@ -910,6 +968,12 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Missiles | air push distance / time | 76 (two ship lengths) / 0.45 s |
 | Missiles | boost start speed / top speed / acceleration | 140 / 560 / 1,300 per s² |
 | Missiles | turn rate / lifetime / hit radius | 5.5 rad/s (doubled within 160 of the target) / 5 s / 5 |
+| Ship power | start of a run / passive charge | 50% / 0.5% per second while the ship flies |
+| Chrono Drive | duration / world speed | 4 s / 25% |
+| Chrono Drive | fast flight | +0.5%/s above 80% of top speed |
+| Chrono Drive | near miss / extremely close | +6% within a 24-unit gap / +12% within 8, at 60% of top speed or faster; scored once the gap opens past 32 |
+| Chrono Drive | between two rocks | +10%: rocks within 70 of the hull and at most 80 apart; once per pair every 2 s |
+| Chrono Drive | top-speed kill | +3% at 92% of top speed or faster |
 | Death ray | per pickup / most held | 1 / 2 |
 | Death ray | charge / beam time | 1 s / 0.8 s |
 | Death ray | beam half-width / starts ahead of the ship's centre / hits per rock | 9 / 22 / 2 |
