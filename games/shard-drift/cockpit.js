@@ -271,7 +271,9 @@ export function createCockpit(opts) {
     items.sort(function (a, b) { return b.d - a.d; });
     for (var i = 0; i < items.length; i++) drawItem(items[i], t, rm);
     if (run) drawInsideTints(run, scene);
-    if (run && scene.chrono > 0.01) drawChronoView(scene.chrono, run, t, rm);
+    if (run && scene.chrono > 0.01) drawChronoView(scene.chrono, run, t, rm, scene.chronoPre || 0);
+    if (run && scene.chronoEnter >= 0) drawBlackHoleView(scene.chronoEnter, t, rm);
+    if (scene.chronoFlash > 0) tint('rgba(225, 252, 255, ' + ((rm ? 0.3 : 0.85) * scene.chronoFlash * scene.chronoFlash).toFixed(3) + ')');
     if (run && run.ship.alive && run.ship.ray && opts.ray) drawRayView(run, t, rm);
     drawCompass();
     if (run && run.ship.alive) drawGunsight(run, scene, t, rm);
@@ -1028,7 +1030,7 @@ export function createCockpit(opts) {
 
   // Chrono Drive from the cockpit: the view loses its colour under a cold
   // cast, and a cyan frame breathes slowly at the edge.
-  function drawChronoView(a, run, t, rm) {
+  function drawChronoView(a, run, t, rm, pre) {
     g.save();
     g.globalCompositeOperation = 'saturation';
     g.globalAlpha = 0.88 * a;
@@ -1039,6 +1041,55 @@ export function createCockpit(opts) {
     tint('rgba(8, 34, 52, ' + (0.28 * a).toFixed(3) + ')');
     var pulse = rm ? 0.7 : 0.55 + 0.3 * Math.sin(t * Math.PI * 1.1);
     edge('rgba(94, 240, 255, ' + (0.6 * a * pulse).toFixed(3) + ')', 3);
+    if (pre > 0) {
+      // The wormhole closing in: the view narrows to a bright point ahead.
+      var e = pre * pre, cx = CW / 2, cy = HZ;
+      var v = g.createRadialGradient(cx, cy, 10 + 300 * (1 - e), cx, cy, 60 + 520 * (1 - e));
+      v.addColorStop(0, 'rgba(2, 6, 14, 0)');
+      v.addColorStop(1, 'rgba(2, 6, 14, ' + (0.85 * e).toFixed(3) + ')');
+      g.fillStyle = v;
+      g.fillRect(0, 0, CW, CH);
+      var p0 = g.createRadialGradient(cx, cy, 0, cx, cy, 40 + 60 * e);
+      p0.addColorStop(0, 'rgba(220, 252, 255, ' + (0.7 * e).toFixed(3) + ')');
+      p0.addColorStop(1, 'rgba(94, 240, 255, 0)');
+      g.globalCompositeOperation = 'lighter';
+      g.fillStyle = p0;
+      g.fillRect(0, 0, CW, CH);
+    }
+    g.restore();
+  }
+
+  // Chrono Drive's entry from the cockpit: a black hole seen edge-on dead
+  // ahead. The view darkens to it, a hot flattened accretion ring tightens
+  // round a black horizon, then collapses with a violet flash (gulp at 0.65 s).
+  function drawBlackHoleView(et, t, rm) {
+    var G = 0.65, cx = CW / 2, cy = HZ;
+    g.save();
+    if (et < G) {
+      var pu = et / G, R = 30 + 260 * Math.pow(1 - pu, 1.5);
+      var v = g.createRadialGradient(cx, cy, 20 + 200 * (1 - pu), cx, cy, 80 + 560 * (1 - pu * 0.6));
+      v.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      v.addColorStop(1, 'rgba(0, 0, 0, ' + (0.85 * pu * pu).toFixed(3) + ')');
+      g.fillStyle = v;
+      g.fillRect(0, 0, CW, CH);
+      g.globalCompositeOperation = 'lighter';
+      for (var k = 0; k < 3; k++) {
+        var rx = R * (1 - k * 0.18), ry = rx * 0.22;
+        g.strokeStyle = k ? 'rgba(197, 140, 255, ' + (0.6 * pu).toFixed(3) + ')' : 'rgba(255, 220, 180, ' + (0.9 * pu).toFixed(3) + ')';
+        g.lineWidth = 2.5 - k * 0.6;
+        g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+      g.fillStyle = '#000';
+      var hz = R * 0.3;
+      g.beginPath(); g.arc(cx, cy, hz, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(255, 245, 230, ' + (0.85 * pu).toFixed(3) + ')';
+      g.lineWidth = 1.2;
+      g.beginPath(); g.arc(cx, cy, hz + 1, 0, Math.PI * 2); g.stroke();
+    } else {
+      var f = Math.max(0, 1 - (et - G) / 0.25);
+      if (f > 0) tint('rgba(220, 200, 255, ' + ((rm ? 0.25 : 0.6) * f * f).toFixed(3) + ')');
+    }
     g.restore();
   }
 

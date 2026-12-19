@@ -113,7 +113,10 @@ export function mount(root) {
   // Chrono Drive's look: amt eases 0–1 with the effect (desaturation, star
   // streaks), ghosts are the afterimages behind the ship, rings the pulses
   // at its start ('in', closing on the ship) and end ('boom').
-  var chrono = { amt: 0, ghosts: [], ghostCarry: 0, rings: [] };
+  // pre (0–1) builds the wormhole over the effect's last seconds; burst is
+  // the exit back to normal time ({ x, y, t }).
+  // enter is the black hole swallowing everything as it starts ({ t, specks }).
+  var chrono = { amt: 0, ghosts: [], ghostCarry: 0, rings: [], pre: 0, preFired: false, burst: null, enter: null };
   var ghostSprites = {};     // shipId → cyan silhouette canvas
   var POWER_GAINS = { nearMiss: 'NEAR MISS', closeMiss: 'CLOSE CALL', thread: 'THREADED', fastKill: 'TOP SPEED' };
   var stars = FX.stars.map(function (layer) {
@@ -648,7 +651,7 @@ export function mount(root) {
     audio.musicStop(0.8); // title music fades out as the run begins
     run = Sim.createRun({ ship: shipId });
     audio.chronoStop();
-    chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0;
+    chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0; chrono.pre = 0; chrono.burst = null; chrono.enter = null;
     particles.length = 0;
     popups.length = 0;
     rockShapes.clear();
@@ -1142,8 +1145,9 @@ export function mount(root) {
           if (e.id === 'chrono') {
             audio.chronoStart(e.duration);
             audio.setAlienHush(true);
-            chrono.rings.push({ x: e.x, y: e.y, t: 0, kind: 'in' });
+            chrono.enter = { t: 0, x: e.x, y: e.y, specks: makeSpecks() };
             chrono.ghosts.length = 0;
+            chrono.preFired = false;
           }
           announce(e.name + ' engaged.');
           break;
@@ -1153,9 +1157,13 @@ export function mount(root) {
             audio.chronoEnd(boom);
             audio.setAlienHush(false);
             if (boom) {
+              // Out of the wormhole: flash, zoom punch, rays, rings, sparks.
               chrono.rings.push({ x: e.x, y: e.y, t: 0, kind: 'boom' });
-              shake = Math.max(shake, 6);
-              sparks(e.x, e.y, 22, COLORS.cyan);
+              chrono.burst = { x: e.x, y: e.y, t: 0 };
+              shake = Math.max(shake, 9);
+              sparks(e.x, e.y, 26, COLORS.cyan);
+              sparks(e.x, e.y, 18, '#ffffff');
+              sparks(e.x, e.y, 12, '#c58cff');
             }
           }
           break;
@@ -1380,7 +1388,14 @@ export function mount(root) {
 
   // Chrono Drive's look over time: the fade in and out, an afterimage
   // dropped every ghostEvery seconds while the ship flies, and the rings.
-  var CHRONO_FX = { fadeIn: 0.25, fadeOut: 0.45, ghostEvery: 0.085, ghostLife: 0.5, maxGhosts: 6, inTime: 0.35, boomTime: 0.7 };
+  var CHRONO_FX = { fadeIn: 0.25, fadeOut: 0.45, ghostEvery: 0.085, ghostLife: 0.5, maxGhosts: 6, inTime: 0.35, boomTime: 0.9,
+    preTime: 0.8,    // the wormhole builds over the effect's last 0.8 s
+    burstTime: 1.1,  // the exit: flash, zoom punch, rays, chromatic rings
+    gulp: 0.65,      // the entry: the black hole pulls until it collapses here…
+    enterTime: 1.0,  // …and the world has settled by here
+    pull: 0.1,       // the world shrinks this much towards the ship…
+    twist: 0.16,     // …and twists this far (radians) as it's pulled
+    zoom: 0.09 };    // the world starts this much larger and settles back
   function chronoActive() {
     return !!(run && run.power && run.power.id === 'chrono' && run.power.active > 0);
   }
@@ -1400,6 +1415,24 @@ export function mount(root) {
         if (g.length > CHRONO_FX.maxGhosts) g.shift();
       }
     } else chrono.ghostCarry = 0;
+    // The wormhole: from preTime before the end, with its rising rush.
+    var left = on ? run.power.active : 0;
+    chrono.pre = on && left < CHRONO_FX.preTime ? 1 - left / CHRONO_FX.preTime : 0;
+    if (chrono.pre > 0 && !chrono.preFired && run.ship.alive) {
+      chrono.preFired = true;
+      audio.chronoExitRise(left);
+    }
+    if (chrono.enter) {
+      chrono.enter.t += dt;
+      if (run && run.ship.alive) { chrono.enter.x = run.ship.x; chrono.enter.y = run.ship.y; }
+      var wasGulp = chrono.enter.t - dt < CHRONO_FX.gulp && chrono.enter.t >= CHRONO_FX.gulp;
+      if (wasGulp) { shake = Math.max(shake, 7); sparks(chrono.enter.x, chrono.enter.y, 16, '#c58cff'); }
+      if (chrono.enter.t >= CHRONO_FX.enterTime || !chronoActive()) chrono.enter = null;
+    }
+    if (chrono.burst) {
+      chrono.burst.t += dt;
+      if (chrono.burst.t >= CHRONO_FX.burstTime) chrono.burst = null;
+    }
     for (i = chrono.rings.length - 1; i >= 0; i--) {
       var r = chrono.rings[i];
       r.t += dt;
@@ -1690,6 +1723,32 @@ export function mount(root) {
       sy = (Math.random() - 0.5) * shake * 2;
     }
     ctx.setTransform(k, 0, 0, k, sx * k, sy * k);
+    // Emerging from the wormhole: the world bursts out from the ship and
+    // settles back to its size.
+    var bz = chrono.burst && !reducedMotion ? chrono.burst.t / 0.5 : 1;
+    if (bz < 1) {
+      var zs = 1 + CHRONO_FX.zoom * (1 - bz) * (1 - bz);
+      ctx.translate(chrono.burst.x, chrono.burst.y);
+      ctx.scale(zs, zs);
+      ctx.translate(-chrono.burst.x, -chrono.burst.y);
+    }
+    // Swallowed by the black hole: the world shrinks and twists towards the
+    // ship until the gulp, then snaps back with a small rebound.
+    var en = chrono.enter;
+    if (en && !reducedMotion) {
+      var zf, tw;
+      if (en.t < CHRONO_FX.gulp) {
+        var pu = en.t / CHRONO_FX.gulp, pe = pu * pu * pu;
+        zf = 1 - CHRONO_FX.pull * pe; tw = CHRONO_FX.twist * pe;
+      } else {
+        var ru = (en.t - CHRONO_FX.gulp) / (CHRONO_FX.enterTime - CHRONO_FX.gulp);
+        zf = 1 + 0.035 * Math.sin(Math.PI * Math.min(1, ru)) * (1 - ru); tw = 0;
+      }
+      ctx.translate(en.x, en.y);
+      ctx.rotate(tw);
+      ctx.scale(zf, zf);
+      ctx.translate(-en.x, -en.y);
+    }
 
     drawBackground();
     drawParticles(false); // debris sits beneath the solid objects
@@ -1702,6 +1761,8 @@ export function mount(root) {
       if (run.alien) drawAlien(run.alien);
       drawBolts();
       drawChronoWorld();
+      drawWormhole();
+      drawBlackHole();
       drawShots();
       drawMissiles();
       drawGhosts();
@@ -1719,6 +1780,7 @@ export function mount(root) {
     drawParticles(true); // exhaust on top, but faint
     drawNukeFx();
     drawRayFlash();
+    drawChronoBurst();
     drawPopups();
     drawBanner();
     renderCockpit();
@@ -1784,7 +1846,9 @@ export function mount(root) {
     cockpit.render({
       run: run, cam: cockpitCam, time: t, reducedMotion: reducedMotion, shake: shake,
       particles: particles, missileBooms: missileBooms, blastFx: blastFx, nukeFx: nukeFx,
-      decoRocks: decoRocks, haloPositions: Sim.haloPositions, chrono: chrono.amt,
+      decoRocks: decoRocks, haloPositions: Sim.haloPositions, chrono: chrono.amt, chronoPre: chrono.pre,
+      chronoEnter: chrono.enter ? chrono.enter.t : -1,
+      chronoFlash: chrono.burst && chrono.burst.t < 0.4 ? 1 - chrono.burst.t / 0.4 : 0,
       sky: sky,
       nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
@@ -1799,7 +1863,7 @@ export function mount(root) {
     ctx.fillRect(0, 0, W, H);
 
     var t = performance.now() / 1000;
-    if (chrono.amt > 0.01) { drawStarStreaks(); sky.draw(ctx, t, reducedMotion, cam); return; }
+    if (chrono.amt > 0.01 || chrono.burst || chrono.enter) { drawStarStreaks(); sky.draw(ctx, t, reducedMotion, cam); return; }
     for (var l = 0; l < stars.length; l++) {
       var layer = stars[l], cfg = layer.cfg;
       var ox = reducedMotion ? 0 : cam.x * cfg.depth;
@@ -1828,20 +1892,34 @@ export function mount(root) {
       else { ux = Math.cos(s.angle); uy = Math.sin(s.angle); }
     }
     var k = chrono.amt * (0.55 + 0.45 * Math.min(1, speed / T.ship.maxSpeed)) * (reducedMotion ? 0.6 : 1);
+    // Into the wormhole the streaks bend to point at the ship and stretch;
+    // out of it they're flung away from it, then shrink back to points.
+    var en = chrono.enter, inn = en && en.t < CHRONO_FX.gulp ? Math.sin(Math.PI / 2 * en.t / CHRONO_FX.gulp) : 0;
+    var pre = Math.max(chrono.pre, inn), b = chrono.burst, out = b ? Math.max(0, 1 - b.t / 0.7) : 0;
+    var fx = b ? b.x : s ? s.x : W / 2, fy = b ? b.y : s ? s.y : H / 2;
     ctx.strokeStyle = '#dfe8ff';
     ctx.lineCap = 'round';
     for (var l = 0; l < stars.length; l++) {
       var layer = stars[l], cfg = layer.cfg;
       var ox = reducedMotion ? 0 : cam.x * cfg.depth, oy = reducedMotion ? 0 : cam.y * cfg.depth;
-      var len = k * (10 + 1000 * cfg.depth);
-      ctx.globalAlpha = cfg.alpha * (0.85 - 0.25 * chrono.amt);
-      ctx.lineWidth = Math.max(0.6, cfg.size * (1 - 0.4 * chrono.amt));
+      var len = k * (10 + 1000 * cfg.depth) * (1 + 2.2 * pre);
+      var outLen = out * out * (30 + 1800 * cfg.depth) * (reducedMotion ? 0.4 : 1);
+      ctx.globalAlpha = Math.min(1, cfg.alpha * (0.85 - 0.25 * chrono.amt + 0.6 * pre + 0.5 * out));
+      ctx.lineWidth = Math.max(0.6, cfg.size * (1 - 0.4 * chrono.amt + 0.5 * out));
       ctx.beginPath();
       for (var i = 0; i < layer.list.length; i++) {
         var st = layer.list[i];
         var x = Sim.wrapCoord(st.x - ox, W), y = Sim.wrapCoord(st.y - oy, H);
+        var vx = -ux, vy = -uy, L = len;
+        if (pre > 0 || out > 0) {
+          var dx = Sim.wrapDelta(fx - x, W), dy = Sim.wrapDelta(fy - y, H), d = Math.sqrt(dx * dx + dy * dy) || 1;
+          var rx = dx / d, ry = dy / d, m = out > 0 ? 0 : pre;
+          vx = vx * (1 - m) + rx * m; vy = vy * (1 - m) + ry * m;
+          if (out > 0) { ctx.moveTo(x, y); ctx.lineTo(x - rx * outLen, y - ry * outLen); continue; }
+          L = Math.min(L, d * 0.9);
+        }
         ctx.moveTo(x, y);
-        ctx.lineTo(x - ux * len, y - uy * len);
+        ctx.lineTo(x + vx * L, y + vy * L);
       }
       ctx.stroke();
     }
@@ -1867,6 +1945,191 @@ export function mount(root) {
     v.addColorStop(1, 'rgba(6, 26, 40, 0.55)');
     ctx.fillStyle = v;
     ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.restore();
+  }
+
+  // The wormhole, over the effect's last 0.8 s: a tunnel closing round the
+  // ship. The edges darken inwards, and spiralling rings in cyan and violet
+  // close in and spin faster.
+  function drawWormhole() {
+    var q = chrono.pre;
+    if (q <= 0 || !run.ship.alive) return;
+    var s = run.ship, t = performance.now() / 1000, e = q * q;
+    ctx.save();
+    // Tunnel vignette.
+    var v = ctx.createRadialGradient(s.x, s.y, 60 + 260 * (1 - e), s.x, s.y, 120 + 700 * (1 - e));
+    v.addColorStop(0, 'rgba(2, 6, 14, 0)');
+    v.addColorStop(1, 'rgba(2, 6, 14, ' + (0.75 * e).toFixed(3) + ')');
+    ctx.fillStyle = v;
+    ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.globalCompositeOperation = 'lighter';
+    var spin = reducedMotion ? 0 : t * (2 + 10 * e);
+    for (var k = 0; k < 6; k++) {
+      // Each ring starts wide and shrinks towards the ship, staggered.
+      var u = ((reducedMotion ? 0 : t * (0.9 + 2 * q)) + k / 6) % 1;
+      var R = 30 + (1 - u) * (420 - 260 * e);
+      var col = k % 2 ? '197, 140, 255' : '94, 240, 255';
+      ctx.strokeStyle = 'rgba(' + col + ', ' + (0.55 * q * u).toFixed(3) + ')';
+      ctx.lineWidth = 1 + 3 * u * q;
+      ctx.beginPath();
+      // Broken arcs, so the rings read as a spinning spiral.
+      for (var a = 0; a < 3; a++) {
+        var a0 = spin * (k % 2 ? -1 : 1) + a * Math.PI * 2 / 3 + k;
+        ctx.moveTo(s.x + Math.cos(a0) * R, s.y + Math.sin(a0) * R);
+        ctx.arc(s.x, s.y, R, a0, a0 + 1.5 + q);
+      }
+      ctx.stroke();
+    }
+    // The ship glows as it's pulled through.
+    var gl = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 70);
+    gl.addColorStop(0, 'rgba(200, 250, 255, ' + (0.45 * e).toFixed(3) + ')');
+    gl.addColorStop(1, 'rgba(94, 240, 255, 0)');
+    ctx.fillStyle = gl;
+    ctx.fillRect(s.x - 70, s.y - 70, 140, 140);
+    ctx.restore();
+  }
+
+  // Back in normal time: a flash over everything, light rays bursting out
+  // from the ship, and rings split into colours like a lens (red, green,
+  // blue at slightly different radii).
+  function drawChronoBurst() {
+    var b = chrono.burst;
+    if (!b) return;
+    var u = b.t / CHRONO_FX.burstTime, t = b.t;
+    ctx.save();
+    if (t < 0.4) {
+      var f = 1 - t / 0.4;
+      ctx.fillStyle = 'rgba(225, 252, 255, ' + ((reducedMotion ? 0.3 : 0.85) * f * f).toFixed(3) + ')';
+      ctx.fillRect(-40, -40, W + 80, H + 80);
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    forWrapped(b.x, b.y, 700, function (x, y) {
+      // Rays.
+      var rays = 28, reach = 120 + 620 * (1 - (1 - u) * (1 - u));
+      ctx.lineCap = 'round';
+      for (var i = 0; i < rays; i++) {
+        var a = i / rays * Math.PI * 2 + (i % 3) * 0.07, long = i % 2 ? 1 : 0.6;
+        var r0 = reach * 0.25 * long, r1 = reach * long;
+        var g = ctx.createLinearGradient(x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+        g.addColorStop(0, 'rgba(255, 255, 255, ' + (0.85 * (1 - u)).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(94, 240, 255, 0)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = (i % 2 ? 3 : 1.6) * (1 - u) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
+        ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+      // Chromatic rings.
+      var e = 1 - Math.pow(1 - Math.min(1, t / 1.0), 3), base = 20 + 460 * e, fade = Math.max(0, 1 - t / 1.0);
+      [['255, 70, 90', -8], ['94, 255, 160', 0], ['90, 140, 255', 8]].forEach(function (c) {
+        ctx.strokeStyle = 'rgba(' + c[0] + ', ' + (0.55 * fade).toFixed(3) + ')';
+        ctx.lineWidth = 2 + 5 * fade;
+        ctx.beginPath(); ctx.arc(x, y, Math.max(1, base + c[1] * (1 + 2 * e)), 0, Math.PI * 2); ctx.stroke();
+      });
+    });
+    ctx.restore();
+  }
+
+  // Matter for the black hole to swallow: specks scattered over the arena,
+  // each spiralling in on its own path.
+  function makeSpecks() {
+    var list = [], n = reducedMotion ? 30 : 90;
+    for (var i = 0; i < n; i++) {
+      list.push({ a: Math.random() * Math.PI * 2, r: 90 + Math.random() * 520, spin: (0.8 + Math.random() * 1.6) * (Math.random() < 0.85 ? 1 : -1),
+        size: 0.8 + Math.random() * 1.8, hot: Math.random() < 0.35, late: Math.random() * 0.25 });
+    }
+    return list;
+  }
+  function speckAt(sp, t) {
+    var u = Math.min(1, Math.max(0, (t - sp.late) / (CHRONO_FX.gulp - sp.late)));
+    var r = sp.r * (1 - u * u * (3 - 2 * u)) + 6 * (1 - u);
+    // Slow far out, whirling faster as it nears the horizon.
+    var a = sp.a + sp.spin * (0.6 * u + 5 * u * u * u);
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r, u: u };
+  }
+
+  // Chrono Drive's entry: a black hole opens round the ship and swallows
+  // everything. Darkness closes in from the edges, matter spirals in, and a
+  // black event horizon grows inside a hot, swirling accretion disc that
+  // tightens until it collapses into the ship with a flash (the gulp).
+  function drawBlackHole() {
+    var en = chrono.enter;
+    if (!en) return;
+    var t = en.t, G = CHRONO_FX.gulp, x = en.x, y = en.y, now = performance.now() / 1000;
+    var pu = Math.min(1, t / G), post = t > G ? (t - G) / (CHRONO_FX.enterTime - G) : 0;
+    ctx.save();
+    // Light being swallowed: the arena darkens from the edges inwards.
+    var dark = t < G ? pu * pu : Math.max(0, 1 - post * 1.6);
+    if (dark > 0) {
+      var v = ctx.createRadialGradient(x, y, 40 + 300 * (1 - pu), x, y, 180 + 700 * (1 - pu * 0.7));
+      v.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      v.addColorStop(1, 'rgba(0, 0, 0, ' + (0.82 * dark).toFixed(3) + ')');
+      ctx.fillStyle = v;
+      ctx.fillRect(-60, -60, W + 120, H + 120);
+    }
+    if (t < G) {
+      // Matter spiralling in, as short streaks along its path.
+      ctx.lineCap = 'round';
+      for (var i = 0; i < en.specks.length; i++) {
+        var sp = en.specks[i], p1 = speckAt(sp, t), p0 = speckAt(sp, Math.max(0, t - 0.03));
+        if (p1.u >= 1) continue;
+        // Keep each streak short.
+        var sx = p0.x - p1.x, sy = p0.y - p1.y, sl = Math.sqrt(sx * sx + sy * sy);
+        if (sl > 26) { p0 = { x: p1.x + sx / sl * 26, y: p1.y + sy / sl * 26 }; }
+        ctx.strokeStyle = sp.hot ? 'rgba(255, 196, 140, ' + (0.4 + 0.5 * p1.u).toFixed(3) + ')' : 'rgba(200, 236, 255, ' + (0.35 + 0.5 * p1.u).toFixed(3) + ')';
+        ctx.lineWidth = sp.size;
+        ctx.beginPath();
+        ctx.moveTo(x + p0.x, y + p0.y);
+        ctx.lineTo(x + p1.x, y + p1.y);
+        ctx.stroke();
+      }
+      // The accretion disc: hot rings swirling round the horizon, drawn
+      // as broken arcs that tighten and spin faster.
+      var R = 26 + 230 * Math.pow(1 - pu, 1.6), hz = R * (0.55 + 0.15 * pu);
+      var spin = reducedMotion ? 0 : now * 3 + pu * pu * 14;
+      ctx.globalCompositeOperation = 'lighter';
+      var glow = ctx.createRadialGradient(x, y, hz * 0.9, x, y, R * 1.5);
+      glow.addColorStop(0, 'rgba(255, 170, 110, ' + (0.55 * pu).toFixed(3) + ')');
+      glow.addColorStop(0.4, 'rgba(197, 120, 255, ' + (0.3 * pu).toFixed(3) + ')');
+      glow.addColorStop(1, 'rgba(94, 240, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(x, y, R * 1.5, 0, Math.PI * 2); ctx.fill();
+      for (var k = 0; k < 4; k++) {
+        var rr = hz + (R - hz) * (k + 1) / 4.5;
+        ctx.strokeStyle = k < 2 ? 'rgba(255, 226, 190, ' + (0.85 * pu).toFixed(3) + ')' : 'rgba(197, 140, 255, ' + (0.6 * pu).toFixed(3) + ')';
+        ctx.lineWidth = (3 - k * 0.5) * (0.5 + pu);
+        ctx.beginPath();
+        for (var a = 0; a < 3; a++) {
+          var a0 = spin * (1 + k * 0.3) + a * 2.1 + k;
+          ctx.moveTo(x + Math.cos(a0) * rr, y + Math.sin(a0) * rr);
+          ctx.arc(x, y, rr, a0, a0 + 1.6);
+        }
+        ctx.stroke();
+      }
+      // The event horizon: pure black, with a thin bright photon ring.
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#000';
+      ctx.beginPath(); ctx.arc(x, y, hz, 0, Math.PI * 2); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255, 245, 230, ' + (0.9 * pu).toFixed(3) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y, hz + 1.5, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      // The gulp: the horizon is gone in a flash and a dark ring bounces out.
+      ctx.globalCompositeOperation = 'lighter';
+      var f = Math.max(0, 1 - post * 2.2);
+      var fl = ctx.createRadialGradient(x, y, 0, x, y, 120);
+      fl.addColorStop(0, 'rgba(235, 220, 255, ' + (0.8 * f).toFixed(3) + ')');
+      fl.addColorStop(1, 'rgba(197, 140, 255, 0)');
+      ctx.fillStyle = fl;
+      ctx.fillRect(x - 120, y - 120, 240, 240);
+      ctx.strokeStyle = 'rgba(197, 140, 255, ' + (0.7 * (1 - post)).toFixed(3) + ')';
+      ctx.lineWidth = 4 * (1 - post) + 1;
+      forWrapped(x, y, 40 + 520 * post, function (cx, cy) {
+        ctx.beginPath(); ctx.arc(cx, cy, 20 + 500 * post, 0, Math.PI * 2); ctx.stroke();
+      });
+    }
     ctx.restore();
   }
 

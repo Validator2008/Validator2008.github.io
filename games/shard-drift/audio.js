@@ -298,6 +298,7 @@ export function createAudio(initiallyMuted) {
     }
     dest.connect(clear);
     [src, white].forEach(function (n) { n.start(t0, Math.random() * 0.5); n.stop(t0 + len + 0.05); });
+    return [src, white];
   }
   // A swelling tone (slow attack, long fall) on the clear path.
   function swell(t0, type, f0, f1, peak, attack, len, cutoff) {
@@ -320,12 +321,39 @@ export function createAudio(initiallyMuted) {
   function chronoStartSound(duration) {
     var t = ctx.currentTime;
     ensureBoom();
-    warpTo(true, t, 0.5);
-    // Time sinks away: a long, deep whoosh falling through the low end,
-    // a "vvoom" sliding down under it and a sub swelling in.
-    whoosh(t, [[0, 950], [0.35, 520], [1.6, 85]], 0.75, 0.32, 1.7, 0.6, -0.6, 6);
-    swell(t, 'sawtooth', 150, 34, 0.16, 0.25, 1.5, 320);
-    swell(t, 'sine', 70, 28, 0.42, 0.3, 1.6);
+    // The black hole: a suction swirl rising and spinning round the stereo
+    // field, cut off by a deep implosion "gulp" as it swallows everything…
+    var G = 0.62;
+    var src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), sg = ctx.createGain();
+    src.buffer = lowBuf(); src.loop = true;
+    lp.type = 'lowpass'; lp.Q.value = 7;
+    lp.frequency.setValueAtTime(160, t);
+    lp.frequency.exponentialRampToValueAtTime(1500, t + G);
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(0.9, t + G);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + G + 0.04);
+    src.connect(lp); lp.connect(sg);
+    if (ctx.createStereoPanner) {
+      var pn = ctx.createStereoPanner(), spin = ctx.createOscillator(), sd = ctx.createGain();
+      spin.frequency.setValueAtTime(2.5, t);
+      spin.frequency.exponentialRampToValueAtTime(11, t + G);
+      sd.gain.value = 0.8;
+      spin.connect(sd); sd.connect(pn.pan);
+      sg.connect(pn); pn.connect(clear);
+      spin.start(t); spin.stop(t + G + 0.1);
+    } else sg.connect(clear);
+    src.start(t, Math.random() * 0.5); src.stop(t + G + 0.1);
+    // A low groan bending down as it pulls.
+    swell(t, 'sawtooth', 110, 46, 0.14, G * 0.9, G + 0.05, 260);
+    // The gulp: a hard sub drop and a dull thump.
+    clearTone(t + G, 'sine', 95, 20, 0.62, 0.004, 0.75);
+    clearNoise(t + G, lowBuf(), 'lowpass', 500, 50, 1.4, 0.8, 0.004, 0.7);
+    // …then time sinks away: the world falls into the warp under a long,
+    // deep whoosh, a "vvoom" sliding down and a sub swelling in.
+    warpTo(true, t + G - 0.05, 0.45);
+    whoosh(t + G, [[0, 800], [0.3, 460], [1.5, 80]], 0.6, 0.22, 1.6, 0.6, -0.6, 6);
+    swell(t + G, 'sawtooth', 140, 32, 0.13, 0.2, 1.4, 320);
+    swell(t + G, 'sine', 66, 26, 0.36, 0.25, 1.5);
     // Drone for the whole effect.
     var end = t + duration;
     var lp = ctx.createBiquadFilter(), g = ctx.createGain(), trem = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
@@ -354,19 +382,65 @@ export function createAudio(initiallyMuted) {
   function sonicBoom() {
     var t = ctx.currentTime;
     ensureBoom();
-    warpTo(false, t, 0.25);
-    // Time rushes back: a deep whoosh surging up and sweeping past…
-    whoosh(t, [[0, 110], [0.28, 680], [1.5, 75]], 0.8, 0.26, 1.6, -0.6, 0.6, 5);
-    swell(t, 'sawtooth', 38, 120, 0.12, 0.24, 0.5, 300);
-    // …into the sonic boom: two dull cracks 0.1 s apart (the N-wave),
-    // a heavy low body and a long sub.
-    [0.24, 0.34].forEach(function (d, i) {
-      clearNoise(t + d, noiseBuf, 'bandpass', 900, 380, 0.8, i ? 0.22 : 0.3, 0.003, 0.16);
+    warpTo(false, t, 0.12);
+    // Out of the wormhole: the sonic boom lands at once, two cracks 0.1 s
+    // apart (the N-wave) over a heavy low body and long sub…
+    [0, 0.1].forEach(function (d, i) {
+      clearNoise(t + d, noiseBuf, 'bandpass', 1100, 420, 0.8, i ? 0.24 : 0.34, 0.002, 0.18);
     });
-    clearNoise(t + 0.24, lowBuf(), 'lowpass', 700, 55, 1.2, 0.95, 0.008, 1.4);
-    clearTone(t + 0.24, 'sine', 70, 26, 0.6, 0.008, 1.1);
-    clearTone(t + 0.34, 'sine', 55, 24, 0.4, 0.008, 1.0);
+    clearNoise(t, lowBuf(), 'lowpass', 800, 55, 1.2, 0.95, 0.006, 1.5);
+    clearTone(t, 'sine', 72, 26, 0.62, 0.006, 1.2);
+    clearTone(t + 0.1, 'sine', 56, 24, 0.42, 0.006, 1.1);
+    // …and a deep whoosh rushing outward and away, sweeping across.
+    whoosh(t, [[0, 900], [0.12, 720], [1.7, 70]], 0.75, 0.1, 1.8, -0.7, 0.7, 5);
+    realityShimmer(t);
   }
+  // The wormhole's pull over the last `left` seconds: a reversed whoosh
+  // swelling and opening up (like a reversed cymbal), a riser climbing from
+  // the depths and a shimmer gathering on top. It's cut off by the exit.
+  function chronoRiseSound(left) {
+    var t = ctx.currentTime, end = t + Math.max(0.2, left);
+    var len = end - t;
+    function rise(node, gain, peak) {
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, end);
+      chronoNodes.push(node);
+    }
+    var src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = lowBuf(); src.loop = true;
+    lp.type = 'lowpass'; lp.Q.value = 6;
+    lp.frequency.setValueAtTime(90, t);
+    lp.frequency.exponentialRampToValueAtTime(1600, end);
+    src.connect(lp); lp.connect(g); g.connect(clear);
+    rise(src, g, 0.95);
+    src.start(t, Math.random() * 0.5); src.stop(end + 0.05);
+    var o = ctx.createOscillator(), og = ctx.createGain(), of = ctx.createBiquadFilter();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(40, t);
+    o.frequency.exponentialRampToValueAtTime(180, end);
+    of.type = 'lowpass'; of.frequency.value = 500;
+    o.connect(of); of.connect(og); og.connect(clear);
+    rise(o, og, 0.22);
+    o.start(t); o.stop(end + 0.05);
+    var sh = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), sg = ctx.createGain();
+    sh.buffer = noiseBuf; sh.loop = true;
+    bp.type = 'bandpass'; bp.Q.value = 3;
+    bp.frequency.setValueAtTime(1800, t);
+    bp.frequency.exponentialRampToValueAtTime(5200, end);
+    sh.connect(bp); bp.connect(sg); sg.connect(clear);
+    rise(sh, sg, 0.15);
+    sh.start(t, Math.random() * 0.5); sh.stop(end + 0.05);
+    void len;
+  }
+  // Reality snapping back into place: a bright chord shimmering out, with
+  // a glassy hiss, over the whoosh and boom.
+  function realityShimmer(t) {
+    [440, 659.25, 880, 1318.5, 1760].forEach(function (f, i) {
+      clearTone(t + i * 0.012, 'sine', f * 1.02, f, 0.05, 0.004, 1.1 - i * 0.12);
+    });
+    clearNoise(t, noiseBuf, 'highpass', 6000, 3000, 0.7, 0.09, 0.004, 0.5);
+  }
+
   // Charged: a glassy rising chime, then the voice names the power.
   function powerReadySound(name) {
     var t = ctx.currentTime;
@@ -1377,6 +1451,11 @@ export function createAudio(initiallyMuted) {
       else warpTo(false, ctx.currentTime, 0.15);
     },
     chronoStop: function () { chronoStop(); alienHush = false; },
+    // The wormhole's pull before Chrono Drive ends (left: seconds to go).
+    chronoExitRise: function (left) {
+      if (!live() || !warp) return;
+      chronoRiseSound(left);
+    },
     // Chrono Drive: silence the aliens (on), or let them be heard again.
     setAlienHush: function (on) {
       alienHush = !!on;
