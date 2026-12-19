@@ -10,6 +10,9 @@ export function createAudio(initiallyMuted) {
   // time-warp path (Chrono Drive), which meet in out, the volume and mute.
   // clear: straight to out, for the power's own sounds that must not warp.
   var out = null, clear = null, warp = null;
+  // Chrono Drive hushes the aliens: their hum, tractor, theft, the Hunter's
+  // alarm (tones and spoken warning), its charge whine and bolts.
+  var alienHush = false, hunterSpeech = 0;
   var muted = initiallyMuted;
   var VOLUME = 0.5;
 
@@ -263,6 +266,53 @@ export function createAudio(initiallyMuted) {
   }
   function lowBuf() { return brownBuf || noiseBuf; }
 
+  // A deep whoosh: brown and white noise through a resonant low-pass and a
+  // band-pass whose cutoff follows pts ([seconds, Hz], …), swelling in to
+  // its peak at `peakAt` and dying away by `len`, panned from pan0 to pan1
+  // so it rushes past.
+  function whoosh(t0, pts, peak, peakAt, len, pan0, pan1, q) {
+    var src = ctx.createBufferSource(), white = ctx.createBufferSource();
+    src.buffer = lowBuf(); src.loop = true;
+    white.buffer = noiseBuf; white.loop = true;
+    var wg = ctx.createGain(); wg.gain.value = 0.35;
+    var lp = ctx.createBiquadFilter(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    lp.type = 'lowpass'; lp.Q.value = q || 5;
+    bp.type = 'bandpass'; bp.Q.value = 1.6;
+    [lp, bp].forEach(function (f, k) {
+      f.frequency.setValueAtTime(pts[0][1] * (k ? 0.8 : 1), t0);
+      for (var i = 1; i < pts.length; i++) f.frequency.exponentialRampToValueAtTime(pts[i][1] * (k ? 0.8 : 1), t0 + pts[i][0]);
+    });
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + peakAt);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    src.connect(lp); white.connect(wg); wg.connect(lp);
+    lp.connect(g);
+    var bg = ctx.createGain(); bg.gain.value = 0.6;
+    src.connect(bp); bp.connect(bg); bg.connect(g);
+    var dest = g;
+    if (ctx.createStereoPanner) {
+      var pn = ctx.createStereoPanner();
+      pn.pan.setValueAtTime(pan0, t0);
+      pn.pan.linearRampToValueAtTime(pan1, t0 + len);
+      g.connect(pn); dest = pn;
+    }
+    dest.connect(clear);
+    [src, white].forEach(function (n) { n.start(t0, Math.random() * 0.5); n.stop(t0 + len + 0.05); });
+  }
+  // A swelling tone (slow attack, long fall) on the clear path.
+  function swell(t0, type, f0, f1, peak, attack, len, cutoff) {
+    var o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(f1, t0 + len);
+    f.type = 'lowpass'; f.frequency.value = cutoff || 400;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    o.connect(f); f.connect(g); g.connect(clear);
+    o.start(t0); o.stop(t0 + len + 0.05);
+  }
+
   // Chrono Drive. Start: time drops away (a falling sweep and a sub thud),
   // the world warps, a deep two-saw drone breathes under it and a slow
   // clock ticks. End: the warp snaps off with a sonic boom (a double crack,
@@ -270,11 +320,12 @@ export function createAudio(initiallyMuted) {
   function chronoStartSound(duration) {
     var t = ctx.currentTime;
     ensureBoom();
-    warpTo(true, t, 0.35);
-    clearTone(t, 'sine', 980, 55, 0.22, 0.01, 0.7);
-    clearTone(t, 'triangle', 1960, 110, 0.06, 0.01, 0.6);
-    clearNoise(t, noiseBuf, 'bandpass', 5200, 260, 1.4, 0.18, 0.02, 0.7);
-    clearTone(t + 0.05, 'sine', 90, 34, 0.42, 0.01, 0.55);
+    warpTo(true, t, 0.5);
+    // Time sinks away: a long, deep whoosh falling through the low end,
+    // a "vvoom" sliding down under it and a sub swelling in.
+    whoosh(t, [[0, 950], [0.35, 520], [1.6, 85]], 0.75, 0.32, 1.7, 0.6, -0.6, 6);
+    swell(t, 'sawtooth', 150, 34, 0.16, 0.25, 1.5, 320);
+    swell(t, 'sine', 70, 28, 0.42, 0.3, 1.6);
     // Drone for the whole effect.
     var end = t + duration;
     var lp = ctx.createBiquadFilter(), g = ctx.createGain(), trem = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
@@ -303,18 +354,18 @@ export function createAudio(initiallyMuted) {
   function sonicBoom() {
     var t = ctx.currentTime;
     ensureBoom();
-    warpTo(false, t, 0.06);
-    // N-wave: two sharp cracks ~0.1 s apart.
-    [0, 0.1].forEach(function (d, i) {
-      clearNoise(t + d, noiseBuf, 'highpass', 1500, 900, 0.7, i ? 0.42 : 0.55, 0.002, 0.14);
-      clearNoise(t + d, noiseBuf, 'bandpass', 2600, 1200, 0.9, 0.22, 0.002, 0.08);
+    warpTo(false, t, 0.25);
+    // Time rushes back: a deep whoosh surging up and sweeping past…
+    whoosh(t, [[0, 110], [0.28, 680], [1.5, 75]], 0.8, 0.26, 1.6, -0.6, 0.6, 5);
+    swell(t, 'sawtooth', 38, 120, 0.12, 0.24, 0.5, 300);
+    // …into the sonic boom: two dull cracks 0.1 s apart (the N-wave),
+    // a heavy low body and a long sub.
+    [0.24, 0.34].forEach(function (d, i) {
+      clearNoise(t + d, noiseBuf, 'bandpass', 900, 380, 0.8, i ? 0.22 : 0.3, 0.003, 0.16);
     });
-    // Heavy body and sub.
-    clearNoise(t, lowBuf(), 'lowpass', 900, 70, 0.8, 0.95, 0.006, 1.2);
-    clearTone(t, 'sine', 78, 30, 0.6, 0.006, 0.9);
-    clearTone(t + 0.1, 'sine', 62, 28, 0.4, 0.006, 0.8);
-    // A bright release: time snapping back.
-    clearTone(t + 0.02, 'sine', 180, 1400, 0.07, 0.01, 0.35);
+    clearNoise(t + 0.24, lowBuf(), 'lowpass', 700, 55, 1.2, 0.95, 0.008, 1.4);
+    clearTone(t + 0.24, 'sine', 70, 26, 0.6, 0.008, 1.1);
+    clearTone(t + 0.34, 'sine', 55, 24, 0.4, 0.008, 1.0);
   }
   // Charged: a glassy rising chime, then the voice names the power.
   function powerReadySound(name) {
@@ -1162,7 +1213,7 @@ export function createAudio(initiallyMuted) {
     },
     // Scavenger tractor beam: a warbling hum rising as it reels the buoy in.
     tractor: function () {
-      if (!live()) return;
+      if (!live() || alienHush) return;
       var t = ctx.currentTime, len = 0.9;
       if (tractorVoice) { try { tractorVoice.stop(); } catch (e) { /* ignore */ } }
       var o = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), g = ctx.createGain();
@@ -1185,7 +1236,7 @@ export function createAudio(initiallyMuted) {
     },
     // The buoy taken aboard: a sucking blip, then a low mocking two-note.
     stolen: function () {
-      if (!live()) return;
+      if (!live() || alienHush) return;
       if (tractorVoice) { try { tractorVoice.stop(); } catch (e) { /* ignore */ } tractorVoice = null; }
       var t = ctx.currentTime;
       tone(t, 'sine', 900, 160, 0.2, 0.16);
@@ -1284,12 +1335,13 @@ export function createAudio(initiallyMuted) {
     },
     // The Hunter appears: a two-tone radio alert, then a spoken warning.
     hunterAlert: function () {
-      if (!live()) return;
+      if (!live() || alienHush) return;
       var t = ctx.currentTime;
       [0, 0.16].forEach(function (d, i) {
         tone(t + d, 'square', i ? 660 : 880, i ? 660 : 880, 0.05, 0.12);
       });
-      setTimeout(function () { speak('Warning. Hunter inbound.'); }, 380);
+      clearTimeout(hunterSpeech);
+      hunterSpeech = setTimeout(function () { if (!alienHush) speak('Warning. Hunter inbound.'); }, 380);
     },
     // Death Ray: charging (total seconds; from = share already charged when
     // resuming), the beam (seconds; fresh = it has just fired), and a stop.
@@ -1324,7 +1376,16 @@ export function createAudio(initiallyMuted) {
       if (boom && live()) sonicBoom();
       else warpTo(false, ctx.currentTime, 0.15);
     },
-    chronoStop: chronoStop,
+    chronoStop: function () { chronoStop(); alienHush = false; },
+    // Chrono Drive: silence the aliens (on), or let them be heard again.
+    setAlienHush: function (on) {
+      alienHush = !!on;
+      if (!on) return;
+      clearTimeout(hunterSpeech);
+      if (synth && synth.speaking) stopSpeech(); // a Hunter warning mid-sentence
+      if (tractorVoice) { try { tractorVoice.stop(); } catch (e) { /* ignore */ } tractorVoice = null; }
+      if (ctx && alienGain) alienGain.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+    },
     // The beam burning through something: a short sizzle.
     rayHit: function () {
       if (!live()) return;
@@ -1333,14 +1394,14 @@ export function createAudio(initiallyMuted) {
     },
     // The Hunter charging a bolt: a quick rising whine.
     hunterCharge: function () {
-      if (!live()) return;
+      if (!live() || alienHush) return;
       var t = ctx.currentTime;
       tone(t, 'sawtooth', 220, 880, 0.035, 0.34);
       tone(t, 'sine', 440, 1760, 0.05, 0.34);
     },
     // The bolt leaving: a hard, low plasma snap.
     boltFire: function () {
-      if (!live()) return;
+      if (!live() || alienHush) return;
       var t = ctx.currentTime;
       noiseBurst(t, 'bandpass', 1800, 1.2, 0.3, 0.06);
       tone(t, 'square', 620, 90, 0.11, 0.22);
@@ -1348,14 +1409,14 @@ export function createAudio(initiallyMuted) {
     },
     // A bolt stopped by a rock, missile or halo, or fizzling out.
     boltPop: function () {
-      if (!live()) return;
+      if (!live() || alienHush) return;
       var t = ctx.currentTime;
       noiseBurst(t, 'highpass', 2200, 0.9, 0.22, 0.09);
       tone(t, 'triangle', 900, 300, 0.07, 0.12);
     },
     setAlien: function (on) {
       if (!ctx || !alienGain) return;
-      alienGain.gain.setTargetAtTime(on ? 0.07 : 0, ctx.currentTime, 0.08);
+      alienGain.gain.setTargetAtTime(on && !alienHush ? 0.07 : 0, ctx.currentTime, alienHush ? 0.03 : 0.08);
     },
     setMuted: function (m) {
       muted = m;

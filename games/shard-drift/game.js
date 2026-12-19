@@ -1141,6 +1141,7 @@ export function mount(root) {
         case 'powerStart':
           if (e.id === 'chrono') {
             audio.chronoStart(e.duration);
+            audio.setAlienHush(true);
             chrono.rings.push({ x: e.x, y: e.y, t: 0, kind: 'in' });
             chrono.ghosts.length = 0;
           }
@@ -1150,6 +1151,7 @@ export function mount(root) {
           if (e.id === 'chrono') {
             var boom = e.reason === 'expired';
             audio.chronoEnd(boom);
+            audio.setAlienHush(false);
             if (boom) {
               chrono.rings.push({ x: e.x, y: e.y, t: 0, kind: 'boom' });
               shake = Math.max(shake, 6);
