@@ -34,16 +34,16 @@
     }
 
     /* ── Nav ── */
+    /* Not sticky on this page: scrolled away, it leaves the arena more room. */
     header {
-      position: sticky;
-      top: 0;
+      position: relative;
       z-index: 10;
       backdrop-filter: blur(14px);
       background: rgba(11, 16, 33, 0.85);
       border-bottom: 1px solid var(--border);
     }
     nav {
-      max-width: 1100px;
+      max-width: 1480px;
       margin: 0 auto;
       display: flex;
       align-items: center;
@@ -150,7 +150,7 @@
     }
     /* ── Layout ── */
     main {
-      max-width: 1040px;
+      max-width: 1480px;
       margin: 0 auto;
       padding: 32px 20px 64px;
     }
@@ -179,17 +179,72 @@
 
     /* ── Shard Drift ── */
     #shard-drift {
-      --sd-header: 60px;
+      --sd-header: 0px;
       --sd-hud: 54px;
       --sd-controls: 0px;
-      --sd-chrome: calc(var(--sd-header) + var(--sd-hud) + var(--sd-controls) + 36px);
+      /* --sd-hud-h: the score bar's measured height (game.js), when known. */
+      --sd-chrome: calc(var(--sd-header) + var(--sd-hud-h, var(--sd-hud)) + var(--sd-controls) + 24px);
+      /* The arena's width: as wide as fits the viewport's height (with the
+         score bar and the cockpit view under it). */
+      --sd-arena-w: calc((100svh - var(--sd-chrome) - 10px) * 10 / 9);
       --sd-copper: #efa673;
       --sd-amber: #ffb347;
       --sd-cyan: #5ef0ff;
     }
     .sd-root [hidden] { display: none !important; }
     .sd-root { display: flex; flex-direction: column; gap: 10px; }
+    /* The score bar and the page's heading, intro and credits line up with
+       the arena (never narrower than 1000px, so the score bar stays on one
+       row). */
+    #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-hud,
+    main > h1, main > .subtitle, main > .credits {
+      width: min(100%, max(1000px, calc((100svh - 88px) * 10 / 9)));
+      margin-left: auto;
+      margin-right: auto;
+    }
     .sd-root button { font-family: inherit; }
+    /* Wide, short windows (most laptops): the score bar becomes a column
+       beside the arena, so the arena gets the window's whole height. */
+    @media (min-aspect-ratio: 3/2) and (min-width: 1000px) {
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) {
+        --sd-chrome: calc(var(--sd-controls) + 24px);
+        display: grid;
+        grid-template-columns: 188px minmax(0, 1fr);
+        column-gap: 12px;
+        align-items: start;
+        width: min(100%, calc(200px + (100svh - 34px) * 10 / 9));
+        margin: 0 auto;
+      }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) > * { grid-column: 2; }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) > .sd-hud {
+        grid-column: 1;
+        grid-row: 1 / span 4;
+        width: auto;
+        margin: 0;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-content: start;
+        gap: 12px 10px;
+        padding: 12px;
+        position: sticky;
+        top: 6px;
+      }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-stat { min-width: 0; }
+      /* Pairs first; then the streak (blank until one runs) and the power
+         across the column, then the buttons. */
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-streak { grid-column: 1 / -1; order: 1; }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-power-stat { grid-column: 1 / -1; order: 2; }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-hud-actions { order: 3; }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-hud-actions {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin: 4px 0 0;
+      }
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-hud-actions .sd-btn { min-width: 0; padding-left: 6px; padding-right: 6px; }
+      main > h1, main > .subtitle, main > .credits { width: min(100%, calc(200px + (100svh - 34px) * 10 / 9)); }
+    }
     .sd-root :focus-visible {
       outline: 3px solid var(--accent-2);
       outline-offset: 3px;
@@ -276,6 +331,15 @@
       transform-origin: left center;
     }
     .sd-hud-actions { margin-left: auto; display: flex; gap: 8px; }
+    /* A score bar on top of a narrower page: tighter, so it keeps to one row. */
+    @media (max-width: 1150px) {
+      .sd-hud { column-gap: 11px; padding-left: 12px; padding-right: 10px; }
+      .sd-stat { min-width: 2.9em; }
+      .sd-lives-stat { min-width: 4.9em; }
+      .sd-streak { min-width: 3.9em; }
+      .sd-hud-actions { gap: 5px; }
+      .sd-hud-actions .sd-btn-small { padding: 6px 9px; font-size: 0.76rem; }
+    }
     .sd-touch-mode .sd-hud-actions { display: none; }
     /* Silent: switches all sound off. It sits in the arena's top-right
        corner during play (the title screen's music button uses that spot). */
@@ -763,6 +827,7 @@
     }
     /* Let the card shrink to the arena instead of to the tiles' canvases. */
     .sd-overlay .sd-card:has(.sd-ship-picker) { min-width: 0; width: min(100%, 470px); }
+    .sd-overlay[data-overlay="ready"] .sd-card:has(.sd-ship-picker) { width: auto; }
     .sd-ship-tile {
       display: flex;
       flex-direction: column;
@@ -796,26 +861,73 @@
       .sd-ship-tile:hover { transform: none; }
     }
 
-    /* Title screen: global top 10 beside the title card (stacked below it on
-       narrow arenas, where it shows the top 5). */
-    .sd-overlay[data-overlay="ready"] { gap: 26px; justify-content: flex-start; }
-    /* Auto margins centre the pair and still let a tall overlay scroll. */
-    .sd-overlay[data-overlay="ready"] .sd-card { margin: auto 0 auto auto; }
-    .sd-title-board {
-      flex: 0 0 250px;
-      margin: auto auto auto 0;
-      padding: 12px 10px 10px;
+    /* Title screen: two columns on a wide arena. On the left, the title,
+       the flying ship, the ship picker and Play; on the right, the controls
+       (one per line) over the global top 10. A narrower arena stacks them,
+       and a small one moves the top 10 onto the page (below). */
+    .sd-overlay[data-overlay="ready"] { padding: 18px 22px; }
+    .sd-title-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(250px, 300px);
+      align-items: center;
+      gap: 18px clamp(18px, 4cqw, 48px);
+      width: min(100%, 940px);
+      margin: auto;
+    }
+    .sd-overlay .sd-card.sd-title-main { width: auto; max-width: 520px; margin: 0 auto; }
+    .sd-title-main .sd-hero { width: 100%; max-width: 440px; }
+    .sd-title-main .sd-ship-picker { max-width: 460px; gap: 8px; margin-bottom: 18px; }
+    .sd-title-main .sd-ship-role { font-size: 0.66rem; }
+    .sd-title-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .sd-panel {
+      padding: 12px 12px 10px;
       background: rgba(10, 14, 24, 0.72);
       border: 1px solid var(--border);
       border-radius: 10px;
+      text-align: left;
     }
+    .sd-title-controls .sd-guide {
+      gap: 5px;
+      margin: 0;
+      font-size: 0.8rem;
+    }
+    /* Each control: its keys in one column (as wide as the widest), what it
+       does beside them. */
+    .sd-title-controls .sd-guide { grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
+    .sd-title-controls .sd-guide > div { display: contents; }
+    .sd-guide .sd-keys { margin: 0; white-space: nowrap; }
+    .sd-act { color: var(--text); opacity: 0.88; }
+    .sd-guide-power { display: block; font-size: 0.72rem; color: var(--muted); opacity: 1; }
+    .sd-title-controls .sd-touch-note { margin: 8px 0 0; font-size: 0.74rem; }
     .sd-title-board .sd-board-list { font-size: 0.8rem; }
     .sd-title-board .sd-board-list li { padding: 2px 6px; }
+    /* Short arenas: a smaller ship, and the top 10 cut to 8. */
+    @container (max-width: 900px) {
+      .sd-title-main .sd-hero { max-width: 360px; margin-bottom: 8px; }
+      .sd-title-board .sd-board-list li:nth-child(n+9) { display: none; }
+    }
+    /* Small arenas: the picker tiles stand in for the flying ship. */
+    @container (max-width: 600px) {
+      .sd-title-main .sd-hero { display: none; }
+    }
+    /* Small touch arenas: no room for the controls; the touch buttons say
+       what they do. */
+    @container (max-width: 520px) {
+      .sd-touch-mode .sd-title-controls { display: none; }
+    }
+    /* Mid-size arenas (the top 10 is on the page): a tighter pair of columns. */
     @container (max-width: 760px) {
-      .sd-overlay[data-overlay="ready"] { flex-direction: column; gap: 14px; }
-      .sd-overlay[data-overlay="ready"] .sd-card { margin: auto auto 0; }
-      .sd-title-board { flex: none; width: min(100%, 320px); margin: 0 auto auto; }
-      .sd-title-board .sd-board-list li:nth-child(n+6) { display: none; }
+      .sd-overlay[data-overlay="ready"] { padding: 14px; }
+      .sd-title-layout { grid-template-columns: minmax(0, 1fr) minmax(220px, 250px); gap: 14px 18px; }
+      .sd-title-main .sd-hero { max-width: 300px; margin-bottom: 6px; }
+      .sd-title-main .sd-ship-picker { gap: 5px; margin-bottom: 12px; }
+      .sd-title-controls .sd-guide { font-size: 0.76rem; }
+    }
+    /* Narrow arenas: one column, the controls in two columns under Play. */
+    @container (max-width: 560px) {
+      .sd-overlay[data-overlay="ready"] { padding: 14px; }
+      .sd-title-layout { grid-template-columns: minmax(0, 1fr); width: min(100%, 520px); }
+      .sd-title-controls .sd-guide { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); gap: 5px 10px; font-size: 0.76rem; }
     }
 
     /* Small arenas: the top 10 sits on the page under the game while the
@@ -1068,23 +1180,23 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-20-crush3",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-20-crush3",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-20-crush3",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-20-crush3",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-20-crush3",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-20-crush3",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-20-crush3",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-20-crush3",
-    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-20-crush3",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-20-crush3",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-20-crush3",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-20-crush3",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-20-crush3",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-20-crush3",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-20-crush3",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-20-crush3",
-    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-20-crush3"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-20-layout",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-20-layout",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-20-layout",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-20-layout",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-20-layout",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-20-layout",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-20-layout",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-20-layout",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-20-layout",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-20-layout",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-20-layout",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-20-layout",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-20-layout",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-20-layout",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-20-layout",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-20-layout",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-20-layout"
   }
 }
 </script>

@@ -42,7 +42,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 
 ### Screens
 
-- **Ready:** the title, a short animation of your ship at work, the ship picker, a controls guide, **Play** and **Rules & guide**.
+- **Ready:** in two columns on a wide arena. On the left: the title, a short animation of your ship at work, the ship picker, **Play** and **Rules & guide**. On the right: a **Controls** panel (one control per line, keys on the left, what they do on the right, with the chosen ship's power under **Ship power**) above the global top 10. The controls' keys share one column, as wide as the widest. Below 760px the top 10 moves onto the page and the columns tighten; below 600px the ship animation goes; below 560px they stack, with the controls in two columns; and small touch screens drop the controls panel.
   - **Choose your ship:** four animated tiles, each showing a ship with its engines lit, nav lights blinking and both missiles aboard; the selected one also shows its gun glowing. Click or tap a tile, or use the arrow keys once a tile has focus. Your choice is remembered for next time, and the animation above the guide shows it. On small screens the tiles take that animation's place.
 
     | Ship | Role | Look |
@@ -57,7 +57,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
   - **Fixed for the run:** the ship can only be picked here or on the Run over screen, before a new run. There's no picker while you play or pause.
   - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
   - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
-  - **Global top 10:** the leaderboard's top 10 sits beside the title card. On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.18).
+  - **Global top 10:** the leaderboard's top 10 sits under the controls panel, beside the title (top 8 on shorter arenas). On smaller screens it appears on the page under the game instead, while the title screen is showing. **View top 100** opens the full board (see 2.18).
   - **Rules & guide** drops down a panel with this document. Its contents links jump within the panel, and `Esc`, **Close** or a click outside closes it.
 - **In play:** the score bar shows Score, Best, Wave, Lives (with the green repair meter underneath), the active Streak multiplier (with a bar that drains as the streak window runs out), Shield (ON when equipped), Halo (one ◆ per diamond left), Rapid (seconds of rapid fire left) and Nukes. The **Nuke**, **Missile** and **Ray** buttons show how many you have, and the missiles you're carrying are also drawn on your ship's sides.
 - **Cockpit view:** the strip under the arena is a live view from your ship's cockpit, looking along the nose.
@@ -498,7 +498,7 @@ Each ship design has its own super power. It charges while you play, and once it
 - **Your pilot name:** your first run gives you a random pilot name, such as *Cobalt Falcon 41*. It's tied to this browser, and you keep it unless you change it.
 - **Changing your name:** on the Run over screen, choose **Edit name** next to your pilot name, type a new one and press **Save** or `Enter`. `Esc` or **Cancel** keeps the current name. A name can be up to 20 characters: letters in any language, digits and single spaces. Punctuation, symbols and emoji aren't allowed. Names are unique on the board, ignoring upper and lower case, so the game tells you if one is already taken. **Edit name** appears once your run has been recorded.
 - **One entry per pilot:** the board keeps your **best** score. A lower run is still recorded but doesn't lower your entry. Equal scores rank by who reached them first.
-- **On the title screen:** the top 10, beside the title card (or under the game on smaller screens).
+- **On the title screen:** the top 10, under the controls panel beside the title (or under the game on smaller screens).
 - **On the Run over screen:** your pilot name, best score and place, and the top 10 (top 5 on small screens), with your own row highlighted.
 - **Top 100:** **View top 100**, on the title screen or the Run over screen, drops down a panel with the top 100: place, pilot, score and the date each score was set. Your row is highlighted, and the panel says your place, or that you're not in the top 100 yet. It's loaded fresh each time it opens. `Esc`, **Close** or a click outside closes it.
 - **Offline or unavailable:** the game is never held up. The panel says the board is unavailable, and the score is sent with your next run instead.
@@ -830,7 +830,9 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 4.6 Layout and responsiveness
 
-- **Arena size:** the arena keeps a 4:3 aspect ratio, and the cockpit view under it shares its width at 20:3. Their shared width is `min(100%, (100svh − chrome − 10px) × 10/9)`: the arena (0.75 × width), the cockpit view (0.15 × width) and the 10px gap between them fill the height the arena alone used to. So on most screens the arena, the cockpit view and the controls fit in one viewport.
+- **Arena size:** the arena keeps a 4:3 aspect ratio, and the cockpit view under it shares its width at 20:3. Their shared width is `min(100%, (100svh − chrome − 10px) × 10/9)`: the arena (0.75 × width), the cockpit view (0.15 × width) and the 10px gap between them fill the height the arena alone used to. So on most screens the arena, the cockpit view and the controls fit in one viewport. The chrome is the score bar (its measured height, `--sd-hud-h`, set by `resize()` in `game.js`, so a score bar that wraps onto two rows is allowed for), the touch controls (when they sit below) and 24px; the site header isn't counted, since on this page it isn't sticky and scrolls away.
+- **Score bar beside the arena:** on wide, short windows (at least 3:2 and 1000px wide, without touch controls or full view), the score bar becomes a 188px column to the left of the arena: the stats in pairs, then the streak and the ship power across it, then Nuke, Missile, Ray and Pause in a 2 × 2 grid. It stays in view as the page scrolls. The arena then uses the window's whole height: `(100svh − 34px) × 10/9`. Narrower windows keep the bar on top, tightened below 1150px so it stays on one row down to about 1000px. The page is up to 1440px wide, so on a big screen the arena grows with the window's height. Pressing **Play** scrolls the game to the top of the window when any of it is cut off (`bringIntoView()`).
+- **Page width:** the page's heading, intro and credits line up with the game. With the score bar on top, they and the bar are never narrower than 1000px.
 - **Touch layouts:**
   - Portrait puts the arena on top and a single row of controls below: Left, Right | Pause/Nuke | Thrust, Fire.
   - Short landscape screens put the controls in columns either side of the arena.

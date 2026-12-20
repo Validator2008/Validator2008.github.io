@@ -54,31 +54,37 @@ export const TEMPLATE =
       '<div class="sd-overlay" data-overlay="ready" role="dialog" aria-modal="false" aria-labelledby="sd-title-ready">' +
         '<button type="button" class="sd-btn sd-btn-small sd-music-btn" data-action="music" aria-pressed="false">' +
           '<span aria-hidden="true">♪</span> <span data-text="music">Play music</span></button>' +
-        '<div class="sd-card">' +
-          '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
-          '<canvas class="sd-hero" aria-hidden="true"></canvas>' +
-          '<p class="sd-picker-label" id="sd-picker-ready">Choose your ship</p>' +
-          '<div class="sd-ship-picker" role="radiogroup" aria-labelledby="sd-picker-ready" data-ship-picker></div>' +
-          '<div class="sd-guide">' +
-            '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span> Rotate</div>' +
-            '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span> Thrust</div>' +
-            '<div><span class="sd-keys"><kbd>Space</kbd></span> Fire (tap)</div>' +
-            '<div><span class="sd-keys"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></span> Nuke / Missile / Death Ray</div>' +
-            '<div><span class="sd-keys"><kbd>Q</kbd></span> Ship power, when charged <span class="sd-guide-power" data-guide-power></span></div>' +
-            '<div><span class="sd-keys"><kbd>Esc</kbd></span> Pause</div>' +
+        '<div class="sd-title-layout">' +
+          '<div class="sd-card sd-title-main">' +
+            '<h2 class="sd-title" id="sd-title-ready">Shard Drift</h2>' +
+            '<canvas class="sd-hero" aria-hidden="true"></canvas>' +
+            '<p class="sd-picker-label" id="sd-picker-ready">Choose your ship</p>' +
+            '<div class="sd-ship-picker" role="radiogroup" aria-labelledby="sd-picker-ready" data-ship-picker></div>' +
+            '<div class="sd-row">' +
+              '<button type="button" class="sd-btn sd-primary" data-action="play">Play</button>' +
+              '<button type="button" class="sd-btn sd-rules-btn" data-action="rules" aria-haspopup="dialog" aria-expanded="false">Rules &amp; guide <span aria-hidden="true">▾</span></button>' +
+            '</div>' +
           '</div>' +
-          '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
-          '<div class="sd-row">' +
-            '<button type="button" class="sd-btn sd-primary" data-action="play">Play</button>' +
-            '<button type="button" class="sd-btn sd-rules-btn" data-action="rules" aria-haspopup="dialog" aria-expanded="false">Rules &amp; guide <span aria-hidden="true">▾</span></button>' +
+          '<div class="sd-title-side">' +
+            '<section class="sd-panel sd-title-controls" aria-labelledby="sd-controls-h">' +
+              '<h3 class="sd-board-title" id="sd-controls-h">Controls</h3>' +
+              '<div class="sd-guide">' +
+                '<div><span class="sd-keys"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span><span class="sd-act">Rotate</span></div>' +
+                '<div><span class="sd-keys"><kbd>↑</kbd> / <kbd>W</kbd></span><span class="sd-act">Thrust</span></div>' +
+                '<div><span class="sd-keys"><kbd>Space</kbd></span><span class="sd-act">Fire (tap)</span></div>' +
+                '<div><span class="sd-keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span class="sd-act">Nuke, Missile, Ray</span></div>' +
+                '<div class="sd-guide-q"><span class="sd-keys"><kbd>Q</kbd></span><span class="sd-act">Ship power <span class="sd-guide-power" data-guide-power></span></span></div>' +
+                '<div><span class="sd-keys"><kbd>Esc</kbd></span><span class="sd-act">Pause</span></div>' +
+              '</div>' +
+              '<p class="sd-touch-note">On touch screens, use the buttons beside the arena. You can hold several at once.</p>' +
+            '</section>' +
+            '<section class="sd-panel sd-title-board" data-title-board aria-labelledby="sd-title-board-h" hidden>' +
+              '<h3 class="sd-board-title" id="sd-title-board-h">Global top 10</h3>' +
+              '<ol class="sd-board-list" data-title-board-list><li class="sd-board-empty">Loading…</li></ol>' +
+              '<button type="button" class="sd-btn sd-btn-small sd-board-more" data-action="leaderboard" aria-haspopup="dialog">View top 100</button>' +
+            '</section>' +
           '</div>' +
-
         '</div>' +
-      '<section class="sd-title-board" data-title-board aria-labelledby="sd-title-board-h" hidden>' +
-          '<h3 class="sd-board-title" id="sd-title-board-h">Global top 10</h3>' +
-          '<ol class="sd-board-list" data-title-board-list><li class="sd-board-empty">Loading…</li></ol>' +
-          '<button type="button" class="sd-btn sd-btn-small sd-board-more" data-action="leaderboard" aria-haspopup="dialog">View top 100</button>' +
-        '</section>' +
       '</div>' +
 
       '<div class="sd-overlay" data-overlay="paused" role="dialog" aria-modal="false" aria-labelledby="sd-title-paused" hidden>' +
@@ -126,7 +132,7 @@ export const TEMPLATE =
       '<button type="button" class="sd-touch-btn sd-fire" data-hold="fire" tabindex="-1" aria-label="Fire">Fire</button>' +
     '</div>' +
   '</div>' +
-  '<section class="sd-title-board sd-title-board-page" data-title-board aria-labelledby="sd-title-board-h2" hidden>' +
+  '<section class="sd-panel sd-title-board sd-title-board-page" data-title-board aria-labelledby="sd-title-board-h2" hidden>' +
     '<h3 class="sd-board-title" id="sd-title-board-h2">Global top 10</h3>' +
     '<ol class="sd-board-list" data-title-board-list><li class="sd-board-empty">Loading…</li></ol>' +
     '<button type="button" class="sd-btn sd-btn-small sd-board-more" data-action="leaderboard" aria-haspopup="dialog">View top 100</button>' +

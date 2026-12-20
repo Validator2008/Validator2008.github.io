@@ -54,6 +54,7 @@ export function mount(root) {
   var canvas = $('.sd-canvas');
   var ctx = canvas.getContext('2d');
   var cockpitEl = $('.sd-cockpit');
+  var hudBar = $('.sd-hud');
   var liveRegion = $('[data-live]');
   var overlays = {
     ready: $('[data-overlay="ready"]'),
@@ -147,6 +148,10 @@ export function mount(root) {
   // ── Layout ─────────────────────────────────────────────────────────────
   function resize() {
     fitFullView();
+    // The score bar's real height (it can wrap onto two rows), so the
+    // arena's size leaves room for it.
+    var hh = Math.round(hudBar.getBoundingClientRect().height) + 'px';
+    if (root.style.getPropertyValue('--sd-hud-h') !== hh) root.style.setProperty('--sd-hud-h', hh);
     var rect = arena.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -237,6 +242,7 @@ export function mount(root) {
     ro = new ResizeObserver(resize);
     ro.observe(arena);
     ro.observe(cockpitEl);
+    ro.observe(hudBar);
   } else {
     on(window, 'resize', resize);
   }
@@ -495,7 +501,7 @@ export function mount(root) {
     // The controls list names the chosen ship's power.
     var pw = Sim.powerDef(shipId);
     root.querySelectorAll('[data-guide-power]').forEach(function (el) {
-      el.textContent = '(' + shipDesign(shipId).name + ': ' + (pw ? pw.name : 'none yet') + ')';
+      el.textContent = shipDesign(shipId).name + ': ' + (pw ? pw.name : 'none yet');
     });
   }
   syncPicker();
@@ -688,13 +694,16 @@ export function mount(root) {
     startLoop();
   }
 
-  // If the HUD or arena is cut off, scroll the game block into view.
+  // The arena is sized so the score bar, arena and cockpit view fit the
+  // window together (the page's header scrolls away): if any of them is
+  // cut off, scroll the game block to the top of the window.
   function bringIntoView() {
+    if (fullView) return;
     var r = root.getBoundingClientRect();
-    var header = document.querySelector('header');
-    var top = header ? header.getBoundingClientRect().bottom : 0;
+    var header = document.querySelector('header'), top = 0;
+    if (header && /sticky|fixed/.test(getComputedStyle(header).position)) top = header.getBoundingClientRect().bottom;
     if (r.top < top || r.bottom > window.innerHeight) {
-      window.scrollBy({ top: r.top - top - 8, behavior: reducedMotion ? 'auto' : 'smooth' });
+      window.scrollBy({ top: r.top - top - 6, behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   }
 
