@@ -118,7 +118,17 @@ export function mount(root) {
   // enter is the black hole swallowing everything as it starts ({ t, specks }).
   var chrono = { amt: 0, ghosts: [], ghostCarry: 0, rings: [], pre: 0, preFired: false, burst: null, enter: null };
   var ghostSprites = {};     // shipId → cyan silhouette canvas
-  var POWER_GAINS = { nearMiss: 'NEAR MISS', closeMiss: 'CLOSE CALL', thread: 'THREADED', fastKill: 'TOP SPEED' };
+  // Gravity Crush's look: core (0–1) is the Mantis's core opening; on while
+  // it compresses (t: seconds in, x, y: the ship); waves are the expanding
+  // shockwaves; zap holds this frame's lightning paths (redrawn every few
+  // frames so they flicker).
+  var crush = { core: 0, on: false, t: 0, x: 0, y: 0, waves: [], zap: null, zapAge: 0 };
+  var POWER_GAINS = { nearMiss: 'NEAR MISS', closeMiss: 'CLOSE CALL', thread: 'THREADED', fastKill: 'TOP SPEED',
+    nearKill: 'CLOSE KILL', closeKill: 'POINT BLANK', haloKill: 'HALO KILL', shieldAbsorb: 'SHIELD SOAK' };
+  var KILL_GAINS = { fastKill: true, nearKill: true, closeKill: true, haloKill: true }; // shown under the kill's points
+  var POWER_COLORS = { chrono: COLORS.cyan, crush: '#ff5af0' };
+  // What the voice says once a power is charged (default: "<name> ready.").
+  var POWER_VOICE = { crush: 'Gravity Crush is ready.' };
   var stars = FX.stars.map(function (layer) {
     var list = [];
     for (var i = 0; i < layer.count; i++) {
@@ -651,7 +661,9 @@ export function mount(root) {
     audio.musicStop(0.8); // title music fades out as the run begins
     run = Sim.createRun({ ship: shipId });
     audio.chronoStop();
+    audio.crushStop();
     chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0; chrono.pre = 0; chrono.burst = null; chrono.enter = null;
+    crush.core = 0; crush.on = false; crush.waves.length = 0; crush.zap = null;
     particles.length = 0;
     popups.length = 0;
     rockShapes.clear();
@@ -759,6 +771,7 @@ export function mount(root) {
     mode = 'over';
     clearInputs();
     audio.chronoStop();
+    audio.crushStop();
     var isNewBest = run.score > best;
     saveBest();
     $('[data-text="final"]').textContent = run.score.toLocaleString();
@@ -1131,17 +1144,30 @@ export function mount(root) {
           var gainWord = POWER_GAINS[e.reason];
           if (gainWord) {
             // A kill's reward sits under its points; the rest above the ship.
-            var gy = e.reason === 'fastKill' ? e.y + 26 : e.y - 34;
-            popups.push({ x: e.x, y: gy, t: 0, text: gainWord + ' +' + e.amount + '%', hot: true, color: COLORS.cyan });
+            var gy = KILL_GAINS[e.reason] ? e.y + 26 : e.y - 34;
+            popups.push({ x: e.x, y: gy, t: 0, text: gainWord + ' +' + e.amount + '%', hot: true, color: powerColor() });
           }
           break;
         case 'powerReady':
-          audio.powerReady(e.name);
+          audio.powerReady(POWER_VOICE[e.id] || e.name + ' ready.');
           flashHud('sd-power-flash');
-          if (run.ship.alive) popups.push({ x: run.ship.x, y: run.ship.y - 40, t: 0, text: e.name.toUpperCase() + ' READY', hot: true, big: true, color: COLORS.cyan });
-          announce(e.name + ' ready. Press Q.');
+          if (run.ship.alive) popups.push({ x: run.ship.x, y: run.ship.y - 40, t: 0, text: e.name.toUpperCase() + ' READY', hot: true, big: true, color: powerColor() });
+          announce((POWER_VOICE[e.id] || e.name + ' ready.') + ' Press Q.');
+          break;
+        case 'crushWave':
+          // The shockwave: rings, flash, a punch of the view, sparks on every
+          // target it hits.
+          crush.waves.push({ x: e.x, y: e.y, t: 0 });
+          shake = Math.max(shake, 12);
+          sparks(e.x, e.y, 30, '#c58cff');
+          sparks(e.x, e.y, 16, '#ffffff');
+          for (var ch = 0; ch < e.hits.length; ch++) sparks(e.hits[ch].x, e.hits[ch].y, 8, '#ff5af0');
           break;
         case 'powerStart':
+          if (e.id === 'crush') {
+            audio.crushStart(e.duration, e.targets ? e.targets.length : 0);
+            crush.on = true; crush.t = 0; crush.x = e.x; crush.y = e.y; crush.zap = null;
+          }
           if (e.id === 'chrono') {
             audio.chronoStart(e.duration);
             audio.setAlienHush(true);
@@ -1152,6 +1178,10 @@ export function mount(root) {
           announce(e.name + ' engaged.');
           break;
         case 'powerEnd':
+          if (e.id === 'crush') {
+            crush.on = false;
+            audio.crushEnd(e.reason === 'expired');
+          }
           if (e.id === 'chrono') {
             var boom = e.reason === 'expired';
             audio.chronoEnd(boom);
@@ -1338,6 +1368,7 @@ export function mount(root) {
     // own exhaust does not.
     var wscale = run && mode === 'playing' ? Sim.worldScale(run) : 1;
     updateChrono(dt);
+    updateCrush(dt);
     for (var i = particles.length - 1; i >= 0; i--) {
       var p = particles[i];
       var pdt = p.exhaust ? dt : dt * wscale;
@@ -1388,6 +1419,49 @@ export function mount(root) {
 
   // Chrono Drive's look over time: the fade in and out, an afterimage
   // dropped every ghostEvery seconds while the ship flies, and the rings.
+  // Gravity Crush over time: the core opens fast and closes slowly after
+  // the wave; the lightning is re-struck every zapEvery seconds.
+  var CRUSH_FX = { open: 0.18, close: 0.8, zapEvery: 0.05, waveTime: 0.7, waveRadius: 270, pinch: 0.06, punch: 0.07 };
+  function powerColor() { return (run && run.power && POWER_COLORS[run.power.id]) || COLORS.cyan; }
+  function updateCrush(dt) {
+    var c = run && run.power && run.power.crush;
+    if (crush.on && run.ship.alive) { crush.t += dt; crush.x = run.ship.x; crush.y = run.ship.y; }
+    crush.core = crush.on ? Math.min(1, crush.core + dt / CRUSH_FX.open) : Math.max(0, crush.core - dt / CRUSH_FX.close);
+    crush.zapAge += dt;
+    if (!c || !crush.on) crush.zap = null;
+    else if (!crush.zap || crush.zapAge >= CRUSH_FX.zapEvery) { crush.zapAge = 0; crush.zap = strikeLightning(c); }
+    for (var i = crush.waves.length - 1; i >= 0; i--) {
+      crush.waves[i].t += dt;
+      if (crush.waves[i].t >= CRUSH_FX.waveTime) crush.waves.splice(i, 1);
+    }
+  }
+  // A jagged path from the ship's core to each caught target (relative to
+  // the ship), with a fork now and then.
+  function strikeLightning(c) {
+    var paths = [], s = run.ship;
+    for (var i = 0; i < c.targets.length; i++) {
+      var o = c.targets[i].ref;
+      if (o.dead || (c.targets[i].kind === 'alien' && run.alien !== o)) continue;
+      var dx = Sim.wrapDelta(o.x - s.x, W), dy = Sim.wrapDelta(o.y - s.y, H);
+      var L = Math.sqrt(dx * dx + dy * dy), R = (o.radius || 10) * 0.6;
+      if (L < 1) continue;
+      var ux = dx / L, uy = dy / L, end = L - R, n = Math.max(3, Math.round(end / 14)), pts = [[ux * 6, uy * 6]];
+      for (var k = 1; k < n; k++) {
+        var f = k / n, j = (Math.random() - 0.5) * Math.min(22, end * 0.28);
+        pts.push([ux * end * f - uy * j, uy * end * f + ux * j]);
+      }
+      pts.push([ux * end, uy * end]);
+      paths.push(pts);
+      if (Math.random() < 0.45) {
+        var at = pts[1 + Math.floor(Math.random() * (pts.length - 2))], fa = Math.atan2(uy, ux) + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.5);
+        var fl = 10 + Math.random() * 18;
+        paths.push([at, [at[0] + Math.cos(fa) * fl * 0.5 + (Math.random() - 0.5) * 6, at[1] + Math.sin(fa) * fl * 0.5 + (Math.random() - 0.5) * 6],
+          [at[0] + Math.cos(fa) * fl, at[1] + Math.sin(fa) * fl]]);
+      }
+    }
+    return paths;
+  }
+
   var CHRONO_FX = { fadeIn: 0.25, fadeOut: 0.45, ghostEvery: 0.085, ghostLife: 0.5, maxGhosts: 6, inTime: 0.35, boomTime: 0.9,
     preTime: 0.8,    // the wormhole builds over the effect's last 0.8 s
     burstTime: 1.1,  // the exit: flash, zoom punch, rays, chromatic rings
@@ -1750,7 +1824,28 @@ export function mount(root) {
       ctx.translate(-en.x, -en.y);
     }
 
+    // Gravity Crush: space pinches in towards the ship, throbbing faster as
+    // it compresses; the shockwave punches it back out.
+    if (!reducedMotion && run) {
+      var cz = 1, cxp = 0, cyp = 0;
+      if (crush.on) {
+        var cu = Math.min(1, crush.t / crushDuration());
+        cz = 1 - CRUSH_FX.pinch * cu * cu * (0.8 + 0.2 * Math.sin(crush.t * (14 + 30 * cu)));
+        cxp = crush.x; cyp = crush.y;
+      } else if (crush.waves.length) {
+        var wv = crush.waves[crush.waves.length - 1], wu = Math.min(1, wv.t / 0.45);
+        cz = 1 + CRUSH_FX.punch * (1 - wu) * (1 - wu);
+        cxp = wv.x; cyp = wv.y;
+      }
+      if (cz !== 1) {
+        ctx.translate(cxp, cyp);
+        ctx.scale(cz, cz);
+        ctx.translate(-cxp, -cyp);
+      }
+    }
+
     drawBackground();
+    drawCrushField(); // the warped space under the gathering rocks
     drawParticles(false); // debris sits beneath the solid objects
     if (run) {
       for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
@@ -1766,6 +1861,7 @@ export function mount(root) {
       drawShots();
       drawMissiles();
       drawGhosts();
+      drawLightning();
       if (run.ship.alive) {
         drawShip(run.ship);
         if (run.ship.halo) drawHalo(run.ship);
@@ -1774,6 +1870,7 @@ export function mount(root) {
       drawMissileBooms();
       drawCrosshairs();
       drawChronoRings();
+      drawCrushWaves();
     } else {
       for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
     }
@@ -1849,6 +1946,8 @@ export function mount(root) {
       decoRocks: decoRocks, haloPositions: Sim.haloPositions, chrono: chrono.amt, chronoPre: chrono.pre,
       chronoEnter: chrono.enter ? chrono.enter.t : -1,
       chronoFlash: chrono.burst && chrono.burst.t < 0.4 ? 1 - chrono.burst.t / 0.4 : 0,
+      crush: crush.on ? Math.min(1, crush.t / crushDuration()) : -1,
+      crushWave: crush.waves.length ? crush.waves[crush.waves.length - 1].t : -1,
       sky: sky,
       nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
@@ -2178,6 +2277,107 @@ export function mount(root) {
 
   // Start: a cyan ring closing in on the ship. End: the sonic boom, a
   // bright shock ring racing out with a fainter one behind it.
+  function crushDuration() { var d = Sim.powerDef('mantis'); return d ? d.duration : 1; }
+
+  // Gravity Crush, under the rocks: space warping round the ship. A dark
+  // violet well fills the reach, lensing rings ripple inwards faster and
+  // faster, and the reach's edge wobbles like a heat haze.
+  function drawCrushField() {
+    if (!crush.on || !run) return;
+    var def = Sim.powerDef('mantis'), reach = def ? def.reach : 150;
+    var u = Math.min(1, crush.t / crushDuration()), t = performance.now() / 1000;
+    var inA = Math.min(1, crush.t / 0.15);
+    ctx.save();
+    forWrapped(crush.x, crush.y, reach + 60, function (x, y) {
+      var well = ctx.createRadialGradient(x, y, 10, x, y, reach + 50);
+      well.addColorStop(0, 'rgba(30, 0, 40, ' + (0.55 * inA).toFixed(3) + ')');
+      well.addColorStop(0.6, 'rgba(60, 10, 90, ' + (0.3 * inA).toFixed(3) + ')');
+      well.addColorStop(1, 'rgba(60, 10, 90, 0)');
+      ctx.fillStyle = well;
+      ctx.fillRect(x - reach - 50, y - reach - 50, (reach + 50) * 2, (reach + 50) * 2);
+      ctx.globalCompositeOperation = 'lighter';
+      // Rings closing in (each lives one cycle; cycles speed up).
+      var rings = reducedMotion ? 2 : 4, phase = crush.t * (1.2 + 2.6 * u);
+      for (var k = 0; k < rings; k++) {
+        var f = (phase + k / rings) % 1, R = 22 + (reach + 30) * (1 - f) * (1 - f * 0.3);
+        ctx.strokeStyle = 'rgba(197, 140, 255, ' + (0.42 * f * inA).toFixed(3) + ')';
+        ctx.lineWidth = 1 + 2.5 * f;
+        ctx.beginPath();
+        // A wobbling circle: gravity bending the light.
+        for (var a = 0; a <= 48; a++) {
+          var ang = a / 48 * Math.PI * 2, wob = reducedMotion ? 0 : Math.sin(ang * 5 + t * 6 + k) * 3 * (1 - f);
+          var px = x + Math.cos(ang) * (R + wob), py = y + Math.sin(ang) * (R + wob);
+          if (a) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        }
+        ctx.stroke();
+      }
+      // The reach's edge.
+      ctx.strokeStyle = 'rgba(255, 90, 240, ' + ((0.18 + 0.2 * u) * inA).toFixed(3) + ')';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([6, 8]);
+      ctx.lineDashOffset = -t * 40;
+      ctx.beginPath(); ctx.arc(x, y, reach, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalCompositeOperation = 'source-over';
+    });
+    ctx.restore();
+  }
+
+  // Purple lightning from the Mantis's core to everything it holds.
+  function drawLightning() {
+    if (!crush.zap || !run || !run.ship.alive) return;
+    var s = run.ship, paths = crush.zap;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    forWrapped(s.x, s.y, 200, function (x, y) {
+      [[6, 'rgba(150, 60, 255, 0.28)'], [2.4, 'rgba(210, 120, 255, 0.75)'], [1, 'rgba(255, 235, 255, 0.95)']].forEach(function (st) {
+        ctx.lineWidth = st[0]; ctx.strokeStyle = st[1];
+        ctx.beginPath();
+        for (var i = 0; i < paths.length; i++) {
+          var pts = paths[i];
+          ctx.moveTo(x + pts[0][0], y + pts[0][1]);
+          for (var k = 1; k < pts.length; k++) ctx.lineTo(x + pts[k][0], y + pts[k][1]);
+        }
+        ctx.stroke();
+      });
+    });
+    ctx.restore();
+  }
+
+  // The shockwave: a white flash at the core, a thick violet front racing
+  // out past the reach, a magenta echo behind it and a faint distortion
+  // band (a dark ring just inside the front).
+  function drawCrushWaves() {
+    for (var i = 0; i < crush.waves.length; i++) {
+      var w = crush.waves[i], u = w.t / CRUSH_FX.waveTime, e = 1 - (1 - u) * (1 - u) * (1 - u);
+      var R = 20 + CRUSH_FX.waveRadius * e, fade = 1 - u;
+      ctx.save();
+      forWrapped(w.x, w.y, R + 20, function (x, y) {
+        ctx.strokeStyle = 'rgba(10, 0, 20, ' + (0.45 * fade).toFixed(3) + ')';
+        ctx.lineWidth = 14 * fade + 2;
+        ctx.beginPath(); ctx.arc(x, y, Math.max(1, R - 12), 0, Math.PI * 2); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter';
+        [[1, 'rgba(197, 140, 255, ', 10, 0.9], [1, 'rgba(255, 240, 255, ', 2.5, 0.9], [0.7, 'rgba(255, 90, 240, ', 4, 0.6]].forEach(function (L) {
+          ctx.strokeStyle = L[1] + (L[3] * fade).toFixed(3) + ')';
+          ctx.lineWidth = L[2] * fade + 0.8;
+          ctx.beginPath(); ctx.arc(x, y, 20 + CRUSH_FX.waveRadius * e * L[0], 0, Math.PI * 2); ctx.stroke();
+        });
+        if (u < 0.3) {
+          var fu = 1 - u / 0.3, fr = 40 + 80 * u;
+          var fl = ctx.createRadialGradient(x, y, 0, x, y, fr);
+          fl.addColorStop(0, 'rgba(255, 255, 255, ' + ((reducedMotion ? 0.35 : 0.85) * fu).toFixed(3) + ')');
+          fl.addColorStop(0.4, 'rgba(230, 150, 255, ' + (0.5 * fu).toFixed(3) + ')');
+          fl.addColorStop(1, 'rgba(150, 60, 255, 0)');
+          ctx.fillStyle = fl;
+          ctx.fillRect(x - fr, y - fr, fr * 2, fr * 2);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      });
+      ctx.restore();
+    }
+  }
+
   function drawChronoRings() {
     for (var i = 0; i < chrono.rings.length; i++) {
       var r = chrono.rings[i];
@@ -2528,7 +2728,7 @@ export function mount(root) {
       ctx.scale(SHIP_SCALE, SHIP_SCALE);
       // The chosen design (ships.js): engines, gun glow under rapid fire,
       // missiles on its hardpoints.
-      paintPlayerShip(ctx, shipId, s, { t: t, rm: reducedMotion });
+      paintPlayerShip(ctx, shipId, s, { t: t, rm: reducedMotion, core: crush.core });
       ctx.restore();
     });
   }

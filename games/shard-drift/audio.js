@@ -441,6 +441,102 @@ export function createAudio(initiallyMuted) {
     clearNoise(t, noiseBuf, 'highpass', 6000, 3000, 0.7, 0.09, 0.004, 0.5);
   }
 
+  // Gravity Crush. Start: the core's armour unlocks (a heavy clunk and a
+  // hiss), then a deep throb pulses faster and faster as the field
+  // tightens, a suction rises under it and lightning crackles to each
+  // caught target. Wave: a bass-heavy explosion (stacked sub drops, a
+  // low thump, a crack) and a deep whoosh rushing outwards.
+  var crushNodes = [];
+  function crushStop() {
+    var now = ctx ? ctx.currentTime : 0;
+    crushNodes.forEach(function (n) { try { n.stop(now); } catch (e) { /* not started */ } });
+    crushNodes = [];
+  }
+  function crushStartSound(duration, targets) {
+    var t = ctx.currentTime, end = t + duration;
+    ensureBoom();
+    // The core unlocks.
+    clearTone(t, 'square', 150, 70, 0.1, 0.003, 0.12, 900);
+    clearNoise(t + 0.02, noiseBuf, 'bandpass', 3800, 1200, 2.5, 0.09, 0.01, 0.3);
+    // The throb: a sub and a dark saw, pulsed by an LFO speeding up 3 → 11 Hz
+    // and bending up as the field compresses.
+    var lp = ctx.createBiquadFilter(), pulse = ctx.createGain(), g = ctx.createGain();
+    var lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lp.type = 'lowpass'; lp.Q.value = 6;
+    lp.frequency.setValueAtTime(140, t);
+    lp.frequency.exponentialRampToValueAtTime(420, end);
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(3, t);
+    lfo.frequency.exponentialRampToValueAtTime(11, end);
+    depth.gain.value = 0.5; pulse.gain.value = 0.5;
+    lfo.connect(depth); depth.connect(pulse.gain);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.26, end);
+    [['sine', 40, 58], ['sawtooth', 55, 82], ['sawtooth', 55.6, 83]].forEach(function (v) {
+      var o = ctx.createOscillator();
+      o.type = v[0];
+      o.frequency.setValueAtTime(v[1], t);
+      o.frequency.exponentialRampToValueAtTime(v[2], end);
+      o.connect(lp);
+      o.start(t); o.stop(end + 0.03);
+      crushNodes.push(o);
+    });
+    lp.connect(pulse); pulse.connect(g); g.connect(clear);
+    lfo.start(t); lfo.stop(end + 0.03); crushNodes.push(lfo);
+    // The pull: low noise rising and tightening.
+    var src = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    src.buffer = lowBuf(); src.loop = true;
+    nf.type = 'lowpass'; nf.Q.value = 5;
+    nf.frequency.setValueAtTime(120, t);
+    nf.frequency.exponentialRampToValueAtTime(900, end);
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.3, end);
+    src.connect(nf); nf.connect(ng); ng.connect(clear);
+    src.start(t, Math.random() * 0.5); src.stop(end + 0.03); crushNodes.push(src);
+    // Lightning: short electric zaps, more with more targets.
+    var n = Math.min(14, 4 + (targets || 0));
+    for (var i = 0; i < n; i++) {
+      var zt = t + 0.08 + (duration - 0.14) * (i + Math.random() * 0.8) / n;
+      var zp = (Math.random() * 2 - 1) * 0.7;
+      crushNodes.push(zap(zt, zp));
+    }
+  }
+  // One crackle of lightning: a burst of bright, buzzing noise.
+  function zap(t0, pan) {
+    var src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(), dest = g;
+    src.buffer = noiseBuf; src.loop = true;
+    bp.type = 'bandpass'; bp.Q.value = 1.8;
+    bp.frequency.setValueAtTime(2600 + Math.random() * 2400, t0);
+    bp.frequency.exponentialRampToValueAtTime(900, t0 + 0.09);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.075, t0 + 0.004);
+    g.gain.setValueAtTime(0.02, t0 + 0.03);
+    g.gain.linearRampToValueAtTime(0.06, t0 + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+    src.connect(bp); bp.connect(g);
+    if (ctx.createStereoPanner) {
+      var pn = ctx.createStereoPanner(); pn.pan.value = pan; g.connect(pn); dest = pn;
+    }
+    dest.connect(clear);
+    src.start(t0, Math.random() * 0.5); src.stop(t0 + 0.12);
+    return src;
+  }
+  function crushWaveSound() {
+    var t = ctx.currentTime;
+    ensureBoom();
+    // The crack of release…
+    clearNoise(t, noiseBuf, 'bandpass', 1600, 300, 0.7, 0.3, 0.002, 0.25);
+    // …a huge low body and stacked sub drops…
+    clearNoise(t, lowBuf(), 'lowpass', 1000, 40, 1.3, 1.0, 0.005, 1.8);
+    clearTone(t, 'sine', 88, 22, 0.66, 0.005, 1.6);
+    clearTone(t + 0.04, 'sine', 62, 20, 0.5, 0.008, 1.8);
+    clearTone(t, 'sawtooth', 110, 30, 0.12, 0.005, 0.9, 260);
+    // …and the wave rushing outwards, wide.
+    whoosh(t, [[0, 1300], [0.15, 700], [1.5, 60]], 0.7, 0.08, 1.7, 0, 0, 5);
+    swell(t + 0.05, 'sine', 48, 24, 0.3, 0.12, 1.8);
+  }
+
   // Charged: a glassy rising chime, then the voice names the power.
   function powerReadySound(name) {
     var t = ctx.currentTime;
@@ -448,7 +544,7 @@ export function createAudio(initiallyMuted) {
       clearTone(t + i * 0.07, 'sine', f, f, 0.11, 0.004, 0.5);
       clearTone(t + i * 0.07, 'triangle', f * 2, f * 2, 0.025, 0.004, 0.3);
     });
-    setTimeout(function () { speak(name + ' ready.'); }, 420);
+    setTimeout(function () { speak(name); }, 420);
   }
 
   // ── Title music ─────────────────────────────────────────────────────
@@ -1431,10 +1527,23 @@ export function createAudio(initiallyMuted) {
     },
     rayStop: rayStop,
     // Super powers.
-    powerReady: function (name) {
+    // phrase: what the voice says ("Chrono Drive ready.").
+    powerReady: function (phrase) {
       if (!live()) return;
-      powerReadySound(name);
+      powerReadySound(phrase);
     },
+    // Gravity Crush: the compression (targets: how many were caught)…
+    crushStart: function (duration, targets) {
+      crushStop();
+      if (!live()) return;
+      crushStartSound(duration, targets);
+    },
+    // …and its end: the shockwave (wave true), or silence (the ship was lost).
+    crushEnd: function (wave) {
+      crushStop();
+      if (wave && live()) crushWaveSound();
+    },
+    crushStop: crushStop,
     chronoStart: function (duration) {
       chronoStop();
       if (!live() || !warp) return;
@@ -1500,7 +1609,7 @@ export function createAudio(initiallyMuted) {
     setMuted: function (m) {
       muted = m;
       if (m) stopSpeech();
-      if (m) chronoStop();
+      if (m) { chronoStop(); crushStop(); }
       if (out) out.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
     },
     suspend: function () {

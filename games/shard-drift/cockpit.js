@@ -273,6 +273,7 @@ export function createCockpit(opts) {
     if (run) drawInsideTints(run, scene);
     if (run && scene.chrono > 0.01) drawChronoView(scene.chrono, run, t, rm, scene.chronoPre || 0);
     if (run && scene.chronoEnter >= 0) drawBlackHoleView(scene.chronoEnter, t, rm);
+    if (run && (scene.crush >= 0 || scene.crushWave >= 0)) drawCrushView(scene.crush, scene.crushWave, t, rm);
     if (scene.chronoFlash > 0) tint('rgba(225, 252, 255, ' + ((rm ? 0.3 : 0.85) * scene.chronoFlash * scene.chronoFlash).toFixed(3) + ')');
     if (run && run.ship.alive && run.ship.ray && opts.ray) drawRayView(run, t, rm);
     drawCompass();
@@ -1089,6 +1090,56 @@ export function createCockpit(opts) {
     } else {
       var f = Math.max(0, 1 - (et - G) / 0.25);
       if (f > 0) tint('rgba(220, 200, 255, ' + ((rm ? 0.25 : 0.6) * f * f).toFixed(3) + ')');
+    }
+    g.restore();
+  }
+
+  // Gravity Crush from the cockpit: a violet well darkens the view and
+  // throbs faster as the field tightens, with lightning crawling in from
+  // the frame; then the shockwave, a flash and a front racing outwards
+  // across the horizon. u: 0–1 through the compression (−1 when not);
+  // wt: seconds since the wave (−1 when none).
+  function drawCrushView(u, wt, t, rm) {
+    var cx = CW / 2, cy = HZ;
+    g.save();
+    if (u >= 0) {
+      var beat = rm ? 0.6 : 0.5 + 0.5 * Math.sin(t * (12 + 30 * u));
+      var v = g.createRadialGradient(cx, cy, 60 + 120 * (1 - u), cx, cy, 300 + 400 * (1 - u * 0.5));
+      v.addColorStop(0, 'rgba(40, 0, 60, 0)');
+      v.addColorStop(1, 'rgba(40, 0, 60, ' + ((0.35 + 0.35 * u) * (0.8 + 0.2 * beat)).toFixed(3) + ')');
+      g.fillStyle = v;
+      g.fillRect(0, 0, CW, CH);
+      edge('rgba(255, 90, 240, ' + ((0.25 + 0.5 * u) * beat).toFixed(3) + ')', 3);
+      // Lightning crawling in from the frame towards the centre.
+      g.globalCompositeOperation = 'lighter';
+      g.lineJoin = 'round';
+      var n = rm ? 2 : 5;
+      for (var i = 0; i < n; i++) {
+        var a = (i / n) * Math.PI * 2 + t * 0.7, sx = cx + Math.cos(a) * CW * 0.6, sy = cy + Math.sin(a) * CH * 0.6;
+        var ex = cx + Math.cos(a) * CW * (0.42 - 0.3 * u), ey = cy + Math.sin(a) * CH * (0.42 - 0.3 * u);
+        [[4, 'rgba(150, 60, 255, 0.25)'], [1.2, 'rgba(240, 200, 255, 0.85)']].forEach(function (st) {
+          g.lineWidth = st[0]; g.strokeStyle = st[1];
+          g.beginPath(); g.moveTo(sx, sy);
+          for (var k = 1; k <= 6; k++) {
+            var f = k / 6, j = k < 6 ? (Math.random() - 0.5) * 26 : 0;
+            g.lineTo(sx + (ex - sx) * f - Math.sin(a) * j, sy + (ey - sy) * f + Math.cos(a) * j);
+          }
+          g.stroke();
+        });
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (wt >= 0 && wt < 0.7) {
+      var w = wt / 0.7, fade = 1 - w;
+      if (wt < 0.3) tint('rgba(235, 200, 255, ' + ((rm ? 0.25 : 0.7) * (1 - wt / 0.3) * (1 - wt / 0.3)).toFixed(3) + ')');
+      g.globalCompositeOperation = 'lighter';
+      var rx = 30 + CW * 0.9 * (1 - (1 - w) * (1 - w)), ry = rx * 0.16;
+      [[9, 'rgba(197, 140, 255, ', 0.8], [2, 'rgba(255, 240, 255, ', 0.9]].forEach(function (L) {
+        g.lineWidth = L[0] * fade + 0.8;
+        g.strokeStyle = L[1] + (L[2] * fade).toFixed(3) + ')';
+        g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+      });
+      g.globalCompositeOperation = 'source-over';
     }
     g.restore();
   }

@@ -348,6 +348,33 @@
             killSpeedShare: 0.92, // destroying a rock at this share of maxSpeed or faster…
             fastKill: 3           // …adds this %
           }
+        },
+        // Mantis: Gravity Crush. Up to maxTargets rocks and aliens within
+        // reach are dragged onto a ring just outside the hull and held there
+        // (they can't touch it) for `duration`; then a shockwave hits each
+        // of them once and flings the survivors and fragments outwards.
+        // Everything else stays as lethal as ever.
+        mantis: {
+          id: 'crush', name: 'Gravity Crush',
+          duration: 1,          // seconds of compression before the shockwave
+          reach: 150,           // caught if its edge is this close to the ship's centre
+          maxTargets: 10,       // nearest first
+          holdGap: 10,          // the ring: a caught target's edge sits this far outside the hull (ship.radius)
+          gatherTime: 0.7,      // seconds to drag a target onto the ring
+          swirl: 1.2,           // rad/s the caught targets circle the ship meanwhile
+          push: 380,            // u/s outward kick for the survivors and fragments…
+          pushDecay: 1.4,       // …fading (per second) back to their own speed
+          charge: {
+            nearReach: 100,       // destroying a rock whose edge is this close to the ship's centre…
+            nearKill: 5,          // …adds this %
+            closeReach: 50,       // this close…
+            closeKill: 8,         // …adds this % instead
+            haloKill: 5,          // % when the kinetic halo destroys a rock (instead of the above)
+            shieldAbsorb: 15,     // % when the electric shield absorbs a hit
+            crowdReach: 150,      // rocks whose edge is this close to the ship's centre…
+            crowdCount: 4,        // …this many or more…
+            crowdRate: 1          // …add this %/s on top of the passive rate
+          }
         }
       }
     },
@@ -430,6 +457,7 @@
       repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
       design: opts.ship || null, // the ship design flown (ships.js id)
+      killSource: null,      // 'halo' while the kinetic halo strikes (see powerOnKill)
       power: makePower(opts.ship),
       events: []
     };
@@ -461,14 +489,15 @@
   }
 
   // The meter: charge 0–100, ready once full, active = seconds of effect left.
-  // near / pairs / gates are the Wraith's trackers (see chargeWraith).
+  // near / pairs / gates are the Wraith's trackers (see chargeWraith);
+  // crowded and crush are the Mantis's (see chargeMantis, startCrush).
   function makePower(design) {
     var def = powerDef(design);
     if (!def) return null;
     return {
       id: def.id, name: def.name, design: design,
       charge: TUNING.power.firstCharge, ready: false, active: 0, duration: def.duration,
-      near: {}, pairs: {}, gates: {}
+      near: {}, pairs: {}, gates: {}, crowded: 0, crush: null
     };
   }
 
@@ -497,6 +526,14 @@
 
   function shipSpeed(s) { return Math.sqrt(s.vx * s.vx + s.vy * s.vy); }
 
+  // A rock flung by Gravity Crush slows back to its own speed (cruise).
+  function easeFlung(r, dt) {
+    var sp = Math.sqrt(r.vx * r.vx + r.vy * r.vy), def = powerDef('mantis');
+    var ns = r.cruise + (sp - r.cruise) * Math.exp(-def.pushDecay * dt);
+    if (ns - r.cruise < 1) { ns = r.cruise; r.cruise = null; }
+    if (sp > 1e-6) { r.vx *= ns / sp; r.vy *= ns / sp; }
+  }
+
   // Q: sets off a charged power. Returns true if it started.
   function activatePower(state) {
     var p = state.power, s = state.ship;
@@ -505,7 +542,9 @@
     p.ready = false;
     p.active = p.duration;
     clearPowerTrackers(p);
-    state.events.push({ type: 'powerStart', id: p.id, name: p.name, duration: p.duration, x: s.x, y: s.y });
+    var caught = p.design === 'mantis' ? startCrush(state) : null;
+    state.events.push({ type: 'powerStart', id: p.id, name: p.name, duration: p.duration, x: s.x, y: s.y,
+      targets: caught });
     return true;
   }
 
@@ -513,13 +552,17 @@
     var p = state.power, s = state.ship;
     if (!p || !(p.active > 0)) return;
     p.active = 0;
+    if (p.crush) freeCrush(state);
     state.events.push({ type: 'powerEnd', id: p.id, reason: reason, x: s.x, y: s.y });
   }
 
   // Runs the active effect's clock (in real time, not the slowed one).
+  // Gravity Crush's shockwave goes off as the clock runs out (while the
+  // power still counts as active, so its kills add no charge).
   function tickPower(state, dt) {
     var p = state.power;
     if (!p || !(p.active > 0)) return;
+    if (p.crush && p.active - dt <= 0) releaseCrush(state);
     p.active = Math.max(0, p.active - dt);
     if (p.active === 0) state.events.push({ type: 'powerEnd', id: p.id, reason: 'expired', x: state.ship.x, y: state.ship.y });
   }
@@ -532,6 +575,150 @@
     addCharge(state, TUNING.power.passiveRate * dt);
     var def = powerDef(p.design);
     if (p.design === 'wraith') chargeWraith(state, def.charge, dt);
+    if (p.design === 'mantis') chargeMantis(state, def.charge, dt);
+  }
+
+  // Distance from the ship's centre to an object's edge (its hit circle).
+  function edgeDist(s, x, y, r) {
+    return Math.sqrt(wrappedDist2(s.x, s.y, x, y)) - r;
+  }
+
+  // ── Gravity Crush (Mantis) ────────────────────────────────────────────────
+  // Catches the nearest rocks and the alien within reach, up to maxTargets
+  // held at once. Each target keeps its angle round the ship and its
+  // distance, and is drawn in from there. Returns the targets' ids for the
+  // event.
+  function startCrush(state) {
+    state.power.crush = { t: 0, targets: [] };
+    catchTargets(state, state.power.crush);
+    return state.power.crush.targets.map(function (t) { return { kind: t.kind, id: t.id }; });
+  }
+
+  // A held target that is still there (not destroyed, the alien not gone).
+  function crushLive(state, t) {
+    return !t.ref.dead && (t.kind !== 'alien' || state.alien === t.ref);
+  }
+
+  // Catches what is in reach and not held yet, nearest first, while there
+  // is room. It runs every step of the compression, so something that
+  // flies (or breaks off) into the reach later is caught too. A late one
+  // is dragged in faster, so it reaches the ring before the wave.
+  function catchTargets(state, c) {
+    var s = state.ship, def = powerDef('mantis'), list = [], i;
+    c.targets = c.targets.filter(function (t) {
+      if (crushLive(state, t)) return true;
+      t.ref.held = false;
+      return false;
+    });
+    var room = def.maxTargets - c.targets.length;
+    if (room <= 0) return;
+    for (i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (r.dead || r.held) continue;
+      var d = edgeDist(s, r.x, r.y, r.radius * TUNING.rocks.hitScale);
+      if (d <= def.reach) list.push({ kind: 'rock', ref: r, d: d, R: r.radius });
+    }
+    var a = state.alien;
+    if (a && !a.held && alienOnScreen(a, a.hitRadius)) {
+      var da = edgeDist(s, a.x, a.y, a.hitRadius);
+      if (da <= def.reach) list.push({ kind: 'alien', ref: a, d: da, R: a.radius });
+    }
+    if (!list.length) return;
+    list.sort(function (p, q) { return p.d - q.d; });
+    list.length = Math.min(list.length, room);
+    var gather = Math.min(def.gatherTime, Math.max(0.1, state.power.duration - c.t));
+    list.forEach(function (t) {
+      var o = t.ref, dx = wrapDelta(o.x - s.x, W), dy = wrapDelta(o.y - s.y, H);
+      o.held = true;
+      c.targets.push({ kind: t.kind, ref: o, id: o.id, angle: Math.atan2(dy, dx), d0: Math.sqrt(dx * dx + dy * dy),
+        d1: TUNING.ship.radius + def.holdGap + t.R, vx: o.vx, vy: o.vy, t0: c.t, gather: gather });
+    });
+  }
+
+  // While it compresses: each caught target is dragged onto its place on
+  // the ring and circles the ship there, moving with it. Runs after the
+  // world has moved, so it overrides that step's own motion.
+  function holdCrush(state, dt) {
+    var p = state.power, c = p && p.crush, s = state.ship;
+    if (!c) return;
+    var def = powerDef('mantis');
+    c.t += dt;
+    catchTargets(state, c);
+    for (var i = 0; i < c.targets.length; i++) {
+      var t = c.targets[i], o = t.ref, age = c.t - t.t0;
+      var u = Math.min(1, age / t.gather), e = 1 - (1 - u) * (1 - u) * (1 - u);
+      var ang = t.angle + def.swirl * age, d = t.d0 + (t.d1 - t.d0) * e;
+      var x = s.x + Math.cos(ang) * d, y = s.y + Math.sin(ang) * d;
+      o.vx = s.vx; o.vy = s.vy; // it travels with the ship (for anything that reads it)
+      o.x = wrapCoord(x, W);
+      o.y = wrapCoord(y, H);
+    }
+  }
+
+  // The ship is lost mid-crush: the targets go free on their old courses.
+  function freeCrush(state) {
+    var c = state.power.crush;
+    state.power.crush = null;
+    for (var i = 0; i < c.targets.length; i++) {
+      var t = c.targets[i];
+      t.ref.held = false;
+      if (!t.ref.dead) { t.ref.vx = t.vx; t.ref.vy = t.vy; }
+    }
+  }
+
+  // The shockwave: one hit on each caught target (scored as a shot), then
+  // whatever is left of them, survivors and fragments, flung outwards.
+  // A uranium target leaves no radioactive cloud.
+  function releaseCrush(state) {
+    var p = state.power, c = p.crush, s = state.ship, def = powerDef('mantis');
+    p.crush = null;
+    var hit = [], flung = [];
+    for (var i = 0; i < c.targets.length; i++) {
+      var t = c.targets[i], o = t.ref;
+      o.held = false;
+      if (o.dead) continue;
+      if (t.kind === 'alien') {
+        if (state.alien !== o) continue;
+        hit.push({ kind: 'alien', x: o.x, y: o.y });
+        destroyAlien(state, true);
+        continue;
+      }
+      var ang = Math.atan2(wrapDelta(o.y - s.y, H), wrapDelta(o.x - s.x, W));
+      hit.push({ kind: 'rock', x: o.x, y: o.y, material: o.material, size: o.size });
+      var frags = hitRock(state, o, ang, o.x, o.y, true); // a uranium rock leaves no cloud
+      // A survivor keeps its old speed to fade back to; a fragment its own.
+      if (!o.dead) flung.push({ rock: o, angle: ang, cruise: Math.sqrt(t.vx * t.vx + t.vy * t.vy) });
+      for (var f = 0; f < frags.length; f++) {
+        var fr = frags[f];
+        flung.push({ rock: fr, angle: Math.atan2(fr.vy, fr.vx), cruise: Math.sqrt(fr.vx * fr.vx + fr.vy * fr.vy) });
+      }
+    }
+    for (i = 0; i < flung.length; i++) {
+      var k = flung[i].rock;
+      k.vx = Math.cos(flung[i].angle) * def.push;
+      k.vy = Math.sin(flung[i].angle) * def.push;
+      k.cruise = flung[i].cruise;
+    }
+    state.events.push({ type: 'crushWave', x: s.x, y: s.y, hits: hit, flung: flung.length });
+  }
+
+  // Mantis: brawling up close. Being surrounded (kills and the shield are
+  // in powerOnKill and powerOnAbsorb).
+  function chargeMantis(state, c, dt) {
+    var s = state.ship, n = 0;
+    for (var i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (!r.dead && edgeDist(s, r.x, r.y, r.radius * TUNING.rocks.hitScale) <= c.crowdReach) n++;
+    }
+    state.power.crowded = n >= c.crowdCount ? n : 0;
+    if (state.power.crowded) addCharge(state, c.crowdRate * dt);
+  }
+
+  // The electric shield absorbed a hit: the Mantis's reward for taking it.
+  function powerOnAbsorb(state) {
+    var p = state.power, s = state.ship;
+    if (!p || p.design !== 'mantis') return;
+    addCharge(state, powerDef('mantis').charge.shieldAbsorb, 'shieldAbsorb', s.x, s.y);
   }
 
   // Wraith: speed and precision. Fast flight, high-speed near misses (rocks,
@@ -607,12 +794,20 @@
     for (var g in p.gates) if (p.gates[g] <= state.time) delete p.gates[g];
   }
 
-  // A rock destroyed for points: the Wraith's top-speed kill.
+  // A rock destroyed for points: the Wraith's top-speed kill, the Mantis's
+  // close kill or halo kill (state.killSource says what destroyed it).
   function powerOnKill(state, rock) {
     var p = state.power, s = state.ship;
-    if (!p || p.design !== 'wraith' || !s.alive || p.active > 0) return;
-    var c = powerDef('wraith').charge;
-    if (shipSpeed(s) >= c.killSpeedShare * TUNING.ship.maxSpeed) addCharge(state, c.fastKill, 'fastKill', rock.x, rock.y);
+    if (!p || !s.alive || p.active > 0) return;
+    var c = powerDef(p.design).charge;
+    if (p.design === 'wraith') {
+      if (shipSpeed(s) >= c.killSpeedShare * TUNING.ship.maxSpeed) addCharge(state, c.fastKill, 'fastKill', rock.x, rock.y);
+    } else if (p.design === 'mantis') {
+      if (state.killSource === 'halo') { addCharge(state, c.haloKill, 'haloKill', rock.x, rock.y); return; }
+      var d = edgeDist(s, rock.x, rock.y, rock.radius * TUNING.rocks.hitScale);
+      if (d <= c.closeReach) addCharge(state, c.closeKill, 'closeKill', rock.x, rock.y);
+      else if (d <= c.nearReach) addCharge(state, c.nearKill, 'nearKill', rock.x, rock.y);
+    }
   }
 
   function resetStreak(state) {
@@ -882,7 +1077,8 @@
   // (scoring, streak and splitting exactly as a shot would).
   // Returns the fragments when the hit breaks the rock. A hit on a cloud
   // material (uranium) leaves a radioactive cloud at the point of impact.
-  function hitRock(state, rock, heading, hx, hy) {
+  // noCloud: the hit leaves no cloud (Gravity Crush's shockwave).
+  function hitRock(state, rock, heading, hx, hy, noCloud) {
     if (rock.dead) return [];
     var frags = [];
     if (rock.hp > 1) {
@@ -892,7 +1088,7 @@
     } else {
       frags = destroyRock(state, rock, heading, true);
     }
-    if (materialDef(rock.material).cloud) spawnCloud(state, hx, hy, [rock].concat(frags));
+    if (materialDef(rock.material).cloud && !noCloud) spawnCloud(state, hx, hy, [rock].concat(frags));
     return frags;
   }
 
@@ -1369,6 +1565,7 @@
       }
       return;
     }
+    if (a.held) return; // caught by Gravity Crush: holdCrush moves it
     if (a.behavior === 'stalk') { updateStalker(state, a, dt); return; }
     if (a.behavior === 'scavenge' && updateScavenger(state, a, dt)) return;
     flyAlien(state, a, dt);
@@ -1966,10 +2163,10 @@
     var i;
     for (i = 0; i < state.rocks.length; i++) {
       var r = state.rocks[i];
-      if (!r.dead) check('rock', r.x, r.y, r.vx, r.vy, r.radius * TUNING.rocks.hitScale);
+      if (!r.dead && !r.held) check('rock', r.x, r.y, r.vx, r.vy, r.radius * TUNING.rocks.hitScale);
     }
     var al = state.alien;
-    if (al && alienOnScreen(al, al.hitRadius)) check('alien', al.x, al.y, al.vx, al.vy, al.hitRadius);
+    if (al && !al.held && alienOnScreen(al, al.hitRadius)) check('alien', al.x, al.y, al.vx, al.vy, al.hitRadius);
     for (i = 0; i < state.bolts.length; i++) {
       var bo = state.bolts[i];
       if (!bo.dead) check('bolt', bo.x, bo.y, bo.vx, bo.vy, TUNING.alien.bolt.radius);
@@ -2066,6 +2263,7 @@
       s.shield = false;
       s.invulnerable = Math.max(s.invulnerable, TUNING.shield.graceAfterAbsorb);
       state.events.push({ type: 'shieldAbsorbed', cause: cause, x: s.x, y: s.y });
+      powerOnAbsorb(state);
       return false;
     }
     killShip(state);
@@ -2116,7 +2314,9 @@
         s.halo.slots[d.slot] = false;
         var left = s.halo.slots.filter(Boolean).length;
         state.events.push({ type: 'haloHit', x: d.x, y: d.y, rockId: rock.id, left: left });
+        state.killSource = 'halo';
         hitRock(state, rock, d.angle, d.x, d.y);
+        state.killSource = null;
         break;
       }
     }
@@ -2371,6 +2571,7 @@
     // Rocks.
     for (i = 0; i < state.rocks.length; i++) {
       var r = state.rocks[i];
+      if (r.cruise != null) easeFlung(r, wdt);
       r.x = wrapCoord(r.x + r.vx * wdt, W);
       r.y = wrapCoord(r.y + r.vy * wdt, H);
       r.rot += r.spin * wdt;
@@ -2380,6 +2581,7 @@
     // Alien and bolts on the world's clock (slowed under Chrono Drive).
     updateAlien(state, wdt);
     updateBolts(state, wdt);
+    holdCrush(state, dt);
     updateBuoys(state, dt);
 
     // Death ray (charging, or a beam sweeping everything in its line).
@@ -2555,6 +2757,7 @@
     fireDeathRay: fireDeathRay,
     rayGeometry: rayGeometry,
     activatePower: activatePower,
+    edgeDist: edgeDist,
     powerDef: powerDef,
     worldScale: worldScale,
     detonateBuoy: detonateBuoy,

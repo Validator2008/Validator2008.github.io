@@ -32,7 +32,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 | Use a nuke | `1` | **Nuke** button (also in the score bar on desktop) |
 | Launch a homing missile | `2` | **Missile** button (also in the score bar on desktop) |
 | Fire the death ray | `3` | **Ray** button (also in the score bar on desktop) |
-| Use your ship's power, once charged | `Q` | the power's button above **Thrust** and **Fire** (for the Wraith, **Chrono**); on desktop you can also click its meter in the score bar |
+| Use your ship's power, once charged | `Q` | the power's button above **Thrust** and **Fire** (**Chrono** for the Wraith, **Gravity** for the Mantis); on desktop you can also click its meter in the score bar |
 | Pause / resume | `Esc` | **Pause** |
 | Switch all sound off / on | `M` | **Silent** (top-right corner of the arena) |
 | Full view on / off | `F` | **⛶** (top-left corner of the arena) |
@@ -53,7 +53,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
     | **Corsair** | stealth raider | forward-swept dark wings with copper facets and wingtip gun pods, a faceted fuselage and orange afterburners |
 
   - **Same flight and guns:** all four fly, shoot and take hits exactly the same (same speed, guns and hit radius).
-  - **Ship powers:** each design is getting a super power of its own, charged in play and used with `Q` (see 2.16). The **Wraith** has the first, **Chrono Drive**. The other ships don't have one yet. The controls guide names the chosen ship's power.
+  - **Ship powers:** each design is getting a super power of its own, charged in play and used with `Q` (see 2.16). The **Wraith** has **Chrono Drive** and the **Mantis** has **Gravity Crush**. The Talon and Corsair don't have one yet. The controls guide names the chosen ship's power.
   - **Fixed for the run:** the ship can only be picked here or on the Run over screen, before a new run. There's no picker while you play or pause.
   - **Title music:** an alien action theme plays on the title screen. Browsers only allow sound after you interact with the page, so it starts on your first click, tap or key press anywhere (except on **Play**, which goes straight into the game). It fades out when the game starts.
   - **♪ Music** in the top-right corner of the title screen turns it on or off, and the choice is remembered. Game sound effects aren't affected.
@@ -426,13 +426,13 @@ The Hunter doesn't fly past: it hunts you.
 
 ### 2.16 Ship powers
 
-Each ship design has its own super power. It charges while you play, and once it's full you set it off with `Q`. So far only the **Wraith** has one: **Chrono Drive**. The other ships have no meter yet.
+Each ship design has its own super power. It charges while you play, and once it's full you set it off with `Q`. So far the **Wraith** has **Chrono Drive** and the **Mantis** has **Gravity Crush**. The Talon and Corsair have no meter yet.
 
-- **The meter:** in the score bar, the power's name over its charge and a cyan bar. In the cockpit view, the same bar sits bottom centre in ten segments with the full name.
+- **The meter:** in the score bar, the first word of the power's name over its charge and a cyan bar. In the cockpit view, the same bar sits bottom centre in ten segments with the full name.
 - **Start:** each run starts with the meter **half full (50%)**.
 - **Passive charge:** while your ship flies, it gains **0.5% a second**. On its own that fills the first charge in 100 seconds and every later one in 200 seconds.
-- **Your ship's own ways to charge it:** each design charges faster by playing to its style (see Wraith below).
-- **Ready:** at 100% a glassy chime plays and a voice says the power's name and "ready" ("Chrono Drive ready."). "CHRONO DRIVE READY" pops up over your ship, the meter reads **READY** and glows, and the button lights up.
+- **Your ship's own ways to charge it:** each design charges faster by playing to its style (see Wraith and Mantis below).
+- **Ready:** at 100% a glassy chime plays and a voice announces it ("Chrono Drive ready.", "Gravity Crush is ready."). "CHRONO DRIVE READY" or "GRAVITY CRUSH READY" pops up over your ship, the meter reads **READY** and glows, and the button lights up.
 - **Using it:** press `Q`, tap its button, or click the meter. Your ship must be alive. The meter **empties at once** and stays empty while the power works. It starts charging again once the effect is over.
 - **Losing your ship:** the charge you've built up is kept. A power that's running ends at once.
 - **Waves:** the charge carries over, like everything else.
@@ -461,6 +461,31 @@ Each ship design has its own super power. It charges while you play, and once it
 - **What you see:** it starts with a **black hole swallowing everything**. Over about two thirds of a second, a black event horizon opens round your ship inside a hot, swirling accretion disc. Specks of matter spiral in from all over the arena, darkness closes in from the edges, and the star streaks bend inwards. The whole arena shrinks and twists towards your ship. Then the horizon collapses into the ship with a violet flash and a shake (the gulp). The world snaps back with a small rebound, and a violet ring races out. In the cockpit view, the black hole is dead ahead, seen edge-on: a flattened glowing ring round a black disc that tightens, then a violet flash. The arena loses its colour under a cold vignette, while your ship, shots and missiles keep theirs. The stars stretch into thin lines streaming back from your motion, and the Wraith leaves a trail of translucent cyan afterimages. For the last 0.8 seconds a **wormhole** builds: the edges darken into a tunnel, rings of cyan and violet spiral in round the ship, faster and faster, and the star streaks bend to point at it. Then you **emerge back into reality**: a white flash, and the world bursts out from the ship and settles back to its size. Light rays shoot outward, shock rings split into red, green and blue like a lens, the stars are flung away from the ship before shrinking back to points, and sparks scatter. The cockpit view narrows to a bright point ahead, then flashes white. In the cockpit view the scene goes grey under a cyan frame that breathes slowly, and the gauge counts down the seconds.
 - **What you hear:** a suction swirl rises and spins round you, cut off by a deep implosion "gulp". Then time drops away with a long, deep whoosh sinking into the low end. Then the world goes deep, muffled and smeared: everything passes through a low-pass filter, soft distortion and a short echo. A low drone breathes underneath, and a slow wooden clock ticks twice a second. The aliens go silent: no alien hum, no tractor beam, no Hunter alarm or warning, and no bolt sounds. Shooting one down still makes its explosion. As the wormhole builds, it pulls you through with a rising rush. When you come out, the sonic boom lands, with two dull cracks a tenth of a second apart over a heavy low body. A bright chord shimmers out, and a deep whoosh rushes away.
 - **Reduced motion:** the star streaks are shorter, and the screen-wide effects don't flicker.
+
+#### Mantis: Gravity Crush
+
+*Gravity · close-quarters brawling.* The Mantis opens its core, drags everything nearby onto a ring round its hull, and blasts it all apart.
+
+- **Charging it** (on top of the passive 0.5%/s). Distances are from the centre of your ship to the edge of the rock:
+
+  | Action | Charge |
+  |---|---|
+  | Destroying a rock within 100 units | +5% |
+  | Destroying a rock within 50 units | +8% (instead of 5%) |
+  | Your electric shield absorbs a hit (a rock, the alien, a bolt, a blast or a cloud) | +15% |
+  | Your kinetic halo destroys a rock | +5% (instead of the distance reward) |
+  | Surrounded: 4 or more rocks within 150 units | +1% a second |
+
+  - Only a hit that **destroys** a rock counts: chipping a tough one doesn't, and ramming one doesn't either.
+  - **Popups:** each reward shows in magenta: "CLOSE KILL +5%" or "POINT BLANK +8%" or "HALO KILL +5%" under the kill's points, and "SHIELD SOAK +15%" over your ship.
+- **What it does:**
+  - **The pull:** the moment you press `Q`, up to **10 targets** are caught: the nearest rocks and the alien whose edge is within **150 units** of your ship. Over 0.7 s each is dragged onto a ring just outside your hull (its edge 10 units clear of it). Then the targets circle there and travel with you. Anything that enters the reach later in that second (a rock flying in, a fragment breaking off) is caught and pulled in too, faster, so it reaches the ring before the wave. At most 10 are held at once; a target destroyed during the pull frees its place. Held targets can't touch your hull, and the proximity alert ignores them.
+  - **The shockwave:** **one second** after you pressed `Q`, it goes off. Each caught target takes **one hit**, like a shot, scored as usual. A plain rock breaks, a diamond is chipped and an alien is shot down. The survivors and all the fragments are **flung outwards at 380 units a second** and slow back to their own speed over a couple of seconds. Each target is hit only once, and nothing else in the arena is touched.
+  - **No general immunity:** anything that wasn't caught is as lethal as ever, including a flung fragment that comes back round. A uranium target hit by the shockwave leaves **no radioactive cloud**. Its own kills don't add charge.
+  - **Losing your ship** while it compresses lets the targets go on their old courses, with no shockwave.
+- **What you see:** the hatch of armour plates over the Mantis's **magenta core** slides open and the core swells, pulsing faster and faster. **Purple lightning** forks from the core to every target, re-struck many times a second. Space **warps** round you: a dark violet well fills the reach, lensing rings ripple inwards ever faster, a dashed ring marks the reach, and the whole view pinches in towards your ship and throbs. Then the **shockwave** goes off: a white-violet flash, a thick violet front with a magenta echo racing out past the reach, a dark distortion band behind it, sparks on every target, a shake, and a punch of the view outwards. The core closes again over the next second. In the cockpit view, a violet well darkens the view and throbs under a magenta frame, with lightning crawling in from the edges. Then the shockwave flashes, and its front races across the horizon as a widening ring.
+- **What you hear:** the core unlocks with a heavy clunk and a hiss. A deep throb pulses faster and faster and bends upwards as the field tightens, a low suction rises under it, and lightning crackles to the targets. Then a **bass-heavy explosion**: a crack, a huge low thump, stacked sub drops, and a deep whoosh rushing outwards.
+- **Reduced motion:** no pinch or punch of the view, fewer rings, a steady core glow and a fainter flash.
 
 ### 2.17 Personal best and settings
 
@@ -580,7 +605,7 @@ The design rests on a **strict split between rules and presentation**:
 
 ### 3.4 Order of operations in one simulation step
 
-1. Streak expiry check, and the running ship power's clock (real time). While Chrono Drive runs, the world's clock for steps 4 and 5 is slowed to `worldScale` (0.25).
+1. Streak expiry check, and the running ship power's clock (real time). While Chrono Drive runs, the world's clock for steps 4 and 5 is slowed to `worldScale` (0.25). Gravity Crush's shockwave (`releaseCrush()`) goes off here as its clock runs out.
 2. Ship flight (rotate, thrust, drag, speed cap, move, wrap) and invulnerability countdown.
 3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
 4. Move shots (expire after their lifetime) and rocks (wrap, spin; on the world's clock).
@@ -589,7 +614,7 @@ The design rests on a **strict split between rules and presentation**:
 7. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
 8. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
 9. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
-10. **Ship power charge** (`chargePower()`): the passive rate, then the design's own rules (the Wraith's speed, near misses and gaps between rocks). It runs after the hits, so a pass only scores with the ship still in one piece. Top-speed kills are counted in `destroyRock()`.
+10. **Ship power charge** (`chargePower()`): the passive rate, then the design's own rules (the Wraith's speed, near misses and gaps between rocks, the Mantis's crowd of rocks). It runs after the hits, so a pass only scores with the ship still in one piece. Kills (top speed, close, halo) are counted in `destroyRock()` through `powerOnKill()`, and the shield's absorb in `hurtShip()` through `powerOnAbsorb()`.
 11. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
 12. Remove dead shots, rocks and buoys.
 13. Respawn or game-over handling.
@@ -627,9 +652,10 @@ The design rests on a **strict split between rules and presentation**:
 | `rayCharge` / `rayFire` / `rayEnd` | the death ray starts charging (`deathRays` left) / the beam leaves the nose (`x`, `y` to `x1`, `y1`, `angle`) / the beam is over | charging buzz and announcement / beam drone, crack, flash, shake / – |
 | `rayHit` | the beam destroyed something (`target`: `rock`, `alien`, `buoy` or `pickup`; `kind` for loot) | sizzle, blue and white sparks, announcement for destroyed loot |
 | `deathRayLost` | death ray shots removed with the ship (`active` when a charge or beam was cut off) | ray sound stops |
-| `powerGain` | the ship power gains charge from one of the design's actions (`reason`: `nearMiss`, `closeMiss`, `thread` or `fastKill`; `amount` in %) | cyan popup such as "NEAR MISS +6%" |
-| `powerReady` | the meter reaches 100% (`id`, `name`) | chime, spoken "Chrono Drive ready.", popup, HUD flash, announcement |
-| `powerStart` / `powerEnd` | the power is set off (`duration`) / its effect is over (`reason`: `expired` or `shipLost`) | Chrono Drive: time-warp sound, closing ring, slow-motion look / sonic boom (when it expires), or a quick return to normal |
+| `powerGain` | the ship power gains charge from one of the design's actions (`reason`: `nearMiss`, `closeMiss`, `thread` or `fastKill` for the Wraith; `nearKill`, `closeKill`, `haloKill` or `shieldAbsorb` for the Mantis; `amount` in %) | popup such as "NEAR MISS +6%" (cyan) or "POINT BLANK +8%" (magenta) |
+| `powerReady` | the meter reaches 100% (`id`, `name`) | chime, spoken "Chrono Drive ready." or "Gravity Crush is ready.", popup, HUD flash, announcement |
+| `powerStart` / `powerEnd` | the power is set off (`duration`; `targets`: the caught `{ kind, id }` list for Gravity Crush) / its effect is over (`reason`: `expired` or `shipLost`) | Chrono Drive: black hole, slow-motion look / wormhole exit and sonic boom (when it expires), or a quick return to normal. Gravity Crush: open core, throb, lightning and warped space / silence (the wave has its own event) |
+| `crushWave` | Gravity Crush's shockwave (`x`, `y`; `hits`: each target hit, `{ kind, x, y }`; `flung`: how many rocks were flung) | bass explosion, violet shockwave rings and flash, view punch, shake, sparks on each target |
 | `rapidFireEnd` | rapid fire runs out or the ship is lost (`reason`) | power-down sound and announcement (when it runs out) |
 | `shieldDrop` / `shieldEquipped` / `shieldBonus` | shield pickup lifecycle (`kind` is `electric` or `halo`) | chime, "SHIELD" popup plus "+1,000", or "+1,000" alone for a duplicate (`points`), announcement |
 | `haloEquipped` / `haloHit` / `haloLost` | halo picked up or refilled / a diamond hit a rock / halo spent or ship lost | crystal chime and "KINETIC HALO" popup plus "+1,000", crystal shatter and sparks, fade |
@@ -649,7 +675,8 @@ The design rests on a **strict split between rules and presentation**:
 
 - `TUNING`: every gameplay constant (see [section 5](#5-tuning-reference)).
 - `createRun({ seed?, startWave?, ship? })`, `step(state, input, dt)`, `advance(state, input, frameDt)`. `ship` is the design id from `ships.js`; it decides the run's power (`state.power`, `null` for a design without one).
-- `activatePower(state)` sets off a charged power and returns `false` when it can't. `powerDef(design)` gives a design's power settings (or `null`), and `worldScale(state)` the world's clock (0.25 while Chrono Drive runs, otherwise 1).
+- `activatePower(state)` sets off a charged power and returns `false` when it can't. `powerDef(design)` gives a design's power settings (or `null`), and `worldScale(state)` the world's clock (0.25 while Chrono Drive runs, otherwise 1). `edgeDist(ship, x, y, r)` is the distance from the ship's centre to an object's edge (Gravity Crush's measure).
+- **Gravity Crush's state:** while it compresses, `state.power.crush` is `{ t, targets }`. `catchTargets()` runs on every step of it, catching new arrivals while fewer than 10 are held (and dropping destroyed ones). Each target keeps `ref` (the rock or alien), its `angle` and start distance `d0` round the ship, its ring distance `d1`, its old velocity, when it was caught (`t0`) and its own `gather` time (0.7 s, or what is left before the wave). The shockwave's hit passes `noCloud` to `hitRock()`. Caught objects carry `held: true`: a held alien's AI is paused, and the proximity alert skips held objects. A flung rock carries `cruise`, the speed it slows back to (`easeFlung()`). `state.killSource` is `'halo'` while the halo strikes, so `powerOnKill()` can tell.
 - `useNuke(state)`, `launchMissile(state)` and `fireDeathRay(state)` return `false` when they can't fire. `rayGeometry(state)` gives the death ray beam's ends while it fires (`null` otherwise).
 - Helpers used by the shell and tests: `startWave`, `spawnAlien` (optionally with a type), `alienDef`, `pickAlienType`, `detonateBuoy`, `addRock`, `pickMaterial`, `destroyRock`, `findSafePoint`, `waveRockCount`, `waveSpeedScale`, `wrapCoord`, `wrapDelta`, `wrappedDist2`, `mulberry32`.
 
@@ -723,6 +750,7 @@ The design rests on a **strict split between rules and presentation**:
   - **Buoy blasts** reuse the fireball: `createBlastFire()` and `blastFireState()` give the same state shape as the nuke, holding only a fireball. Its drawn edge follows the shockwave's hit radius (× 1.15, since the glow fades towards its rim) while it grows, then swells slightly and cools over `BLAST.cool` (1.1 s).
   - **In the cockpit view:** for each bearing, the view line is intersected with the ring to find how far away the front is. The flame wall stands there, its height following the same tongue shape as on the arena, over a dull red glow on the near side. It's depth-sorted with everything else, and being inside the fireball tints the whole view.
 - **Chrono Drive** (`game.js`, from `run.power` and the `chrono` effect state, which eases in over 0.25 s and out over 0.45 s): `drawStarStreaks()` replaces the starfield with lines along the ship's motion; `drawChronoWorld()` desaturates everything drawn so far with a grey `saturation` fill plus a cold vignette, before shots, missiles and the ship, which keep their colour; `drawGhosts()` drops an afterimage every 0.085 s (six at most, each fading over 0.5 s), a cyan silhouette of the ship baked once per design; and `drawChronoRings()` draws the sonic boom's rings, wrapped across the edges. On entry, `chrono.enter` drives a 1 s black hole that follows the ship: `render()` shrinks the world by up to 10% and twists it by up to 0.16 rad round the ship until the gulp at 0.65 s, then lets it snap back with a small rebound (not under reduced motion). `drawBlackHole()` draws the darkness closing in, 90 specks (30 under reduced motion) spiralling in as short streaks (`makeSpecks()`, `speckAt()`), the accretion disc, the black horizon with its photon ring, and after the gulp a flash and a violet ring. The star streaks point inwards during the pull, and the cockpit's `drawBlackHoleView()` shows it edge-on. Over the last 0.8 s, `drawWormhole()` draws the tunnel (a vignette closing on the ship and six spiralling cyan and violet rings), and the star streaks bend towards the ship. On the exit, `chrono.burst` drives a 1.1 s burst: a zoom punch in `render()` (the world starts 9% larger, centred on the ship, and settles back over 0.5 s; not under reduced motion), and `drawChronoBurst()` draws the white flash, 28 light rays and red, green and blue rings at slightly different radii. Meanwhile the stars streak outward from the ship and shrink back. Reduced motion keeps the flash faint and the streaks short. In the cockpit, `drawChronoView()` desaturates the view under a breathing cyan frame, and `drawPower()` draws the gauge.
+- **Gravity Crush** (`game.js`, from `run.power.crush` and the `crush` effect state; timings in `CRUSH_FX`): the Mantis's core is drawn by `mantisCore()` in `ships.js`, opened by `crush.core` (0 to 1: open in 0.18 s, closed over 0.8 s) through the `core` option of `paintPlayerShip()`. `drawCrushField()` draws the violet well, the inward lensing rings (wobbling circles; two under reduced motion) and the dashed reach, under everything else. `render()` pinches the world in by up to 6% round the ship, throbbing faster as it compresses, then punches it out by 7% after the wave (neither under reduced motion). `strikeLightning()` builds jagged paths with occasional forks from the core to each held target every 0.05 s, and `drawLightning()` strokes them in three passes (a wide violet glow, a violet core, a white filament). `drawCrushWaves()` draws the shockwave over 0.7 s, out to 290 units: a dark distortion band, a violet front with a white edge, a magenta echo and a white-violet flash. In the cockpit, `drawCrushView()` draws the violet well, the magenta frame, the lightning from the edges, the flash and the front as a widening ellipse.
 - **Cockpit view** (`cockpit.js`): a second canvas under the arena, the same width and 20% of its height (960 × 144 logical units). It's drawn after the arena, from the same state.
   - **Camera:** at the ship's centre, 8 units above the plane of play, looking along the nose. In-plane objects therefore sit below the horizon, by an amount that falls off with distance.
   - **Projection:** a Panini projection (d = 1). The horizontal position is `2K·tan(θ/2)` for bearing θ, so ±90° lands on the panel edges (K = 240). Its vertical scale matches the horizontal one at every bearing, so balls stay round across the whole 180° field. A flat-lens projection on a panel this wide and short would either make everything fill the height or smear objects near the edges.
@@ -762,7 +790,11 @@ The design rests on a **strict split between rules and presentation**:
 - **Proximity alert** (`proxCaution`, `proxWarning`, `proxPanic`, driven by `updateProxAlarm()` in `game.js` from `Sim.proximity()` each frame): short low-passed beeps through `beep()`. Caution is sines at 660 then 880 Hz. Warning is two triangle beeps at 540 Hz, quieter for the 1.5 s reminders. Panic is square beeps alternating 1,020 / 760 Hz every 0.13 s.
 - **Radioactive cloud contact** (`acid`): looping noise through a band-pass sinking from 5.2 to 2.3 kHz over 0.75 s, high-passed, with nine tiny random high-passed pops for the fizz.
 - **Death ray** (`rayCharge`, `rayFire`, `rayStop`, `rayHit`): the charge is two detuned sawtooths climbing from 55 to 165 Hz through a rising band-pass, chopped by a square LFO that speeds up from 28 to 70 Hz, a thin sine whine rising to 1.3 kHz, random high-passed crackles, and a falling triangle "suck" (1.4 kHz to 140 Hz) as the sphere collapses. The beam opens with a high-passed noise crack and a falling square, then holds a deep drone for as long as it fires: sawtooths at 48 and 48.6 Hz with a tritone (67.9 Hz) and a 96 Hz square, through a resonant low-pass that wobbles and closes, over a sagging 40 to 30 Hz sub-bass and band-passed noise chopped at 55 Hz. Its nodes are kept so a pause or a lost ship cuts them off, and resuming restarts the remaining part.
-- **Ship powers:** `powerReady` plays a glassy rising chime (E5, B5, E6, B6 sines with soft triangle overtones), then speaks "<name> ready.".
+- **Ship powers:** `powerReady(phrase)` plays a glassy rising chime (E5, B5, E6, B6 sines with soft triangle overtones), then speaks the phrase `game.js` gives it: "<name> ready." unless `POWER_VOICE` has its own ("Gravity Crush is ready.").
+- **Gravity Crush** (`crushStart`, `crushEnd`, `crushStop`), all on the clear path:
+  - **Start:** the core unlocks: a falling square "clunk" (150 to 70 Hz) and a band-passed hiss. The throb is a sine sub and two detuned sawtooths (40 to 58 Hz and 55 to 83 Hz) through a resonant low-pass opening from 140 to 420 Hz, pulsed by an LFO speeding up from 3 to 11 Hz. Under it, brown noise through a low-pass opening from 120 to 900 Hz swells, and electric zaps (`zap()`: bright band-passed noise bursts, panned at random; four plus one per target, up to 14) crackle across the second. Its nodes are kept so a lost ship cuts them off.
+  - **The shockwave:** a band-passed crack, a huge low-passed brown-noise thump (1 kHz to 40 Hz), sub sines dropping from 88 to 22 Hz and from 62 to 20 Hz, a low-passed sawtooth growl, a sine swell from 48 to 24 Hz, and a deep `whoosh()` rushing out from 1.3 kHz to 60 Hz.
+  - Muting, a new run and game over cut it off.
 - **Chrono Drive** (`chronoStart`, `chronoEnd`, `chronoStop`):
   - **Time warp:** the clean path fades to 6% and the warped one in over 0.35 s. The warped path is a resonant low-pass sweeping from 2.4 kHz down to 520 Hz, a tanh soft clipper and a 0.13 s echo with feedback through a 420 Hz low-pass. It's kept at about the loudness of normal play, only darker.
   - **Start (the black hole):** for 0.62 s, brown noise through a resonant low-pass opening from 160 Hz to 1.5 kHz, swelling exponentially, with a stereo panner swung by an LFO that speeds up from 2.5 to 11 Hz, so it spins round you. Under it, a low sawtooth groan bends from 110 to 46 Hz. It's cut off by the gulp: a sine sub dropping from 95 to 20 Hz and a dull low-passed thump. Then the world fades into the warp over 0.45 s under a long, deep whoosh (`whoosh()`: brown and white noise through a resonant low-pass and a band-pass sinking from 800 to 80 Hz, panning right to left), a low-passed sawtooth "vvoom" sliding from 140 to 32 Hz and a sine sub swelling from 66 to 26 Hz (`swell()`).
@@ -906,7 +938,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   - **Give a type a new quality:** add the field to `typeDefaults` with a value that changes nothing, copy it onto the alien in `spawnAlien()` (or read it through `alienDef(a.type)`), use it where the rule lives, then set it on the types that differ.
   - **Add a type:** add an entry to `TUNING.alien.types` and a matching entry with a painter to `ALIEN_LOOKS`.
 - **Ship powers:** a design gets a power by adding an entry under `TUNING.power.designs` in `sim.js`, keyed by its id in `ships.js`: `{ id, name, duration, … }`. The meter, the charge (start, passive rate, ready event, empty on use, nothing while it runs), the `Q` key, the HUD, the cockpit gauge, the touch button and the spoken "<name> ready." are shared and work for it at once. Then:
-  1. Add its own charge rules as a branch in `chargePower()` (and `powerOnKill()` for kills), calling `addCharge(state, amount, reason, x, y)`. Give each `reason` a popup word in `POWER_GAINS` in `game.js`.
+  1. Add its own charge rules as a branch in `chargePower()` (and `powerOnKill()` for kills, `powerOnAbsorb()` for the shield), calling `addCharge(state, amount, reason, x, y)`. Give each `reason` a popup word in `POWER_GAINS` in `game.js` (and list kill rewards in `KILL_GAINS`). Its colour goes in `POWER_COLORS`, and a voice line other than "<name> ready." in `POWER_VOICE`.
   2. Make the effect: read `state.power.active > 0` where the rule lives (as `worldScale()` does for Chrono Drive).
   3. Handle its `powerStart` and `powerEnd` in `handleEvents()` for its look and sound.
 - **Add a backdrop body:** add a factory to `FACTORIES` in `sky.js` that returns `{ kind, R, bounds, job }`, plus optional `under`, `occlude` and `live`. Then add its name to `SKY_KINDS`.
@@ -976,6 +1008,11 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Chrono Drive | near miss / extremely close | +6% within a 24-unit gap / +12% within 8, at 60% of top speed or faster; scored once the gap opens past 32 |
 | Chrono Drive | between two rocks | +10%: rocks within 70 of the hull and at most 80 apart; once per pair every 2 s |
 | Chrono Drive | top-speed kill | +3% at 92% of top speed or faster |
+| Gravity Crush | compression / reach / targets | 1 s / 150 units (ship centre to target edge) / 10 held at most, nearest first; late arrivals caught too |
+| Gravity Crush | the ring / gathering / swirl | target edge 10 units outside the hull (`ship.radius`) / 0.7 s / 1.2 rad/s |
+| Gravity Crush | fling | 380 u/s outwards, fading back to the rock's own speed at a rate of 1.4 per second |
+| Gravity Crush | kills | +5% within 100 units / +8% within 50; halo kill +5% instead |
+| Gravity Crush | shield / crowd | +15% per absorbed hit / +1%/s with 4+ rocks within 150 |
 | Death ray | per pickup / most held | 1 / 2 |
 | Death ray | charge / beam time | 1 s / 0.8 s |
 | Death ray | beam half-width / starts ahead of the ship's centre / hits per rock | 9 / 22 / 2 |

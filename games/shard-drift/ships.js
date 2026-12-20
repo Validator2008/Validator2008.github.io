@@ -234,6 +234,7 @@ function paintMantis(g, s, o) {
   g.strokeStyle = '#05070a'; g.lineWidth = 0.9; g.stroke();
   g.strokeStyle = 'rgba(200, 210, 230, 0.25)'; g.lineWidth = 0.6;
   g.beginPath(); g.moveTo(-2, -4.4); g.lineTo(-3, 4.4); g.moveTo(-6, -3.8); g.lineTo(-6, 3.8); g.stroke();
+  mantisCore(g, -4, 0, o);
   // Energy coil between the hooks: the gun.
   var rapid = s.rapidFire > 0;
   g.save(); gunGlow(g, true, o, rapid ? COLORS.rapid : COLORS.cyan);
@@ -245,6 +246,40 @@ function paintMantis(g, s, o) {
   g.fillStyle = '#0a0c10'; poly(g, [[9, 0], [6, -1.6], [1, -1.6], [1, 0]], true); g.fill();
   g.fillStyle = rapid ? COLORS.rapid : '#ff5a3a'; g.fillRect(2, -0.5, 6, 1);
   mountedMissiles(g, d, s, 0.55, o);
+}
+
+// The Mantis's magenta gravity core: a round hatch of four armour plates
+// on the pod with a faint glow in the seams. o.core (0–1) opens it: the
+// plates slide apart and the core swells, pulsing (Gravity Crush).
+function mantisCore(g, cx, cy, o) {
+  var k = o.core || 0, beat = o.rm ? 0.6 : 0.5 + 0.5 * Math.sin(o.t * (10 + 14 * k));
+  var r = 2.9, q;
+  g.save();
+  g.translate(cx, cy);
+  if (k > 0) {
+    var orb = 1.3 + 2.4 * k * (0.85 + 0.15 * beat);
+    g.shadowColor = '#ff3df0'; g.shadowBlur = 6 + 10 * k * beat;
+    var grad = g.createRadialGradient(0, 0, 0, 0, 0, orb);
+    grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.35, '#ff8af6'); grad.addColorStop(1, 'rgba(255, 40, 220, 0.15)');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, orb, 0, Math.PI * 2); g.fill();
+    g.shadowBlur = 0;
+  }
+  // The plates: quarter discs pushed out along their diagonals.
+  for (q = 0; q < 4; q++) {
+    var a0 = q * Math.PI / 2, mid = a0 + Math.PI / 4, push = 1.5 * k;
+    g.save();
+    g.translate(Math.cos(mid) * push, Math.sin(mid) * push);
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, a0 + 0.08, a0 + Math.PI / 2 - 0.08); g.closePath();
+    g.fillStyle = '#2a2e38'; g.fill();
+    g.strokeStyle = '#05070a'; g.lineWidth = 0.4; g.stroke();
+    g.restore();
+  }
+  // The seams' glow (brighter as it opens).
+  g.strokeStyle = 'rgba(255, 70, 230,' + (0.35 + 0.3 * beat * (o.rm ? 0.5 : 1) + 0.35 * k).toFixed(3) + ')';
+  g.lineWidth = 0.5;
+  g.beginPath(); g.arc(0, 0, r + 0.15, 0, Math.PI * 2); g.stroke();
+  g.restore();
 }
 
 // ── Corsair: forward-swept stealth raider, wingtip gun pods ──────────────
@@ -301,9 +336,10 @@ export var DEFAULT_SHIP = SHIP_ORDER[0];
 export function shipDesign(id) { return DESIGNS[id] || DESIGNS[DEFAULT_SHIP]; }
 
 // Draws design `id` at the origin, nose along +x, in art units.
-// s: { thrusting, rapidFire, missiles }; o: { t (seconds), rm (reduced motion) }.
+// s: { thrusting, rapidFire, missiles }; o: { t (seconds), rm (reduced motion),
+// core (0–1: the Mantis's gravity core opening, Gravity Crush) }.
 export function paintPlayerShip(g, id, s, o) {
-  var opts = { t: o.t, rm: o.rm, flick: o.rm ? 1 : 0.8 + Math.random() * 0.4 };
+  var opts = { t: o.t, rm: o.rm, core: o.core || 0, flick: o.rm ? 1 : 0.8 + Math.random() * 0.4 };
   g.save();
   g.lineJoin = 'round';
   shipDesign(id).paint(g, s, opts);
