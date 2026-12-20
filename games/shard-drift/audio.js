@@ -494,34 +494,91 @@ export function createAudio(initiallyMuted) {
     ng.gain.exponentialRampToValueAtTime(0.3, end);
     src.connect(nf); nf.connect(ng); ng.connect(clear);
     src.start(t, Math.random() * 0.5); src.stop(end + 0.03); crushNodes.push(src);
-    // Lightning: short electric zaps, more with more targets.
-    var n = Math.min(14, 4 + (targets || 0));
+    // Lightning: a crackle bed, and sharp strikes, a burst of them as the
+    // bolts first lash out, then more with more targets.
+    crackleBed(t, end);
+    var n = Math.min(16, 5 + (targets || 0));
     for (var i = 0; i < n; i++) {
-      var zt = t + 0.08 + (duration - 0.14) * (i + Math.random() * 0.8) / n;
-      var zp = (Math.random() * 2 - 1) * 0.7;
-      crushNodes.push(zap(zt, zp));
+      var zt = i < 3 ? t + 0.03 + i * 0.04 : t + 0.1 + (duration - 0.16) * (i - 3 + Math.random() * 0.8) / (n - 3);
+      crushNodes.push.apply(crushNodes, arc(zt, rnd(0.05, 0.12), (Math.random() * 2 - 1) * 0.75, i < 3 ? 1 : 0.8));
     }
   }
-  // One crackle of lightning: a burst of bright, buzzing noise.
-  function zap(t0, pan) {
-    var src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(), dest = g;
-    src.buffer = noiseBuf; src.loop = true;
-    bp.type = 'bandpass'; bp.Q.value = 1.8;
-    bp.frequency.setValueAtTime(2600 + Math.random() * 2400, t0);
-    bp.frequency.exponentialRampToValueAtTime(900, t0 + 0.09);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.075, t0 + 0.004);
-    g.gain.setValueAtTime(0.02, t0 + 0.03);
-    g.gain.linearRampToValueAtTime(0.06, t0 + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
-    src.connect(bp); bp.connect(g);
+  // Electric crackle: two seconds of sparse, sharp discharges, made once.
+  // Each is a burst of noise 0.3–4 ms long with a hard attack and a fast
+  // decay, some in quick clusters (a spark "rattle"), at random strengths.
+  var crackleBuf = null;
+  function crackle() {
+    if (crackleBuf) return crackleBuf;
+    var sr = ctx.sampleRate, n = sr * 2, buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+    var t = 0;
+    while (t < n) {
+      t += Math.floor(sr * (Math.random() < 0.35 ? rnd(0.001, 0.006) : rnd(0.006, 0.03)));
+      var len = Math.floor(sr * rnd(0.0003, 0.004)), amp = Math.pow(Math.random(), 1.6), k = 5 / len;
+      for (var i = 0; i < len && t + i < n; i++) d[t + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i * k);
+    }
+    var pk = 0;
+    for (i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
+    for (i = 0; i < n; i++) d[i] /= pk || 1;
+    crackleBuf = buf;
+    return buf;
+  }
+  // One strike of lightning: a sharp snap, a rattle of crackles and an
+  // electric buzz, all bright and dry (len seconds; pan −1 … 1).
+  function arc(t0, len, pan, level) {
+    var lv = level || 1, nodes = [];
+    var out1 = ctx.createGain(), dest = out1;
+    if (ctx.createStereoPanner) { var pn = ctx.createStereoPanner(); pn.pan.value = pan; out1.connect(pn); dest = pn; }
+    dest.connect(clear);
+    // The snap.
+    var sn = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), sg = ctx.createGain();
+    sn.buffer = noiseBuf; hp.type = 'highpass'; hp.frequency.value = 3500;
+    sg.gain.setValueAtTime(0.32 * lv, t0);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.012);
+    sn.connect(hp); hp.connect(sg); sg.connect(out1);
+    sn.start(t0, Math.random() * 0.5); sn.stop(t0 + 0.02); nodes.push(sn);
+    // The rattle.
+    var cr = ctx.createBufferSource(), ch = ctx.createBiquadFilter(), pk = ctx.createBiquadFilter(), cg = ctx.createGain();
+    cr.buffer = crackle(); cr.loop = true;
+    ch.type = 'highpass'; ch.frequency.value = 1800;
+    pk.type = 'peaking'; pk.frequency.value = rnd(3500, 6000); pk.Q.value = 1.2; pk.gain.value = 8;
+    cg.gain.setValueAtTime(0.0001, t0);
+    cg.gain.exponentialRampToValueAtTime(0.5 * lv, t0 + 0.003);
+    cg.gain.setValueAtTime(0.5 * lv, t0 + len * 0.5);
+    cg.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    cr.connect(ch); ch.connect(pk); pk.connect(cg); cg.connect(out1);
+    cr.start(t0, Math.random() * 1.8); cr.stop(t0 + len + 0.02); nodes.push(cr);
+    // The buzz: a clipped sawtooth hum, high-passed so it fizzes.
+    var o = ctx.createOscillator(), bh = ctx.createBiquadFilter(), bg = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(rnd(95, 150), t0);
+    o.frequency.linearRampToValueAtTime(rnd(70, 120), t0 + len);
+    bh.type = 'highpass'; bh.frequency.value = 1100;
+    bg.gain.setValueAtTime(0.0001, t0);
+    bg.gain.exponentialRampToValueAtTime(0.07 * lv, t0 + 0.004);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    o.connect(bh); bh.connect(bg); bg.connect(out1);
+    o.start(t0); o.stop(t0 + len + 0.02); nodes.push(o);
+    return nodes;
+  }
+  // The crackle bed under the whole compression: the lightning never stops,
+  // growing louder and wandering round the stereo field.
+  function crackleBed(t, end) {
+    var cr = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain(), dest = g;
+    cr.buffer = crackle(); cr.loop = true;
+    hp.type = 'highpass'; hp.frequency.value = 2400;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.26, end);
+    cr.connect(hp); hp.connect(g);
     if (ctx.createStereoPanner) {
-      var pn = ctx.createStereoPanner(); pn.pan.value = pan; g.connect(pn); dest = pn;
+      var pn = ctx.createStereoPanner(), lfo = ctx.createOscillator(), dp = ctx.createGain();
+      lfo.frequency.value = 3.3; dp.gain.value = 0.6;
+      lfo.connect(dp); dp.connect(pn.pan); g.connect(pn); dest = pn;
+      lfo.start(t); lfo.stop(end + 0.03); crushNodes.push(lfo);
     }
     dest.connect(clear);
-    src.start(t0, Math.random() * 0.5); src.stop(t0 + 0.12);
-    return src;
+    cr.start(t, Math.random()); cr.stop(end + 0.03); crushNodes.push(cr);
   }
+
   function crushWaveSound() {
     var t = ctx.currentTime;
     ensureBoom();
@@ -535,6 +592,15 @@ export function createAudio(initiallyMuted) {
     // …and the wave rushing outwards, wide.
     whoosh(t, [[0, 1300], [0.15, 700], [1.5, 60]], 0.7, 0.08, 1.7, 0, 0, 5);
     swell(t + 0.05, 'sine', 48, 24, 0.3, 0.12, 1.8);
+    // …while the plasma fizzles out: a spray of crackles thinning away.
+    var cr = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
+    cr.buffer = crackle(); cr.loop = true;
+    hp.type = 'highpass'; hp.frequency.value = 2000;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
+    cr.connect(hp); hp.connect(g); g.connect(clear);
+    cr.start(t, Math.random()); cr.stop(t + 1.35);
   }
 
   // Charged: a glassy rising chime, then the voice names the power.
@@ -1544,6 +1610,11 @@ export function createAudio(initiallyMuted) {
       if (wave && live()) crushWaveSound();
     },
     crushStop: crushStop,
+    // A target caught late: a lightning strike lashing out to it (pan −1 … 1).
+    crushZap: function (pan) {
+      if (!live()) return;
+      crushNodes.push.apply(crushNodes, arc(ctx.currentTime, 0.11, pan || 0, 1));
+    },
     chronoStart: function (duration) {
       chronoStop();
       if (!live() || !warp) return;
@@ -1624,7 +1695,7 @@ export function createAudio(initiallyMuted) {
         try { ctx.close(); } catch (e) { /* already closed */ }
       }
       ctx = null; master = null; out = null; clear = null; warp = null; thrustGain = null; alienGain = null; shieldGain = null;
-      boomBus = null; softClip = null; brownBuf = null; impactTimes = [];
+      boomBus = null; softClip = null; brownBuf = null; crackleBuf = null; impactTimes = [];
       music = null;
     }
   };

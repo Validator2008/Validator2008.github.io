@@ -28,7 +28,7 @@ import { TEMPLATE } from './template.js';
 import { createHud } from './hud.js';
 import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
-import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState } from './nuke.js';
+import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState, PLASMA, createPlasma, plasmaState, plasmaColor } from './nuke.js';
 import { createSky } from './sky.js';
 import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintTractorBeam } from './aliens.js';
 import { SHIP_ORDER, DEFAULT_SHIP, shipDesign, paintPlayerShip, paintMissile } from './ships.js';
@@ -1157,16 +1157,23 @@ export function mount(root) {
         case 'crushWave':
           // The shockwave: rings, flash, a punch of the view, sparks on every
           // target it hits.
-          crush.waves.push({ x: e.x, y: e.y, t: 0 });
+          crush.waves.push(createPlasma(e.x, e.y, crushReach()));
           shake = Math.max(shake, 12);
           sparks(e.x, e.y, 30, '#c58cff');
           sparks(e.x, e.y, 16, '#ffffff');
           for (var ch = 0; ch < e.hits.length; ch++) sparks(e.hits[ch].x, e.hits[ch].y, 8, '#ff5af0');
           break;
+        case 'crushCatch':
+          // Something flew into the sphere: a bolt lashes out to it.
+          if (run.ship.alive) {
+            audio.crushZap(Math.max(-1, Math.min(1, Sim.wrapDelta(e.x - run.ship.x, W) / 200)));
+            sparks(e.x, e.y, 8, '#e0a0ff');
+          }
+          break;
         case 'powerStart':
           if (e.id === 'crush') {
             audio.crushStart(e.duration, e.targets ? e.targets.length : 0);
-            crush.on = true; crush.t = 0; crush.x = e.x; crush.y = e.y; crush.zap = null;
+            crush.on = true; crush.t = 0; crush.x = e.x; crush.y = e.y; crush.zap = null; crush.specks = makeCrushSpecks();
           }
           if (e.id === 'chrono') {
             audio.chronoStart(e.duration);
@@ -1421,7 +1428,7 @@ export function mount(root) {
   // dropped every ghostEvery seconds while the ship flies, and the rings.
   // Gravity Crush over time: the core opens fast and closes slowly after
   // the wave; the lightning is re-struck every zapEvery seconds.
-  var CRUSH_FX = { open: 0.18, close: 0.8, zapEvery: 0.05, waveTime: 0.7, waveRadius: 270, pinch: 0.06, punch: 0.07 };
+  var CRUSH_FX = { open: 0.18, close: 0.8, zapEvery: 0.05, pinch: 0.06, punch: 0.08, popTime: 0.14, implode: 0.14, specks: 70 };
   function powerColor() { return (run && run.power && POWER_COLORS[run.power.id]) || COLORS.cyan; }
   function updateCrush(dt) {
     var c = run && run.power && run.power.crush;
@@ -1432,7 +1439,7 @@ export function mount(root) {
     else if (!crush.zap || crush.zapAge >= CRUSH_FX.zapEvery) { crush.zapAge = 0; crush.zap = strikeLightning(c); }
     for (var i = crush.waves.length - 1; i >= 0; i--) {
       crush.waves[i].t += dt;
-      if (crush.waves[i].t >= CRUSH_FX.waveTime) crush.waves.splice(i, 1);
+      if (crush.waves[i].t >= PLASMA.total) crush.waves.splice(i, 1);
     }
   }
   // A jagged path from the ship's core to each caught target (relative to
@@ -2278,32 +2285,92 @@ export function mount(root) {
   // Start: a cyan ring closing in on the ship. End: the sonic boom, a
   // bright shock ring racing out with a fainter one behind it.
   function crushDuration() { var d = Sim.powerDef('mantis'); return d ? d.duration : 1; }
+  function crushReach() { var d = Sim.powerDef('mantis'); return d ? d.reach : 200; }
 
-  // Gravity Crush, under the rocks: space warping round the ship. A dark
-  // violet well fills the reach, lensing rings ripple inwards faster and
-  // faster, and the reach's edge wobbles like a heat haze.
+  // Matter drawn into the sphere: each speck spirals in from the rim over
+  // its own cycle (phase, speed), from its angle, at its own size and hue.
+  function makeCrushSpecks() {
+    var n = reducedMotion ? 24 : CRUSH_FX.specks, out = [];
+    for (var i = 0; i < n; i++) {
+      out.push({ a: Math.random() * Math.PI * 2, ph: Math.random(), sp: 0.9 + Math.random() * 1.1,
+        spin: 2.2 + Math.random() * 2.4, size: 0.8 + Math.random() * 1.4, hot: Math.random() });
+    }
+    return out;
+  }
+
+  // The sphere's radius: it pops out from the core to the reach, holds
+  // there (the reach is live: anything entering is caught), then implodes
+  // onto the ship just before the wave.
+  function crushSphere() {
+    var R = crushReach(), dur = crushDuration(), t = crush.t;
+    var pop = Math.min(1, t / CRUSH_FX.popTime), left = dur - t;
+    var r = R * (1 - Math.pow(1 - pop, 3)) * (1 + 0.04 * Math.sin(Math.PI * pop));
+    if (left < CRUSH_FX.implode) {
+      var k = 1 - Math.max(0, left) / CRUSH_FX.implode;
+      r *= 1 - 0.8 * k * k;
+    }
+    return r;
+  }
+
+  // Gravity Crush, under the rocks: the gravity sphere. A violet bubble
+  // with a glowing rim (brighter at its edge, like a lit soap film), a
+  // spinning lattice of meridians giving it depth, a dark well inside with
+  // lensing rings rippling in, matter spiralling down into the core, and
+  // sparks crawling over its surface. It implodes onto the ship just
+  // before the wave.
   function drawCrushField() {
     if (!crush.on || !run) return;
-    var def = Sim.powerDef('mantis'), reach = def ? def.reach : 150;
-    var u = Math.min(1, crush.t / crushDuration()), t = performance.now() / 1000;
-    var inA = Math.min(1, crush.t / 0.15);
+    var reach = crushReach(), Rs = crushSphere(), dur = crushDuration();
+    var u = Math.min(1, crush.t / dur), t = performance.now() / 1000;
+    var left = dur - crush.t, imp = left < CRUSH_FX.implode ? 1 - Math.max(0, left) / CRUSH_FX.implode : 0;
+    var beat = reducedMotion ? 0.6 : 0.5 + 0.5 * Math.sin(crush.t * (12 + 28 * u));
+    if (Rs < 2) return;
     ctx.save();
-    forWrapped(crush.x, crush.y, reach + 60, function (x, y) {
-      var well = ctx.createRadialGradient(x, y, 10, x, y, reach + 50);
-      well.addColorStop(0, 'rgba(30, 0, 40, ' + (0.55 * inA).toFixed(3) + ')');
-      well.addColorStop(0.6, 'rgba(60, 10, 90, ' + (0.3 * inA).toFixed(3) + ')');
-      well.addColorStop(1, 'rgba(60, 10, 90, 0)');
+    forWrapped(crush.x, crush.y, reach + 40, function (x, y) {
+      // The well: dark inside, deepest at the centre.
+      var well = ctx.createRadialGradient(x, y, 0, x, y, Rs);
+      well.addColorStop(0, 'rgba(14, 0, 24, 0.7)');
+      well.addColorStop(0.7, 'rgba(34, 6, 60, 0.45)');
+      well.addColorStop(1, 'rgba(60, 14, 100, 0.2)');
       ctx.fillStyle = well;
-      ctx.fillRect(x - reach - 50, y - reach - 50, (reach + 50) * 2, (reach + 50) * 2);
+      ctx.beginPath(); ctx.arc(x, y, Rs, 0, Math.PI * 2); ctx.fill();
       ctx.globalCompositeOperation = 'lighter';
-      // Rings closing in (each lives one cycle; cycles speed up).
-      var rings = reducedMotion ? 2 : 4, phase = crush.t * (1.2 + 2.6 * u);
-      for (var k = 0; k < rings; k++) {
-        var f = (phase + k / rings) % 1, R = 22 + (reach + 30) * (1 - f) * (1 - f * 0.3);
-        ctx.strokeStyle = 'rgba(197, 140, 255, ' + (0.42 * f * inA).toFixed(3) + ')';
-        ctx.lineWidth = 1 + 2.5 * f;
+      // The film: a glow rising to the rim, and a halo just outside it.
+      var film = ctx.createRadialGradient(x, y, Rs * 0.55, x, y, Rs * 1.12);
+      film.addColorStop(0, 'rgba(150, 60, 255, 0)');
+      film.addColorStop(0.72, 'rgba(150, 60, 255, ' + (0.1 + 0.06 * beat).toFixed(3) + ')');
+      film.addColorStop(0.89, 'rgba(255, 90, 240, ' + (0.42 + 0.25 * beat + 0.3 * imp).toFixed(3) + ')');
+      film.addColorStop(1, 'rgba(255, 90, 240, 0)');
+      ctx.fillStyle = film;
+      ctx.beginPath(); ctx.arc(x, y, Rs * 1.12, 0, Math.PI * 2); ctx.fill();
+      // The rim.
+      ctx.strokeStyle = 'rgba(255, 220, 255, ' + (0.5 + 0.3 * beat + 0.2 * imp).toFixed(3) + ')';
+      ctx.lineWidth = 1.4 + 1.6 * imp;
+      ctx.beginPath(); ctx.arc(x, y, Rs, 0, Math.PI * 2); ctx.stroke();
+      // The lattice: meridians of a tilted, spinning globe, and two
+      // latitude rings; they spin faster as it compresses.
+      var spin = reducedMotion ? 0.4 : crush.t * (1.5 + 5 * u), tilt = 0.45;
+      ctx.lineWidth = 0.9;
+      for (var m = 0; m < 6; m++) {
+        var th = spin + m * Math.PI / 6, rx = Math.abs(Math.cos(th)) * Rs;
+        var front = Math.sin(th) > 0;
+        ctx.strokeStyle = 'rgba(210, 140, 255, ' + (front ? 0.3 : 0.12).toFixed(3) + ')';
+        ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.5, rx), Rs, tilt, 0, Math.PI * 2); ctx.stroke();
+      }
+      [0.45, -0.45].forEach(function (lat) {
+        ctx.strokeStyle = 'rgba(210, 140, 255, 0.16)';
+        var cy = Math.sin(lat) * Rs, rr = Math.cos(lat) * Rs;
         ctx.beginPath();
-        // A wobbling circle: gravity bending the light.
+        ctx.ellipse(x - Math.sin(tilt) * cy, y + Math.cos(tilt) * cy, rr, rr * 0.28, tilt, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      // Lensing rings rippling in towards the core, faster and faster.
+      var rings = reducedMotion ? 2 : 4, phase = crush.t * (1.2 + 2.8 * u);
+      for (var k = 0; k < rings; k++) {
+        var f = (phase + k / rings) % 1, R = 18 + (Rs - 18) * (1 - f) * (1 - f * 0.25);
+        ctx.strokeStyle = 'rgba(197, 140, 255, ' + (0.34 * f).toFixed(3) + ')';
+        ctx.lineWidth = 0.8 + 2 * f;
+        ctx.beginPath();
         for (var a = 0; a <= 48; a++) {
           var ang = a / 48 * Math.PI * 2, wob = reducedMotion ? 0 : Math.sin(ang * 5 + t * 6 + k) * 3 * (1 - f);
           var px = x + Math.cos(ang) * (R + wob), py = y + Math.sin(ang) * (R + wob);
@@ -2311,13 +2378,53 @@ export function mount(root) {
         }
         ctx.stroke();
       }
-      // The reach's edge.
-      ctx.strokeStyle = 'rgba(255, 90, 240, ' + ((0.18 + 0.2 * u) * inA).toFixed(3) + ')';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([6, 8]);
-      ctx.lineDashOffset = -t * 40;
-      ctx.beginPath(); ctx.arc(x, y, reach, 0, Math.PI * 2); ctx.stroke();
-      ctx.setLineDash([]);
+      // Matter spiralling down into the core as short streaks.
+      var sp = crush.specks || [];
+      ctx.lineCap = 'round';
+      for (var i = 0; i < sp.length; i++) {
+        var q = sp[i], c0 = (crush.t * q.sp * (0.8 + 1.4 * u) + q.ph) % 1;
+        var pos = function (c) {
+          var rr = 16 + (Rs - 16) * Math.pow(1 - c, 1.4), an = q.a + q.spin * c * c * 2.2;
+          return [x + Math.cos(an) * rr, y + Math.sin(an) * rr];
+        };
+        var p1 = pos(c0), p0 = pos(Math.max(0, c0 - 0.06));
+        ctx.strokeStyle = q.hot > 0.7 ? 'rgba(255, 235, 255, ' + (0.85 * c0).toFixed(3) + ')'
+          : q.hot > 0.35 ? 'rgba(255, 90, 240, ' + (0.7 * c0).toFixed(3) + ')' : 'rgba(170, 110, 255, ' + (0.7 * c0).toFixed(3) + ')';
+        ctx.lineWidth = q.size * (0.6 + c0);
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      }
+      // Sparks crawling over the surface: short jagged arcs along the rim.
+      if (!reducedMotion) {
+        ctx.strokeStyle = 'rgba(255, 225, 255, 0.85)';
+        ctx.lineWidth = 1;
+        for (var z = 0; z < 3; z++) {
+          var a0 = Math.random() * Math.PI * 2, span = 0.25 + Math.random() * 0.35;
+          ctx.beginPath();
+          for (var j = 0; j <= 7; j++) {
+            var aj = a0 + span * j / 7, rj = Rs + (j && j < 7 ? (Math.random() - 0.5) * 9 : 0);
+            if (j) ctx.lineTo(x + Math.cos(aj) * rj, y + Math.sin(aj) * rj); else ctx.moveTo(x + Math.cos(aj) * rj, y + Math.sin(aj) * rj);
+          }
+          ctx.stroke();
+        }
+      }
+      // The live reach, while the sphere is out.
+      if (!imp) {
+        ctx.strokeStyle = 'rgba(255, 90, 240, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 9]);
+        ctx.lineDashOffset = -t * 40;
+        ctx.beginPath(); ctx.arc(x, y, reach, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      // The implosion: the core flares as the sphere falls into it.
+      if (imp > 0) {
+        var cr = 10 + 50 * imp, cg = ctx.createRadialGradient(x, y, 0, x, y, cr);
+        cg.addColorStop(0, 'rgba(255, 255, 255, ' + (0.9 * imp).toFixed(3) + ')');
+        cg.addColorStop(0.4, 'rgba(255, 120, 245, ' + (0.6 * imp).toFixed(3) + ')');
+        cg.addColorStop(1, 'rgba(150, 60, 255, 0)');
+        ctx.fillStyle = cg;
+        ctx.fillRect(x - cr, y - cr, cr * 2, cr * 2);
+      }
       ctx.globalCompositeOperation = 'source-over';
     });
     ctx.restore();
@@ -2345,37 +2452,64 @@ export function mount(root) {
     ctx.restore();
   }
 
-  // The shockwave: a white flash at the core, a thick violet front racing
-  // out past the reach, a magenta echo behind it and a faint distortion
-  // band (a dark ring just inside the front).
+  // The plasma blast (drawn with the nuke's fire code in plasma colours,
+  // nuke.js): a dark distortion band behind a turbulent ring of violet
+  // plasma with a white-hot edge and flame tongues, round a billowing
+  // fireball that cools from white through pink and magenta to an indigo
+  // haze. Forked lightning bursts out from the core with it, and a short
+  // white-violet flash lights the arena.
   function drawCrushWaves() {
     for (var i = 0; i < crush.waves.length; i++) {
-      var w = crush.waves[i], u = w.t / CRUSH_FX.waveTime, e = 1 - (1 - u) * (1 - u) * (1 - u);
-      var R = 20 + CRUSH_FX.waveRadius * e, fade = 1 - u;
+      var w = crush.waves[i], st = plasmaState(w, reducedMotion);
+      if (!w.rays) w.rays = blastRays();
       ctx.save();
-      forWrapped(w.x, w.y, R + 20, function (x, y) {
-        ctx.strokeStyle = 'rgba(10, 0, 20, ' + (0.45 * fade).toFixed(3) + ')';
-        ctx.lineWidth = 14 * fade + 2;
-        ctx.beginPath(); ctx.arc(x, y, Math.max(1, R - 12), 0, Math.PI * 2); ctx.stroke();
-        ctx.globalCompositeOperation = 'lighter';
-        [[1, 'rgba(197, 140, 255, ', 10, 0.9], [1, 'rgba(255, 240, 255, ', 2.5, 0.9], [0.7, 'rgba(255, 90, 240, ', 4, 0.6]].forEach(function (L) {
-          ctx.strokeStyle = L[1] + (L[3] * fade).toFixed(3) + ')';
-          ctx.lineWidth = L[2] * fade + 0.8;
-          ctx.beginPath(); ctx.arc(x, y, 20 + CRUSH_FX.waveRadius * e * L[0], 0, Math.PI * 2); ctx.stroke();
-        });
-        if (u < 0.3) {
-          var fu = 1 - u / 0.3, fr = 40 + 80 * u;
-          var fl = ctx.createRadialGradient(x, y, 0, x, y, fr);
-          fl.addColorStop(0, 'rgba(255, 255, 255, ' + ((reducedMotion ? 0.35 : 0.85) * fu).toFixed(3) + ')');
-          fl.addColorStop(0.4, 'rgba(230, 150, 255, ' + (0.5 * fu).toFixed(3) + ')');
-          fl.addColorStop(1, 'rgba(150, 60, 255, 0)');
-          ctx.fillStyle = fl;
-          ctx.fillRect(x - fr, y - fr, fr * 2, fr * 2);
+      var reachOut = (st.ring ? st.ring.R + st.ring.lick * 1.3 : 0) + 20;
+      forWrapped(w.x, w.y, Math.max(reachOut, PLASMA.ballRadius * w.reach * 1.4), function (x, y) {
+        if (st.ring) {
+          // Space buckling just behind the front.
+          ctx.strokeStyle = 'rgba(8, 0, 18, ' + (0.4 * st.ring.alpha).toFixed(3) + ')';
+          ctx.lineWidth = st.ring.front * 1.6;
+          ctx.beginPath(); ctx.arc(x, y, Math.max(1, st.ring.R - st.ring.front * 1.6), 0, Math.PI * 2); ctx.stroke();
+          drawFireRing(x, y, st, plasmaColor);
         }
-        ctx.globalCompositeOperation = 'source-over';
+        if (st.fireball) drawFireball(x, y, st, plasmaColor);
+        // Lightning bursting out with the blast.
+        if (st.t < 0.4) {
+          var k = 1 - st.t / 0.4, len = (st.ring ? st.ring.R : 40) * 0.95;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineJoin = 'round';
+          [[5, 'rgba(150, 60, 255, '], [1.6, 'rgba(255, 230, 255, ']].forEach(function (L) {
+            ctx.lineWidth = L[0]; ctx.strokeStyle = L[1] + (0.8 * k).toFixed(3) + ')';
+            ctx.beginPath();
+            for (var r = 0; r < w.rays.length; r++) {
+              var ray = w.rays[r];
+              ctx.moveTo(x, y);
+              for (var j = 1; j < ray.length; j++) ctx.lineTo(x + ray[j][0] * len, y + ray[j][1] * len);
+            }
+            ctx.stroke();
+          });
+          ctx.globalCompositeOperation = 'source-over';
+        }
       });
       ctx.restore();
+      if (st.flash > 0) {
+        ctx.fillStyle = 'rgba(240, 215, 255, ' + ((reducedMotion ? 0.12 : 0.35) * st.flash).toFixed(3) + ')';
+        ctx.fillRect(-W, -H, W * 3, H * 3);
+      }
     }
+  }
+  // Jagged rays for a blast's lightning (unit length; drawn × the ring).
+  function blastRays() {
+    var out = [], n = reducedMotion ? 5 : 9;
+    for (var r = 0; r < n; r++) {
+      var a = (r + Math.random() * 0.6) / n * Math.PI * 2, pts = [[0, 0]];
+      for (var j = 1; j <= 7; j++) {
+        var f = j / 7, jit = j < 7 ? (Math.random() - 0.5) * 0.12 : 0;
+        pts.push([Math.cos(a) * f - Math.sin(a) * jit, Math.sin(a) * f + Math.cos(a) * jit]);
+      }
+      out.push(pts);
+    }
+    return out;
   }
 
   function drawChronoRings() {
@@ -3360,7 +3494,8 @@ export function mount(root) {
   // The blast front. Inward from the leading edge: flame tongues licking
   // ahead, a white-hot edge, a burning band (yellow to deep red) and a glow
   // fading behind it. All drawn additively, so it lights what it passes over.
-  function drawFireRing(x, y, st) {
+  function drawFireRing(x, y, st, col) {
+    col = col || fireColor;
     var ring = st.ring, R = ring.R, h = ring.heat, a = ring.alpha;
     var inner = function (phi) { return R - ring.front * (1 + 0.35 * st.noise(phi + 2.1)); };
     var edge = function (phi) { return R + ring.lick * 0.25 * st.noise(phi); };
@@ -3370,23 +3505,23 @@ export function mount(root) {
     ctx.globalCompositeOperation = 'lighter';
     // Afterglow behind the front.
     nukeBand(x, y, function () { return back; }, inner, [
-      [back, fireColor(h * 0.5, 0)],
-      [bandIn, fireColor(h * 0.6, 0.22 * a)]
+      [back, col(h * 0.5, 0)],
+      [bandIn, col(h * 0.6, 0.22 * a)]
     ]);
     // The burning band.
     nukeBand(x, y, inner, edge, [
-      [bandIn, fireColor(h * 0.45, 0.45 * a)],
-      [R - ring.front * 0.5, fireColor(h * 0.7, 0.75 * a)],
-      [R, fireColor(h * 0.95, 0.95 * a)]
+      [bandIn, col(h * 0.45, 0.45 * a)],
+      [R - ring.front * 0.5, col(h * 0.7, 0.75 * a)],
+      [R, col(h * 0.95, 0.95 * a)]
     ]);
     // Flame tongues ahead of it.
     nukeBand(x, y, edge, tips, [
-      [R - ring.lick * 0.25, fireColor(h * 0.9, 0.9 * a)],
-      [R + ring.lick * 0.5, fireColor(h * 0.7, 0.55 * a)],
-      [R + ring.lick * 1.2, fireColor(h * 0.5, 0)]
+      [R - ring.lick * 0.25, col(h * 0.9, 0.9 * a)],
+      [R + ring.lick * 0.5, col(h * 0.7, 0.55 * a)],
+      [R + ring.lick * 1.2, col(h * 0.5, 0)]
     ]);
     // White-hot leading edge.
-    ctx.strokeStyle = fireColor(h + 0.25, 0.75 * a);
+    ctx.strokeStyle = col(h + 0.25, 0.75 * a);
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -3397,7 +3532,8 @@ export function mount(root) {
 
   // The fireball: billows of glowing gas round a white-hot heart, cooling
   // through orange and red to a fading pall of smoke.
-  function drawFireball(x, y, st) {
+  function drawFireball(x, y, st, col) {
+    col = col || fireColor;
     var f = st.fireball, R = f.R, heat = f.heat, a = f.alpha;
     if (R < 1 || a <= 0) return;
     ctx.globalCompositeOperation = 'lighter';
@@ -3408,9 +3544,9 @@ export function mount(root) {
         var off = R * (0.3 + 0.1 * st.noise(phi * 3 + 1));
         var bx = x + Math.cos(phi) * off, by = y + Math.sin(phi) * off, br = R * 0.62;
         var bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-        bg.addColorStop(0, fireColor(heat * 0.85, 0.35 * a * glow));
-        bg.addColorStop(0.6, fireColor(heat * 0.7, 0.15 * a * glow));
-        bg.addColorStop(1, fireColor(heat * 0.6, 0));
+        bg.addColorStop(0, col(heat * 0.85, 0.35 * a * glow));
+        bg.addColorStop(0.6, col(heat * 0.7, 0.15 * a * glow));
+        bg.addColorStop(1, col(heat * 0.6, 0));
         ctx.fillStyle = bg;
         ctx.beginPath();
         ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -3420,9 +3556,9 @@ export function mount(root) {
     if (heat < 0.35) ctx.globalCompositeOperation = 'source-over'; // smoke dims what's behind it
     var g = ctx.createRadialGradient(x, y, 0, x, y, R);
     var core = heat < 0.35 ? 0.6 * a : a;
-    g.addColorStop(0, fireColor(heat, core));
-    g.addColorStop(0.45, fireColor(heat * 0.85, 0.8 * core));
-    g.addColorStop(1, fireColor(heat * 0.55, 0));
+    g.addColorStop(0, col(heat, core));
+    g.addColorStop(0.45, col(heat * 0.85, 0.8 * core));
+    g.addColorStop(1, col(heat * 0.55, 0));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, R, 0, Math.PI * 2);

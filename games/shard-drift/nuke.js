@@ -163,3 +163,70 @@ export function blastFireState(fx, radius, grow, reducedMotion) {
     tongue: function (phi) { return nukeTongue(fx, phi, drift); }
   };
 }
+
+// ── Gravity Crush's plasma blast ────────────────────────────────────────
+// The Mantis's shockwave, drawn by the nuke's code in plasma colours: a
+// turbulent ring of violet plasma with a white-hot edge racing out past
+// the reach, round a fireball of plasma that cools from white through
+// pink and magenta to violet and a fading indigo haze.
+export const PLASMA = {
+  ringTime: 0.9,       // s: the ring reaches ringReach × the reach
+  ringReach: 1.6,
+  ringGrowth: 0.55,
+  ballTime: 1.15,      // s: the fireball has cooled away
+  ballRadius: 0.36,    // × the reach, at full size
+  flash: 0.22,         // s: the white-violet flash
+  total: 1.2
+};
+
+var PLASMA_COLORS = [
+  [0, 22, 6, 44],
+  [0.2, 76, 22, 150],
+  [0.4, 146, 54, 236],
+  [0.6, 222, 84, 244],
+  [0.8, 255, 166, 250],
+  [1, 255, 246, 255]
+];
+export function plasmaColor(heat, alpha) {
+  var h = heat < 0 ? 0 : heat > 1 ? 1 : heat;
+  var a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+  for (var i = 1; i < PLASMA_COLORS.length; i++) {
+    if (h <= PLASMA_COLORS[i][0]) {
+      var p = PLASMA_COLORS[i - 1], q = PLASMA_COLORS[i], k = (h - p[0]) / (q[0] - p[0]);
+      return 'rgba(' + Math.round(p[1] + (q[1] - p[1]) * k) + ', ' + Math.round(p[2] + (q[2] - p[2]) * k) + ', ' +
+        Math.round(p[3] + (q[3] - p[3]) * k) + ', ' + a.toFixed(3) + ')';
+    }
+  }
+  return 'rgba(255, 246, 255, ' + a.toFixed(3) + ')';
+}
+
+export function createPlasma(x, y, reach) {
+  var fx = createNuke(x, y, 0, 0);
+  fx.reach = reach;
+  return fx;
+}
+
+// Same shape as nukeState(), so the same code draws it.
+export function plasmaState(fx, reducedMotion) {
+  var t = fx.t, P = PLASMA, ring = null, fireball = null;
+  var u = Math.min(1, t / P.ringTime);
+  var R = fx.reach * P.ringReach * Math.pow(u, P.ringGrowth);
+  if (u < 1 && R > 1) {
+    var heat = 1 - 0.55 * u;
+    ring = { R: R, front: 10 + 0.07 * R, burn: 0.35 * R, lick: 8 + 0.07 * R, height: 0, heat: heat, alpha: 1 - Math.pow(u, 2.2) };
+  }
+  if (t < P.ballTime) {
+    var f = t / P.ballTime;
+    fireball = {
+      R: fx.reach * P.ballRadius * (1 - Math.exp(-t / 0.07)) * (1 + 0.3 * f),
+      heat: Math.pow(1 - f, 0.7),
+      alpha: Math.min(1, (P.ballTime - t) / 0.45)
+    };
+  }
+  var ft = t / P.flash, drift = reducedMotion ? 0 : t * 1.6;
+  return {
+    t: t, u: u, flash: ft < 1 ? Math.pow(1 - ft, 3) : 0, ring: ring, fireball: fireball,
+    noise: function (phi) { return nukeNoise(fx, phi, drift); },
+    tongue: function (phi) { return nukeTongue(fx, phi, drift); }
+  };
+}

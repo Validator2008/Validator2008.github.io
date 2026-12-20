@@ -357,7 +357,7 @@
         mantis: {
           id: 'crush', name: 'Gravity Crush',
           duration: 1,          // seconds of compression before the shockwave
-          reach: 150,           // caught if its edge is this close to the ship's centre
+          reach: 200,           // caught if its edge is this close to the ship's centre
           maxTargets: 10,       // nearest first
           holdGap: 10,          // the ring: a caught target's edge sits this far outside the hull (ship.radius)
           gatherTime: 0.7,      // seconds to drag a target onto the ring
@@ -630,6 +630,7 @@
     list.forEach(function (t) {
       var o = t.ref, dx = wrapDelta(o.x - s.x, W), dy = wrapDelta(o.y - s.y, H);
       o.held = true;
+      if (c.t > 0) state.events.push({ type: 'crushCatch', kind: t.kind, id: o.id, x: o.x, y: o.y });
       c.targets.push({ kind: t.kind, ref: o, id: o.id, angle: Math.atan2(dy, dx), d0: Math.sqrt(dx * dx + dy * dy),
         d1: TUNING.ship.radius + def.holdGap + t.R, vx: o.vx, vy: o.vy, t0: c.t, gather: gather });
     });
