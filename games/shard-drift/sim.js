@@ -375,6 +375,34 @@
             crowdCount: 4,        // …this many or more…
             crowdRate: 1          // …add this %/s on top of the passive rate
           }
+        },
+        // Talon: Sentinels. Two stationary dual-barrelled turrets set down
+        // either side of the ship. Each turns to the target closest to it
+        // (a rock or the alien in range), leads it, and fires its rounds
+        // as ordinary shots: they score like the ship's own, and a rock in
+        // the way stops them. They stay where they were set down, are not
+        // hit by anything, and keep firing if the ship is lost. The power
+        // ends after `duration`, or sooner once both are out of rounds.
+        talon: {
+          id: 'sentinels', name: 'Sentinels',
+          duration: 8,          // seconds the sentinels stay
+          count: 2,
+          spread: 64,           // set down this far to each side of the ship
+          deployTime: 0.45,     // seconds to land and unfold before the first round
+          shots: 10,            // rounds each one carries (the barrels take turns)
+          interval: 0.4,        // seconds between one sentinel's rounds
+          turnRate: 7,          // rad/s the turret turns
+          aimTolerance: 0.06,   // fires once it points this close to the lead (rad)
+          range: 520,           // a target's edge must be this close to the sentinel
+          muzzle: 15,           // rounds leave this far out from its centre…
+          barrelGap: 3.5,       // …from barrels this far either side of its axis
+          charge: {
+            longReach: 260,       // a rock the ship's gun destroys this far from the ship (edge)…
+            longKill: 4,          // …adds this %
+            alienKill: 10,        // % for shooting the alien down with the gun
+            chainHits: 5,         // this many gun shots in a row that hit something…
+            chainBonus: 6         // …add this % (a shot that runs out unspent breaks the chain)
+          }
         }
       }
     },
@@ -457,7 +485,7 @@
       repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
       design: opts.ship || null, // the ship design flown (ships.js id)
-      killSource: null,      // 'halo' while the kinetic halo strikes (see powerOnKill)
+      killSource: null,      // what is hitting a rock right now: 'halo', 'shot' (the ship's gun), 'sentinel' (see powerOnKill)
       power: makePower(opts.ship),
       events: []
     };
@@ -490,18 +518,19 @@
 
   // The meter: charge 0–100, ready once full, active = seconds of effect left.
   // near / pairs / gates are the Wraith's trackers (see chargeWraith);
-  // crowded and crush are the Mantis's (see chargeMantis, startCrush).
+  // crowded and crush are the Mantis's (see chargeMantis, startCrush);
+  // chain and sentinels the Talon's (see powerOnShot, startSentinels).
   function makePower(design) {
     var def = powerDef(design);
     if (!def) return null;
     return {
       id: def.id, name: def.name, design: design,
       charge: TUNING.power.firstCharge, ready: false, active: 0, duration: def.duration,
-      near: {}, pairs: {}, gates: {}, crowded: 0, crush: null
+      near: {}, pairs: {}, gates: {}, crowded: 0, crush: null, chain: 0, sentinels: null
     };
   }
 
-  function clearPowerTrackers(p) { p.near = {}; p.pairs = {}; p.gates = {}; }
+  function clearPowerTrackers(p) { p.near = {}; p.pairs = {}; p.gates = {}; p.chain = 0; }
 
   // Adds charge; reason (with x, y) marks a reward the game shows.
   function addCharge(state, amount, reason, x, y) {
@@ -543,8 +572,9 @@
     p.active = p.duration;
     clearPowerTrackers(p);
     var caught = p.design === 'mantis' ? startCrush(state) : null;
+    var posts = p.design === 'talon' ? startSentinels(state) : null;
     state.events.push({ type: 'powerStart', id: p.id, name: p.name, duration: p.duration, x: s.x, y: s.y,
-      targets: caught });
+      angle: s.angle, targets: caught, sentinels: posts });
     return true;
   }
 
@@ -553,6 +583,7 @@
     if (!p || !(p.active > 0)) return;
     p.active = 0;
     if (p.crush) freeCrush(state);
+    p.sentinels = null;
     state.events.push({ type: 'powerEnd', id: p.id, reason: reason, x: s.x, y: s.y });
   }
 
@@ -564,6 +595,7 @@
     if (!p || !(p.active > 0)) return;
     if (p.crush && p.active - dt <= 0) releaseCrush(state);
     p.active = Math.max(0, p.active - dt);
+    if (p.active === 0) p.sentinels = null;
     if (p.active === 0) state.events.push({ type: 'powerEnd', id: p.id, reason: 'expired', x: state.ship.x, y: state.ship.y });
   }
 
@@ -703,6 +735,159 @@
     state.events.push({ type: 'crushWave', x: s.x, y: s.y, hits: hit, flung: flung.length });
   }
 
+  // ── Sentinels (Talon) ─────────────────────────────────────────────────────
+  function turnAngle(a) {
+    a = (a + Math.PI) % (Math.PI * 2);
+    if (a < 0) a += Math.PI * 2;
+    return a - Math.PI;
+  }
+
+  // Sets the turrets down across the ship's heading, one each side,
+  // pointing where it points. Each is { id, x, y, aim, ammo, cool, barrel,
+  // target }: cool counts down to its next round (the first waits for it
+  // to unfold), barrel is the side that fired last (-1, 1), target the key
+  // of what it is aiming at ('r' + rock id, 'a' + alien id) or null.
+  function startSentinels(state) {
+    var s = state.ship, def = powerDef('talon'), list = [];
+    var px = -Math.sin(s.angle), py = Math.cos(s.angle);
+    for (var i = 0; i < def.count; i++) {
+      var side = def.count === 1 ? 0 : (i / (def.count - 1)) * 2 - 1;
+      list.push({ id: state.nextId++, side: side,
+        x: wrapCoord(s.x + px * side * def.spread, W), y: wrapCoord(s.y + py * side * def.spread, H),
+        aim: s.angle, ammo: def.shots, cool: def.deployTime, barrel: 1, target: null });
+    }
+    state.power.sentinels = list;
+    return list.map(function (o) { return { id: o.id, x: o.x, y: o.y, side: o.side }; });
+  }
+
+  // Seconds until a round fired now at `speed` from the origin meets a
+  // target at (dx, dy) moving at (vx, vy); -1 if it never can.
+  function leadTime(dx, dy, vx, vy, speed) {
+    var a = vx * vx + vy * vy - speed * speed, b = 2 * (dx * vx + dy * vy), c = dx * dx + dy * dy;
+    if (Math.abs(a) < 1e-9) return b < 0 ? -c / b : -1;
+    var disc = b * b - 4 * a * c;
+    if (disc < 0) return -1;
+    var sq = Math.sqrt(disc), t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
+    var t = Math.min(t1, t2);
+    return t > 0 ? t : Math.max(t1, t2);
+  }
+
+  // Sentinel rounds in flight, by target key: a target already owed as
+  // many rounds as it takes to break is left to them.
+  function sentinelClaims(state) {
+    var n = {};
+    for (var i = 0; i < state.shots.length; i++) {
+      var sh = state.shots[i];
+      if (!sh.dead && sh.target) n[sh.target] = (n[sh.target] || 0) + 1;
+    }
+    return n;
+  }
+
+  // The target closest to sentinel o (its edge, within range) that a round
+  // can still reach in its lifetime, with the angle that leads it.
+  function sentinelTarget(state, o, claims, def) {
+    var list = [], i, ws = worldScale(state), sp = TUNING.shots.speed;
+    function consider(key, x, y, R, vx, vy, hits) {
+      if ((claims[key] || 0) >= hits) return;
+      var dx = wrapDelta(x - o.x, W), dy = wrapDelta(y - o.y, H);
+      var d = Math.sqrt(dx * dx + dy * dy) - R;
+      if (d <= def.range) list.push({ key: key, dx: dx, dy: dy, vx: vx * ws, vy: vy * ws, d: d });
+    }
+    for (i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (!r.dead && !r.held) consider('r' + r.id, r.x, r.y, r.radius * TUNING.rocks.hitScale, r.vx, r.vy, r.hp || 1);
+    }
+    var a = state.alien;
+    if (a && !a.held && alienOnScreen(a, a.hitRadius)) consider('a' + a.id, a.x, a.y, a.hitRadius, a.vx, a.vy, 1);
+    list.sort(function (p, q) { return p.d - q.d; });
+    for (i = 0; i < list.length; i++) {
+      var tg = list[i], t = leadTime(tg.dx, tg.dy, tg.vx, tg.vy, sp);
+      if (t > 0 && t <= TUNING.shots.life) {
+        return { key: tg.key, angle: Math.atan2(tg.dy + tg.vy * t, tg.dx + tg.vx * t) };
+      }
+    }
+    return null;
+  }
+
+  // A round from the barrel whose turn it is: an ordinary shot (it hits
+  // the first thing in its way), marked with the sentinel and its target.
+  function fireSentinel(state, o, key, def) {
+    var t = TUNING.shots, cos = Math.cos(o.aim), sin = Math.sin(o.aim);
+    o.barrel = -o.barrel;
+    o.ammo -= 1;
+    var shot = {
+      id: state.nextId++,
+      x: wrapCoord(o.x + cos * def.muzzle - sin * def.barrelGap * o.barrel, W),
+      y: wrapCoord(o.y + sin * def.muzzle + cos * def.barrelGap * o.barrel, H),
+      vx: cos * t.speed, vy: sin * t.speed, life: t.life,
+      rapid: false, ricochets: 0, passing: null, dead: false,
+      sentinel: o.id, target: key
+    };
+    state.shots.push(shot);
+    state.events.push({ type: 'sentinelShot', id: o.id, x: shot.x, y: shot.y, angle: o.aim, barrel: o.barrel, ammo: o.ammo });
+    if (o.ammo === 0) state.events.push({ type: 'sentinelSpent', id: o.id, x: o.x, y: o.y });
+  }
+
+  // Each step (before the shots move): every sentinel with rounds left
+  // turns towards its target's lead and fires when it is on it and its
+  // gun is ready. With every round fired, the power is over.
+  function updateSentinels(state, dt) {
+    var p = state.power, list = p && p.sentinels;
+    if (!list || !(p.active > 0)) return;
+    var def = powerDef('talon'), claims = sentinelClaims(state), left = 0;
+    for (var i = 0; i < list.length; i++) {
+      var o = list[i];
+      if (o.ammo <= 0) continue;
+      o.cool = Math.max(-dt, o.cool - dt);
+      var tg = sentinelTarget(state, o, claims, def);
+      o.target = tg ? tg.key : null;
+      if (tg) {
+        var diff = turnAngle(tg.angle - o.aim), turn = def.turnRate * dt;
+        o.aim = turnAngle(o.aim + Math.max(-turn, Math.min(turn, diff)));
+        if (o.cool <= 0 && Math.abs(turnAngle(tg.angle - o.aim)) <= def.aimTolerance) {
+          fireSentinel(state, o, tg.key, def);
+          claims[tg.key] = (claims[tg.key] || 0) + 1;
+          o.cool += def.interval;
+        }
+      }
+      if (o.cool < 0) o.cool = 0;
+      if (o.ammo > 0) left++;
+    }
+    if (!left) {
+      p.active = 0;
+      p.sentinels = null;
+      state.events.push({ type: 'powerEnd', id: p.id, reason: 'spent', x: state.ship.x, y: state.ship.y });
+    }
+  }
+
+  // Talon: marksmanship. A gun shot that hits something (the first thing
+  // it hits) adds to the chain; chainHits in a row add chainBonus.
+  function powerOnShot(state, shot) {
+    var p = state.power;
+    if (!p || p.design !== 'talon' || shot.sentinel || shot.scored) return;
+    shot.scored = true;
+    if (p.active > 0 || !state.ship.alive) return;
+    var c = powerDef('talon').charge;
+    p.chain += 1;
+    if (p.chain >= c.chainHits) {
+      p.chain = 0;
+      addCharge(state, c.chainBonus, 'chain', state.ship.x, state.ship.y);
+    }
+  }
+
+  // A gun shot that ran out without hitting anything breaks the chain.
+  function powerOnMiss(state, shot) {
+    var p = state.power;
+    if (p && p.design === 'talon' && !shot.sentinel && !shot.scored) p.chain = 0;
+  }
+
+  // The gun shot the alien down (before it is removed).
+  function powerOnAlienShot(state, shot) {
+    var p = state.power, a = state.alien;
+    if (!p || p.design !== 'talon' || shot.sentinel || !a) return;
+    addCharge(state, powerDef('talon').charge.alienKill, 'alienKill', a.x, a.y);
+  }
+
   // Mantis: brawling up close. Being surrounded (kills and the shield are
   // in powerOnKill and powerOnAbsorb).
   function chargeMantis(state, c, dt) {
@@ -796,7 +981,8 @@
   }
 
   // A rock destroyed for points: the Wraith's top-speed kill, the Mantis's
-  // close kill or halo kill (state.killSource says what destroyed it).
+  // close kill or halo kill, the Talon's long shot (state.killSource says
+  // what destroyed it).
   function powerOnKill(state, rock) {
     var p = state.power, s = state.ship;
     if (!p || !s.alive || p.active > 0) return;
@@ -808,6 +994,10 @@
       var d = edgeDist(s, rock.x, rock.y, rock.radius * TUNING.rocks.hitScale);
       if (d <= c.closeReach) addCharge(state, c.closeKill, 'closeKill', rock.x, rock.y);
       else if (d <= c.nearReach) addCharge(state, c.nearKill, 'nearKill', rock.x, rock.y);
+    } else if (p.design === 'talon') {
+      if (state.killSource === 'shot' && edgeDist(s, rock.x, rock.y, rock.radius * TUNING.rocks.hitScale) >= c.longReach) {
+        addCharge(state, c.longKill, 'longKill', rock.x, rock.y);
+      }
     }
   }
 
@@ -2382,7 +2572,8 @@
 
   function killShip(state) {
     var s = state.ship;
-    endPower(state, 'shipLost'); // the meter's charge is kept
+    // The meter's charge is kept. Sentinels are on their own: they stay.
+    if (!(state.power && state.power.sentinels)) endPower(state, 'shipLost');
     if (state.power) clearPowerTrackers(state.power);
     s.alive = false;
     s.thrusting = false;
@@ -2560,13 +2751,16 @@
     }
     if (state.fireCooldown < 0 && !(s.rapidFire > 0 && input.fire)) state.fireCooldown = 0;
 
+    // Sentinels (Talon) turn and fire; their rounds move with the rest.
+    updateSentinels(state, dt);
+
     // Shots.
     for (var i = 0; i < state.shots.length; i++) {
       var sh = state.shots[i];
       sh.x = wrapCoord(sh.x + sh.vx * dt, W);
       sh.y = wrapCoord(sh.y + sh.vy * dt, H);
       sh.life -= dt;
-      if (sh.life <= 0) sh.dead = true;
+      if (sh.life <= 0) { sh.dead = true; powerOnMiss(state, sh); }
     }
 
     // Rocks.
@@ -2596,6 +2790,8 @@
       if (shot.dead) continue;
       if (alienHits(state, shot.x, shot.y, cfg.shots.radius)) {
         shot.dead = true;
+        powerOnShot(state, shot);
+        powerOnAlienShot(state, shot);
         destroyAlien(state, true);
         continue;
       }
@@ -2606,6 +2802,7 @@
         var br = cfg.buoy.hitRadius + cfg.shots.radius;
         if (wrappedDist2(shot.x, shot.y, buoy.x, buoy.y) <= br * br) {
           shot.dead = true;
+          powerOnShot(state, shot);
           detonateBuoy(state, buoy, 'shot');
           buoyHit = true;
           break;
@@ -2623,7 +2820,10 @@
           var bounced = materialDef(rock.material).ricochet && ricochetShot(state, shot, rock, dt);
           if (!bounced) shot.dead = true;
           // Tough material: a shot only chips it (no score, no split).
+          powerOnShot(state, shot);
+          state.killSource = shot.sentinel ? 'sentinel' : 'shot';
           var frags = hitRock(state, rock, heading, hx, hy);
+          state.killSource = null;
           if (bounced) {
             shot.passing = [rock.id].concat(frags.map(function (f) { return f.id; }));
             state.events.push({ type: 'ricochet', id: shot.id, rockId: rock.id, material: rock.material,

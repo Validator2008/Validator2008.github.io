@@ -366,6 +366,13 @@ export function createCockpit(opts) {
       p = camera.sphere(sp.x, sp.y, bob, T.shield.radius);
       if (p) items.push({ d: p.dist, kind: 'pickup', o: sp, p: p, R: T.shield.radius });
     }
+    // The Talon's sentinels (scene.sentinels: { x, y, s (size), o }).
+    var sens = scene.sentinels || [];
+    for (i = 0; i < sens.length; i++) {
+      var se = sens[i], R = 15 * se.s;
+      p = camera.sphere(se.x, se.y, 0, R);
+      if (p && !p.inside) items.push({ d: p.dist, kind: 'sentinel', o: se.o, p: p, R: R / se.s });
+    }
     for (i = 0; i < run.shots.length; i++) {
       var s = run.shots[i];
       var c = camera.toCam(s.x, s.y);
@@ -486,6 +493,21 @@ export function createCockpit(opts) {
         break;
       }
       case 'shot': drawShot(it, fade); break;
+      case 'sentinel': {
+        if (p.r < 1.6) {
+          g.fillStyle = COLORS.amber;
+          g.beginPath(); g.arc(p.x, p.y, 1.3, 0, Math.PI * 2); g.fill();
+          break;
+        }
+        var ks = p.r / it.R;
+        g.save();
+        g.translate(p.x, p.y);
+        g.scale(ks, ks);
+        // Seen from the cockpit, "ahead" is up the panel.
+        art.sentinel(g, o, camera.state.a + Math.PI / 2);
+        g.restore();
+        break;
+      }
       case 'missile': drawMissile(it, rm); break;
       case 'gem': drawGem(it); break;
       case 'particle': drawParticle(it, fade); break;
@@ -523,13 +545,13 @@ export function createCockpit(opts) {
     var tail = camera.projectCam(tf, tl, 0) || p;
     var w = clamp(T.shots.radius * 2 * p.ppu, 0.8, 7);
     g.lineCap = 'round';
-    g.strokeStyle = s.rapid ? COLORS.rapidGlow : COLORS.shotGlow;
+    g.strokeStyle = s.sentinel ? 'rgba(255, 179, 71, 0.6)' : s.rapid ? COLORS.rapidGlow : COLORS.shotGlow;
     g.lineWidth = w * 1.8;
     g.beginPath();
     g.moveTo(tail.x, tail.y);
     g.lineTo(p.x, p.y);
     g.stroke();
-    g.strokeStyle = s.rapid ? COLORS.rapidCore : COLORS.shotCore;
+    g.strokeStyle = s.sentinel ? '#fff1d6' : s.rapid ? COLORS.rapidCore : COLORS.shotCore;
     g.lineWidth = Math.max(0.7, w * 0.7);
     g.beginPath();
     g.moveTo((tail.x + p.x) / 2, (tail.y + p.y) / 2);

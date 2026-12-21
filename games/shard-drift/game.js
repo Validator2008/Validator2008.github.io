@@ -31,7 +31,7 @@ import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState, PLASMA, createPlasma, plasmaState, plasmaColor } from './nuke.js';
 import { createSky } from './sky.js';
 import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintTractorBeam } from './aliens.js';
-import { SHIP_ORDER, DEFAULT_SHIP, shipDesign, paintPlayerShip, paintMissile } from './ships.js';
+import { SHIP_ORDER, DEFAULT_SHIP, shipDesign, paintPlayerShip, paintMissile, paintSentinel } from './ships.js';
 import { RAY_COLORS, paintRayCharge, paintRayBeam, paintRayEmblem, beamLevel, chargeShape } from './deathray.js';
 
 // ── Mount ────────────────────────────────────────────────────────────────
@@ -124,12 +124,22 @@ export function mount(root) {
   // shockwaves; zap holds this frame's lightning paths (redrawn every few
   // frames so they flicker).
   var crush = { core: 0, on: false, t: 0, x: 0, y: 0, waves: [], zap: null, zapAge: 0 };
+  // The Talon's Sentinels as drawn: one per turret, kept until it has
+  // folded away (the sim forgets them when the power ends). Each is
+  // { id, side, x, y (its post), fromX, fromY (where the ship launched it),
+  //   t (age), aim, ammo, target (sim key), recoil, flash (1 → 0), barrel,
+  //   off (seconds since it shut down, -1 while it runs) }.
+  var sentry = [];
+  var SENTRY_FX = { fly: 0.32, recoil: 0.1, flash: 0.07, fold: 0.5, ring: 0.4 };
+  var SENTRY_GLOW = 'rgba(255, 179, 71, 0.6)', SENTRY_CORE = '#fff1d6'; // their rounds' tracers
   var POWER_GAINS = { nearMiss: 'NEAR MISS', closeMiss: 'CLOSE CALL', thread: 'THREADED', fastKill: 'TOP SPEED',
-    nearKill: 'CLOSE KILL', closeKill: 'POINT BLANK', haloKill: 'HALO KILL', shieldAbsorb: 'SHIELD SOAK' };
-  var KILL_GAINS = { fastKill: true, nearKill: true, closeKill: true, haloKill: true }; // shown under the kill's points
-  var POWER_COLORS = { chrono: COLORS.cyan, crush: '#ff5af0' };
+    nearKill: 'CLOSE KILL', closeKill: 'POINT BLANK', haloKill: 'HALO KILL', shieldAbsorb: 'SHIELD SOAK',
+    chain: 'SHARPSHOOTER', longKill: 'LONG SHOT', alienKill: 'ALIEN DOWN' };
+  // Shown under the kill's points.
+  var KILL_GAINS = { fastKill: true, nearKill: true, closeKill: true, haloKill: true, longKill: true, alienKill: true };
+  var POWER_COLORS = { chrono: COLORS.cyan, crush: '#ff5af0', sentinels: COLORS.amber };
   // What the voice says once a power is charged (default: "<name> ready.").
-  var POWER_VOICE = { crush: 'Gravity Crush is ready.' };
+  var POWER_VOICE = { crush: 'Gravity Crush is ready.', sentinels: 'Sentinels are ready.' };
   var stars = FX.stars.map(function (layer) {
     var list = [];
     for (var i = 0; i < layer.count; i++) {
@@ -670,6 +680,7 @@ export function mount(root) {
     audio.crushStop();
     chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0; chrono.pre = 0; chrono.burst = null; chrono.enter = null;
     crush.core = 0; crush.on = false; crush.waves.length = 0; crush.zap = null;
+    sentry.length = 0;
     particles.length = 0;
     popups.length = 0;
     rockShapes.clear();
@@ -1179,7 +1190,30 @@ export function mount(root) {
             sparks(e.x, e.y, 8, '#e0a0ff');
           }
           break;
+        case 'sentinelShot':
+          var so = sentryById(e.id);
+          if (so) { so.recoil = 1; so.flash = 1; so.barrel = e.barrel; so.aim = e.angle; so.ammo = e.ammo; }
+          audio.sentinelShot(panAt(e.x));
+          muzzleSparks(e.x, e.y, e.angle, 5, COLORS.amber);
+          break;
+        case 'sentinelSpent':
+          var sp0 = sentryById(e.id);
+          if (sp0 && sp0.off < 0) {
+            sp0.off = 0; sp0.ammo = 0;
+            audio.sentinelDown(panAt(e.x));
+            sparks(e.x, e.y, 6, COLORS.amberDeep);
+          }
+          break;
         case 'powerStart':
+          if (e.id === 'sentinels') {
+            var sdef = Sim.powerDef('talon');
+            sentry = e.sentinels.map(function (o) {
+              return { id: o.id, side: o.side, x: o.x, y: o.y, fromX: e.x, fromY: e.y, t: 0, aim: e.angle,
+                ammo: sdef.shots, target: null, recoil: 0, flash: 0, barrel: 1, off: -1 };
+            });
+            audio.sentinelDeploy(e.sentinels.map(function (o) { return o.side; }), SENTRY_FX.fly);
+            sparks(e.x, e.y, 10, COLORS.amber);
+          }
           if (e.id === 'crush') {
             audio.crushStart(e.duration, e.targets ? e.targets.length : 0);
             crush.on = true; crush.t = 0; crush.x = e.x; crush.y = e.y; crush.zap = null; crush.specks = makeCrushSpecks();
@@ -1194,6 +1228,11 @@ export function mount(root) {
           announce(e.name + ' engaged.');
           break;
         case 'powerEnd':
+          if (e.id === 'sentinels') {
+            var folded = 0;
+            sentry.forEach(function (o) { if (o.off < 0) { o.off = 0; folded++; } });
+            if (folded) audio.sentinelDown(0);
+          }
           if (e.id === 'crush') {
             crush.on = false;
             audio.crushEnd(e.reason === 'expired');
@@ -1227,6 +1266,16 @@ export function mount(root) {
   function addParticle(p) {
     if (particles.length >= FX.maxParticles) particles.shift();
     particles.push(p);
+  }
+
+  // A cone of sparks out of a muzzle along `angle`.
+  function muzzleSparks(x, y, angle, count, color) {
+    var n = particleBudget(count);
+    for (var i = 0; i < n; i++) {
+      var a = angle + (Math.random() - 0.5) * 0.7, sp = 90 + Math.random() * 160, life = 0.08 + Math.random() * 0.12;
+      addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: life, max: life,
+        size: 1.1, shard: false, rot: 0, spin: 0, color: color, drag: 6 });
+    }
   }
 
   function sparks(x, y, count, color) {
@@ -1385,6 +1434,7 @@ export function mount(root) {
     var wscale = run && mode === 'playing' ? Sim.worldScale(run) : 1;
     updateChrono(dt);
     updateCrush(dt);
+    updateSentry(dt);
     for (var i = particles.length - 1; i >= 0; i--) {
       var p = particles[i];
       var pdt = p.exhaust ? dt : dt * wscale;
@@ -1438,6 +1488,36 @@ export function mount(root) {
   // Gravity Crush over time: the core opens fast and closes slowly after
   // the wave; the lightning is re-struck every zapEvery seconds.
   var CRUSH_FX = { open: 0.18, close: 0.8, zapEvery: 0.05, pinch: 0.06, punch: 0.08, popTime: 0.14, implode: 0.14, specks: 70 };
+  // ── Sentinels (Talon) ────────────────────────────────────────────────────
+  function sentryById(id) {
+    for (var i = 0; i < sentry.length; i++) if (sentry[i].id === id) return sentry[i];
+    return null;
+  }
+  function panAt(x) { return Math.max(-1, Math.min(1, x / W * 1.6 - 0.8)); }
+  // Follows the sim's turrets (aim, rounds, target); a shut-down one folds
+  // up and is dropped once it has.
+  function updateSentry(dt) {
+    var live = run && run.power && run.power.sentinels;
+    for (var i = sentry.length - 1; i >= 0; i--) {
+      var o = sentry[i];
+      o.t += dt;
+      o.recoil = Math.max(0, o.recoil - dt / SENTRY_FX.recoil);
+      o.flash = Math.max(0, o.flash - dt / SENTRY_FX.flash);
+      if (o.off >= 0) {
+        o.off += dt;
+        o.target = null;
+        if (o.off >= SENTRY_FX.fold) sentry.splice(i, 1);
+        continue;
+      }
+      if (live) {
+        for (var j = 0; j < live.length; j++) {
+          if (live[j].id !== o.id) continue;
+          o.aim = live[j].aim; o.ammo = live[j].ammo; o.target = live[j].target;
+        }
+      }
+    }
+  }
+
   function powerColor() { return (run && run.power && POWER_COLORS[run.power.id]) || COLORS.cyan; }
   function updateCrush(dt) {
     var c = run && run.power && run.power.crush;
@@ -1871,6 +1951,7 @@ export function mount(root) {
       drawClouds();
       if (run.alien) drawAlien(run.alien);
       drawBolts();
+      drawSentinels();
       drawChronoWorld();
       drawWormhole();
       drawBlackHole();
@@ -1934,6 +2015,14 @@ export function mount(root) {
         });
       },
       gem: function (g, size) { paintOn(g, function () { haloGem(size); }); },
+      // A sentinel, turned so its aim reads against the view (turn: the
+      // view's angle for "up").
+      sentinel: function (g, o, turn) {
+        var def = Sim.powerDef('talon');
+        g.globalAlpha *= sentryAlpha(o);
+        paintSentinel(g, Object.assign({}, o, { aim: o.aim - turn }), sentryUnfold(o),
+          { t: performance.now() / 1000, rm: reducedMotion, shots: def ? def.shots : 10, live: o.off < 0 && o.ammo > 0 });
+      },
       missile: function (g, flame) {
         paintOn(g, function () { drawMissileBody(0, 0, SHIP_SCALE * 0.62, flame); });
       }
@@ -1964,6 +2053,7 @@ export function mount(root) {
       chronoFlash: chrono.burst && chrono.burst.t < 0.4 ? 1 - chrono.burst.t / 0.4 : 0,
       crush: crush.on ? Math.min(1, crush.t / crushDuration()) : -1,
       crushWave: crush.waves.length ? crush.waves[crush.waves.length - 1].t : -1,
+      sentinels: sentry.map(function (o) { var pl = sentryPlace(o); return { x: pl.x, y: pl.y, s: pl.s, o: o }; }),
       sky: sky,
       nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
@@ -2814,13 +2904,104 @@ export function mount(root) {
     ctx.closePath();
   }
 
+  // ── Sentinels (Talon) ────────────────────────────────────────────────────
+  var SENTRY_SCALE = 1.3;
+  // How far a turret has unfolded (0–1): it flies out folded, opens on
+  // landing, and folds again when it shuts down.
+  function sentryUnfold(o) {
+    if (o.off >= 0) return Math.max(0, 1 - o.off / (SENTRY_FX.fold * 0.7));
+    var def = Sim.powerDef('talon'), open = Math.max(0.05, (def ? def.deployTime : 0.45) - SENTRY_FX.fly);
+    return Math.max(0, Math.min(1, (o.t - SENTRY_FX.fly) / open));
+  }
+  // Fades out over the end of its folding up.
+  function sentryAlpha(o) {
+    return o.off >= 0 ? Math.max(0, Math.min(1, (SENTRY_FX.fold - o.off) / (SENTRY_FX.fold * 0.45))) : 1;
+  }
+  // Where it is drawn: on the way out from the ship, then at its post.
+  function sentryPlace(o) {
+    if (o.t >= SENTRY_FX.fly) return { x: o.x, y: o.y, s: 1, spin: 0 };
+    var u = o.t / SENTRY_FX.fly, e = 1 - (1 - u) * (1 - u);
+    return {
+      x: o.fromX + Sim.wrapDelta(o.x - o.fromX, W) * e, y: o.fromY + Sim.wrapDelta(o.y - o.fromY, H) * e,
+      s: 0.55 + 0.45 * e + 0.35 * Math.sin(Math.PI * u), spin: (1 - e) * o.side * 4
+    };
+  }
+  function sentryTargetPos(key) {
+    if (!key || !run) return null;
+    if (key.charAt(0) === 'a') return run.alien ? { x: run.alien.x, y: run.alien.y, r: run.alien.hitRadius } : null;
+    var id = +key.slice(1);
+    for (var i = 0; i < run.rocks.length; i++) {
+      var r = run.rocks[i];
+      if (r.id === id && !r.dead) return { x: r.x, y: r.y, r: r.radius };
+    }
+    return null;
+  }
+  function drawSentinels() {
+    if (!sentry.length) return;
+    var t = performance.now() / 1000, def = Sim.powerDef('talon');
+    var p = run.power, left = p && p.sentinels && p.active > 0 ? p.active / p.duration : 0;
+    for (var i = 0; i < sentry.length; i++) {
+      var o = sentry[i], k = sentryUnfold(o), pl = sentryPlace(o), live = o.off < 0 && o.ammo > 0;
+      var alpha = sentryAlpha(o);
+      var tp = live && k >= 1 ? sentryTargetPos(o.target) : null;
+      forWrapped(pl.x, pl.y, 30, function (x, y) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        // Landing: a ring pulses out from where it touches down.
+        var lr = o.t - SENTRY_FX.fly;
+        if (lr >= 0 && lr < SENTRY_FX.ring) {
+          var v = lr / SENTRY_FX.ring;
+          ctx.strokeStyle = 'rgba(255, 179, 71, ' + (0.8 * (1 - v)).toFixed(3) + ')';
+          ctx.lineWidth = 2.2 * (1 - v) + 0.5;
+          ctx.beginPath(); ctx.arc(x, y, 8 + 26 * v, 0, Math.PI * 2); ctx.stroke();
+        }
+        // In flight: a short amber streak behind it.
+        if (o.t < SENTRY_FX.fly) {
+          var bx = Sim.wrapDelta(o.fromX - o.x, W), by = Sim.wrapDelta(o.fromY - o.y, H), bl = Math.sqrt(bx * bx + by * by) || 1;
+          ctx.strokeStyle = 'rgba(255, 179, 71, 0.45)';
+          ctx.lineWidth = 3; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + bx / bl * 16, y + by / bl * 16); ctx.stroke();
+        }
+        // Its target: a faint dashed sight line and brackets.
+        if (tp) {
+          var dx = Sim.wrapDelta(tp.x - pl.x, W), dy = Sim.wrapDelta(tp.y - pl.y, H);
+          var ca = Math.cos(o.aim), sa = Math.sin(o.aim), m = (def ? def.muzzle : 15);
+          ctx.strokeStyle = 'rgba(255, 179, 71, 0.22)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 5]);
+          ctx.lineDashOffset = reducedMotion ? 0 : -t * 40;
+          ctx.beginPath(); ctx.moveTo(x + ca * m, y + sa * m); ctx.lineTo(x + dx, y + dy); ctx.stroke();
+          ctx.setLineDash([]);
+          var br = tp.r + 5, rot = reducedMotion ? 0 : t * 2;
+          ctx.strokeStyle = 'rgba(255, 179, 71, 0.55)';
+          ctx.lineWidth = 1.2;
+          for (var q = 0; q < 4; q++) {
+            var qa = rot + q * Math.PI / 2;
+            ctx.beginPath(); ctx.arc(x + dx, y + dy, br, qa - 0.28, qa + 0.28); ctx.stroke();
+          }
+        }
+        // Time left: a thin arc round the base.
+        if (live && left > 0 && k >= 1) {
+          ctx.strokeStyle = 'rgba(255, 179, 71, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(x, y, 16.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke();
+        }
+        ctx.translate(x, y);
+        ctx.rotate(pl.spin);
+        ctx.scale(SENTRY_SCALE * pl.s, SENTRY_SCALE * pl.s);
+        paintSentinel(ctx, o, k, { t: t, rm: reducedMotion, shots: def ? def.shots : 10, live: live });
+        ctx.restore();
+      });
+    }
+  }
+
   function drawShots() {
     ctx.lineCap = 'round';
     for (var i = 0; i < run.shots.length; i++) {
       var s = run.shots[i];
       var tailX = -s.vx * 0.016, tailY = -s.vy * 0.016;
-      var glow = s.rapid ? COLORS.rapidGlow : COLORS.shotGlow;
-      var core = s.rapid ? COLORS.rapidCore : COLORS.shotCore;
+      var glow = s.sentinel ? SENTRY_GLOW : s.rapid ? COLORS.rapidGlow : COLORS.shotGlow;
+      var core = s.sentinel ? SENTRY_CORE : s.rapid ? COLORS.rapidCore : COLORS.shotCore;
       forWrapped(s.x, s.y, 14, function (x, y) {
         ctx.strokeStyle = glow;
         ctx.lineWidth = 4;

@@ -604,6 +604,81 @@ export function createAudio(initiallyMuted) {
   }
 
   // Charged: a glassy rising chime, then the voice names the power.
+  // ── Sentinels (Talon) ───────────────────────────────────────────────────
+  // A gain feeding the game bus through a stereo panner (pan −1 … 1).
+  function panOut(pan) {
+    var g = ctx.createGain();
+    if (ctx.createStereoPanner) {
+      var p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan || 0));
+      g.connect(p); p.connect(master);
+    } else g.connect(master);
+    return g;
+  }
+  function osc(t0, dest, type, f0, f1, peak, attack, decay, filter) {
+    var o = ctx.createOscillator(), g = ctx.createGain(), node = o;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + attack + decay);
+    if (filter) {
+      var f = ctx.createBiquadFilter();
+      f.type = filter[0]; f.frequency.value = filter[1]; f.Q.value = filter[2] || 0.7;
+      o.connect(f); node = f;
+    }
+    env(g, t0, peak, attack, decay);
+    node.connect(g); g.connect(dest);
+    o.start(t0); o.stop(t0 + attack + decay + 0.05);
+  }
+  function hiss(t0, dest, type, f0, f1, q, peak, attack, decay) {
+    var src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = noiseBuf; src.loop = true;
+    f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t0 + attack + decay);
+    env(g, t0, peak, attack, decay);
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(t0, Math.random() * 0.5); src.stop(t0 + attack + decay + 0.05);
+  }
+  // Set down: each pod is ejected with a pneumatic thunk, whirs out to its
+  // place, lands with a metal clamp and unfolds (servo), then a two-note
+  // "online" chirp. sides: each pod's side (−1 left … 1 right); land: s.
+  function sentinelDeploySound(sides, land) {
+    var t = ctx.currentTime;
+    sides.forEach(function (side, i) {
+      var t0 = t + i * 0.05, o = panOut(side * 0.6);
+      o.gain.value = 0.55;
+      hiss(t0, o, 'bandpass', 1400, 500, 1.2, 0.22, 0.004, 0.09);    // pneumatic thunk
+      osc(t0, o, 'sine', 150, 70, 0.22, 0.004, 0.1);
+      osc(t0 + 0.02, o, 'sawtooth', 220, 640, 0.045, 0.05, land - 0.08, ['lowpass', 1400, 2]); // flight whir
+      var tl = t0 + land;
+      osc(tl, o, 'square', 190, 120, 0.07, 0.002, 0.07, ['bandpass', 900, 3]);  // clamp
+      hiss(tl, o, 'highpass', 4200, 4200, 0.7, 0.12, 0.002, 0.035);
+      osc(tl, o, 'sine', 120, 55, 0.2, 0.003, 0.12);
+      osc(tl + 0.05, o, 'sawtooth', 300, 900, 0.035, 0.02, 0.16, ['bandpass', 1200, 4]); // servos unfolding
+      osc(tl + 0.12, o, 'square', 420, 420, 0.03, 0.002, 0.03, ['lowpass', 2600]);
+    });
+    var tc = t + land + 0.24;
+    osc(tc, master, 'triangle', 880, 880, 0.07, 0.004, 0.07);
+    osc(tc + 0.08, master, 'triangle', 1320, 1320, 0.07, 0.004, 0.1);
+  }
+  // A round: a hard, dry "tchak", brighter and tighter than the ship's
+  // soft pew, so the two guns are told apart.
+  function sentinelShotSound(pan) {
+    var t = ctx.currentTime, o = panOut(pan);
+    o.gain.value = 0.28;
+    osc(t, o, 'square', 1700, 380, 0.055, 0.002, 0.05, ['bandpass', 1800, 1.4]);
+    hiss(t, o, 'highpass', 3000, 3000, 0.7, 0.08, 0.001, 0.025);
+    osc(t, o, 'sine', 210, 70, 0.13, 0.002, 0.06);
+  }
+  // Out of rounds (or the power is over): the servos wind down.
+  function sentinelDownSound(pan) {
+    var t = ctx.currentTime, o = panOut(pan);
+    o.gain.value = 1.8;
+    osc(t, o, 'sawtooth', 700, 160, 0.04, 0.01, 0.3, ['lowpass', 1600, 3]);
+    osc(t, o, 'square', 300, 300, 0.03, 0.002, 0.025, ['lowpass', 2000]);
+    osc(t + 0.3, o, 'sine', 140, 60, 0.1, 0.003, 0.08);
+  }
+
   function powerReadySound(name) {
     var t = ctx.currentTime;
     [659.25, 987.77, 1318.5, 1975.5].forEach(function (f, i) {
@@ -1610,6 +1685,20 @@ export function createAudio(initiallyMuted) {
       if (wave && live()) crushWaveSound();
     },
     crushStop: crushStop,
+    // Sentinels: set down (sides: each one's side −1 … 1; land: seconds to
+    // touch down), a round fired, and one winding down (pan −1 … 1).
+    sentinelDeploy: function (sides, land) {
+      if (!live()) return;
+      sentinelDeploySound(sides, land);
+    },
+    sentinelShot: function (pan) {
+      if (!live()) return;
+      sentinelShotSound(pan || 0);
+    },
+    sentinelDown: function (pan) {
+      if (!live()) return;
+      sentinelDownSound(pan || 0);
+    },
     // A target caught late: a lightning strike lashing out to it (pan −1 … 1).
     crushZap: function (pan) {
       if (!live()) return;

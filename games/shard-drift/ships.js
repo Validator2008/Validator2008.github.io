@@ -345,3 +345,95 @@ export function paintPlayerShip(g, id, s, o) {
   shipDesign(id).paint(g, s, opts);
   g.restore();
 }
+
+// ── Talon's Sentinels ────────────────────────────────────────────────────
+// One turret, drawn at the origin in art units; at the game's 1.3 scale
+// its barrels end 15 out and sit 3.5 either side of its axis, where the
+// sim fires its rounds from.
+// o: { aim, ammo, barrel (−1, 1: the side that fired last), recoil, flash
+// (1 → 0) }; k: how far it has unfolded (0 folded … 1 deployed);
+// opts: { t (seconds), rm (reduced motion), shots (rounds when full),
+// live (false once it is out of rounds or shutting down) }. The caller
+// sets the position, scale and alpha.
+var SENTRY = { base: '#272c36', baseLight: '#69738a', rim: '#a3adc2', gun: '#c4ccda', gunDark: '#4b5262',
+  amber: '#ffb347', amberDeep: '#e07b1a' };
+export function paintSentinel(g, o, k, opts) {
+  var i, a, t = opts.t || 0, shots = opts.shots || 10, live = opts.live !== false;
+  g.save();
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  // Three landing claws, swinging out as it unfolds.
+  for (i = 0; i < 3; i++) {
+    a = i * Math.PI * 2 / 3 + Math.PI / 2;
+    var r1 = 5 + 7.5 * k, ca = Math.cos(a), sa = Math.sin(a);
+    g.strokeStyle = SENTRY.gunDark; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(ca * 4.5, sa * 4.5); g.lineTo(ca * r1, sa * r1); g.stroke();
+    g.strokeStyle = SENTRY.rim; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(ca * r1 - sa * 2.2, sa * r1 + ca * 2.2); g.lineTo(ca * r1 + sa * 2.2, sa * r1 - ca * 2.2); g.stroke();
+    if (k > 0.95) {
+      g.fillStyle = live ? SENTRY.amber : SENTRY.amberDeep;
+      g.beginPath(); g.arc(ca * r1, sa * r1, 0.9, 0, Math.PI * 2); g.fill();
+    }
+  }
+  // The hexagonal base.
+  var hex = 8.2;
+  var bg = g.createRadialGradient(-2.5, -2.5, 1, 0, 0, hex + 1);
+  bg.addColorStop(0, SENTRY.baseLight); bg.addColorStop(1, SENTRY.base);
+  g.fillStyle = bg;
+  g.beginPath();
+  for (i = 0; i < 6; i++) { a = i * Math.PI / 3 + Math.PI / 6; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * hex, Math.sin(a) * hex); }
+  g.closePath(); g.fill();
+  g.strokeStyle = SENTRY.rim; g.lineWidth = 0.8; g.stroke();
+  // Rounds left: a ring of pips round the turret ring.
+  if (k > 0.4) {
+    g.save();
+    g.globalAlpha *= Math.min(1, (k - 0.4) / 0.4);
+    for (i = 0; i < shots; i++) {
+      a = -Math.PI / 2 + (i + 0.5) * Math.PI * 2 / shots;
+      var lit = i < o.ammo;
+      g.fillStyle = lit ? SENTRY.amber : 'rgba(255, 179, 71, 0.16)';
+      g.beginPath(); g.arc(Math.cos(a) * 10.4, Math.sin(a) * 10.4, lit ? 0.95 : 0.65, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+  // The turret: twin barrels (the one that just fired kicks back) on a
+  // round head, an amber sensor eye.
+  g.rotate(o.aim);
+  for (var b = -1; b <= 1; b += 2) {
+    var back = o.barrel === b ? o.recoil * 2.5 : 0, len = 3.5 + 7.5 * k - back, by = b * 2.7;
+    g.fillStyle = SENTRY.gun;
+    g.fillRect(1, by - 1, len, 2);
+    g.fillStyle = SENTRY.gunDark;
+    g.fillRect(len - 1.2, by - 1.2, 2.2, 2.4);
+    g.fillStyle = live ? SENTRY.amber : SENTRY.amberDeep;
+    g.fillRect(len + 0.9, by - 0.55, 0.7, 1.1);
+  }
+  var hg = g.createRadialGradient(-1.8, -1.8, 0.5, 0, 0, 5.6);
+  hg.addColorStop(0, '#b9c2d2'); hg.addColorStop(0.55, '#6c7588'); hg.addColorStop(1, '#2c313c');
+  g.fillStyle = hg;
+  g.beginPath(); g.moveTo(5.2, -3); g.lineTo(5.2, 3); g.arc(0, 0, 4.8, Math.PI * 0.55, Math.PI * 1.45); g.closePath(); g.fill();
+  g.strokeStyle = SENTRY.rim; g.lineWidth = 0.6; g.stroke();
+  // A slit visor across the front of the head, the sensor eye in it.
+  g.fillStyle = '#12151b';
+  g.fillRect(2.2, -2.4, 1.8, 4.8);
+  var pulse = opts.rm ? 0.8 : 0.6 + 0.4 * Math.sin(t * 9);
+  g.fillStyle = live ? 'rgba(255, 179, 71, ' + (0.5 * pulse).toFixed(3) + ')' : 'rgba(224, 123, 26, 0.12)';
+  g.beginPath(); g.arc(3.1, 0, 2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = live ? SENTRY.amber : '#5a3410';
+  g.beginPath(); g.arc(3.1, 0, 0.9, 0, Math.PI * 2); g.fill();
+  // Muzzle flash from the barrel that fired.
+  if (o.flash > 0) {
+    var fx = 11.6, fy = o.barrel * 2.7, f = o.flash;
+    g.globalCompositeOperation = 'lighter';
+    var mg = g.createRadialGradient(fx, fy, 0, fx, fy, 7 * f + 2);
+    mg.addColorStop(0, 'rgba(255, 250, 235, ' + f.toFixed(3) + ')');
+    mg.addColorStop(0.4, 'rgba(255, 179, 71, ' + (0.8 * f).toFixed(3) + ')');
+    mg.addColorStop(1, 'rgba(224, 123, 26, 0)');
+    g.fillStyle = mg;
+    g.beginPath(); g.arc(fx, fy, 7 * f + 2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255, 240, 210, ' + (0.9 * f).toFixed(3) + ')';
+    g.beginPath(); g.moveTo(fx, fy - 1.6 * f); g.lineTo(fx + 11 * f, fy); g.lineTo(fx, fy + 1.6 * f); g.closePath(); g.fill();
+    g.globalCompositeOperation = 'source-over';
+  }
+  g.restore();
+}
