@@ -221,9 +221,9 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - **Feedback:** an "EXTRA LIFE" popup with a rising fanfare, and the meter and lives glow green. A crash flashes the meter red as it drains.
 - **Game over:** the run ends shortly after your last ship is lost. **Play again** starts a new run and keeps your personal best.
 
-### 2.8 Alien ships (from wave 3)
+### 2.8 Alien ships (from wave 2)
 
-- **When they appear:** from wave 3, an alien ship flies through the arena at random intervals.
+- **When they appear:** from wave 2, an alien ship flies through the arena at random intervals.
   - The first one comes 6–14 seconds into a wave, then again 12–24 seconds after the previous one leaves or is destroyed.
   - Only one is on screen at a time.
   - None appear while your ship is down or between waves.
@@ -997,7 +997,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   | Field | Default | What it does |
   |---|---|---|
   | `weight` | 1 | relative chance in the draw for a flyby |
-  | `fromWave` | 1 | first wave the type can appear in (flybys themselves start at `alien.fromWave`, 3) |
+  | `fromWave` | 1 | first wave the type can appear in (flybys themselves start at `alien.fromWave`, 2) |
   | `points` | 1000 | flat bonus for shooting it down |
   | `repairScale` | 1 | multiplies `repair.alienUnits` (25) when shot down |
   | `radius` / `hitRadius` | 17 / 14 | drawn size and collision radius |
@@ -1054,7 +1054,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Repair | lost on losing a life | 50% |
 | Repair | lives cap / bonus for a full meter at the cap | 5 / 2,000 (flat) |
 | Streak | window / step / max | 2.0 s / +1 / ×3 |
-| Alien | from wave / first delay / repeat delay | 3 / 6–14 s / 12–24 s |
+| Alien | from wave / first delay / repeat delay | 2 / 6–14 s / 12–24 s |
 | Alien | types | architect, hunter, phantom, saboteur, scavenger (equal weight) |
 | Scavenger | speed / flee speed / beam range / pull speed / capture distance | 140 / 150 u/s / 68 / 70 u/s / 18 |
 | Scavenger | time allowed for the beam when judging if loot is reachable in time (`beamTime`); also judged against its own time left | 1.2 s |
