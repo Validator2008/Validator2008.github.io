@@ -3,6 +3,7 @@
 A single-player arcade game in the browser. You fly one of four copper-and-gunmetal fighters through an endless mineral belt, breaking up drifting rocks, shooting down alien ships, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
+- **About page:** [`/games/shard-drift/about/`](https://www.ilyasakharov.com/games/shard-drift/about/), a marketing one-pager for players, linked from the line under the game.
 - **Stack:** plain HTML, CSS and JavaScript with Canvas 2D and the Web Audio API. No build step, no dependencies.
 - **Assets:** all artwork is drawn in code and all sound is synthesised at runtime (see [CREDITS.md](CREDITS.md)).
 
@@ -584,6 +585,8 @@ games/shard-drift/
 ├── leaderboard.js     Global leaderboard client (Supabase REST via fetch)
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
 ├── supabase/leaderboard.sql  Leaderboard backend: access rules, submit_score() and set_pilot_name()
+├── about/index.html   About page: a marketing one-pager for players (not part of the game)
+├── about/*.jpg        Its screenshots: mantis, mantis-blast, talon, wraith, corsair, cockpit
 ├── CREDITS.md   Asset provenance and attribution
 └── README.md    This document (also loaded into the Rules & guide panel)
 ```
@@ -600,7 +603,9 @@ games/shard-drift/
   - **Moderation:** to change or remove a name, edit or delete its row in the Supabase table editor.
   - **Limits:** a determined player can still call `submit_score` with a made-up score, because the browser can't prove a score was earned. Stopping that would need server-side replay checks. To remove a bad entry, delete its row in the Supabase table editor.
   - **Setup:** run `supabase/leaderboard.sql` once in the Supabase SQL editor (it's safe to run again). Until then the game still runs; the panel just says the board is unavailable.
-- **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html` and `pdf-editor.html`.
+- **About page:** `about/index.html` describes the game for players in plain language, with no technical detail: the hero, the four ships and their powers, the rock types, the two alien ships, the loadout and the cockpit view. It follows the same site conventions as the game page (its own copy of the header, nav and analytics tag) and keeps Shard Drift as the active Utils item. It loads no game modules, so it needs no `?v=` stamp. Its screenshots are taken from the running game at 1611×1208 (the cockpit strip at 1611×242). The game page links to it from its credits line, and it's listed in the site's `sitemap.xml`.
+  - **Keep it current:** whenever a change here adds or changes something a player would notice (a ship, power, rock, alien, pickup or mode), update the about page in the same change as this README: its copy, the fleet list in its script, and a fresh screenshot if the look changed.
+- **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html`, `pdf-editor.html`, this game's `index.html` and `about/index.html`.
 
 ### 3.2 Layers
 
