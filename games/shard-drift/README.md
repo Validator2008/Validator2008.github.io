@@ -586,7 +586,7 @@ games/shard-drift/
 ├── markdown.js        Small Markdown renderer for the in-game Rules & guide panel
 ├── supabase/leaderboard.sql  Leaderboard backend: access rules, submit_score() and set_pilot_name()
 ├── about/index.html   About page: a marketing one-pager for players (not part of the game)
-├── about/*.jpg        Its screenshots: mantis, mantis-blast, talon, wraith, corsair, cockpit
+├── about/*.jpg        Its screenshots: mantis (hero), talon (rocks), cockpit, and power-<ship> for each fleet card
 ├── CREDITS.md   Asset provenance and attribution
 └── README.md    This document (also loaded into the Rules & guide panel)
 ```
@@ -603,7 +603,7 @@ games/shard-drift/
   - **Moderation:** to change or remove a name, edit or delete its row in the Supabase table editor.
   - **Limits:** a determined player can still call `submit_score` with a made-up score, because the browser can't prove a score was earned. Stopping that would need server-side replay checks. To remove a bad entry, delete its row in the Supabase table editor.
   - **Setup:** run `supabase/leaderboard.sql` once in the Supabase SQL editor (it's safe to run again). Until then the game still runs; the panel just says the board is unavailable.
-- **About page:** `about/index.html` describes the game for players in plain language, with no technical detail: the hero, the four ships and their powers, the rock types, the two alien ships, the loadout and the cockpit view. It follows the same site conventions as the game page (its own copy of the header, nav and analytics tag) and keeps Shard Drift as the active Utils item. It loads no game modules, so it needs no `?v=` stamp. Its screenshots are taken from the running game at 1611×1208 (the cockpit strip at 1611×242). The game page links to it from its credits line, and it's listed in the site's `sitemap.xml`.
+- **About page:** `about/index.html` describes the game for players in plain language, with no technical detail: the hero, the four ships and their powers, the rock types, all five alien ships, the loadout and the cockpit view. It follows the same site conventions as the game page (its own copy of the header, nav and analytics tag) and keeps Shard Drift as the active Utils item. Each fleet card shows the ship itself on a plate over the corner of its power shot, drawn live by `paintPlayerShip()` from `ships.js` (engines lit, missiles aboard, bobbing gently, still for reduced motion, drawn only while on screen). The alien section does the same with `paintAlienShip()` from `aliens.js`: a tile for each of the five types, the Hunter and the Scavenger with their behaviour, the other three with their look and a "Special ability: coming soon" tag (drop the tag, and describe the ability, when one gets its own behaviour). So the page has its own small **import map** for `sim.js`, `config.js`, `aliens.js` and `ships.js`: **bump its `?v=` stamp together with the game page's.** The hero, rocks and cockpit screenshots are full-arena captures at 1611×1208 (the cockpit strip at 1611×242). The `power-<ship>.jpg` shots are 1200×900 crops around the ship, about twice as close as the full arena, so the ship and its power both read clearly; retake them when a ship or power changes look. The game page links to it from its credits line, and it's listed in the site's `sitemap.xml`.
   - **Keep it current:** whenever a change here adds or changes something a player would notice (a ship, power, rock, alien, pickup or mode), update the about page in the same change as this README: its copy, the fleet list in its script, and a fresh screenshot if the look changed.
 - **Nav link:** the "Shard Drift" link in the Utils dropdown appears in `index.html`, `tetris.html`, `notepad.html`, `music.html`, `pdf-editor.html`, this game's `index.html` and `about/index.html`.
 
@@ -1021,7 +1021,7 @@ console.log(run.wave, run.rocks.length, run.shots.length, run.score);
   3. If it needs drawing, add a draw function to `render()`.
   4. Keep all randomness that affects gameplay on `state.rng`.
 - **Add a module:** create the file next to the others, `import` it where it's needed, and add a line for it to the import map in `index.html`. Without that line it still loads, but without the version stamp.
-- **Publishing a change:** change the `?v=` value in the import map in `index.html`, replacing it on every line at once. The modules must always come from the same version, and the stamp stops a browser from pairing a freshly downloaded file with a cached old one.
+- **Publishing a change:** change the `?v=` value in the import map in `index.html`, replacing it on every line at once, and in the four-line import map in `about/index.html` too. The modules must always come from the same version, and the stamp stops a browser from pairing a freshly downloaded file with a cached old one.
 
 ---
 

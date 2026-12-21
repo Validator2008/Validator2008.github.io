@@ -179,8 +179,16 @@ p{margin:0}
 .ships{background:var(--bg2)}
 .fleet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:36px}
 .ship{background:#0e1320;border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.ship .shot{position:relative}
 .ship img{aspect-ratio:4/3;object-fit:cover;width:100%}
+/* The ship itself, drawn live by the game's own painter, on a plate over the screenshot's corner. */
+.ship .plate{position:absolute;overflow:hidden;left:18px;bottom:-46px;width:clamp(132px,30%,176px);aspect-ratio:4/3;border-radius:14px;
+  background:radial-gradient(120% 90% at 40% 45%,color-mix(in srgb,var(--c) 22%,#0b1020) 0%,#070a12 70%);
+  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 10px 30px rgba(0,0,0,.55),0 0 24px color-mix(in srgb,var(--c) 22%,transparent)}
+.ship .plate canvas{display:block;width:100%;height:100%}
 .ship .body{padding:20px 22px 24px;display:flex;flex-direction:column;gap:10px;flex:1}
+.ship .head{padding-left:calc(clamp(132px,30%,176px) + 16px);min-height:44px}
+@media (max-width:520px){.ship .head{padding-left:0;padding-top:42px}}
 .ship .who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .ship .who span{color:var(--dim);font-size:15px}
 .power{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:26px;color:var(--c)}
@@ -201,11 +209,21 @@ p{margin:0}
 /* Threats */
 .threats{background:linear-gradient(180deg,#0a0610,#05070d)}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:32px}
-.foe{padding:26px;border-radius:18px;border:1px solid #2c1f3d;background:#0f0b17}
-.foe h3{color:#d7c2ff}
-.foe p{color:#d4dbe8;margin-top:10px}
-.foe.hunter{border-color:#4a1d24;background:#140a0d}
-.foe.hunter h3{color:#ff7a85}
+.foe{padding:24px;border-radius:18px;border:1px solid color-mix(in srgb,var(--a) 28%,#1c2233);background:color-mix(in srgb,var(--a) 5%,#0b0e16);
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 20px;align-items:start}
+.foe .pic{grid-row:span 3;width:96px;height:96px;border-radius:16px;overflow:hidden;
+  background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--a) 20%,#0b1020),#06080e 72%);border:1px solid color-mix(in srgb,var(--a) 45%,transparent)}
+.foe .pic canvas{display:block;width:100%;height:100%}
+.foe h3{color:var(--a)}
+.foe p{color:#d4dbe8}
+.foe .tag{justify-self:start;font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--a);
+  border:1px solid color-mix(in srgb,var(--a) 45%,transparent);border-radius:999px;padding:3px 10px;margin-top:4px;white-space:nowrap;width:max-content;max-width:100%}
+.foe .tag.soon{color:var(--dim);border-color:var(--line)}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:clamp(16px,2.4vw,28px)}
+.trio .foe .pic{width:80px;height:80px}
+.trio .foe .tag{font-size:11.5px;letter-spacing:.04em}
+@media (max-width:1000px){.trio{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.foe{grid-template-columns:minmax(0,1fr)}.foe .pic{grid-row:auto}.foe .tag{white-space:normal}}
 
 /* Arsenal */
 .kit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:32px}
@@ -247,6 +265,16 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
     gtag('js', new Date());
     gtag('config', 'G-KYGHJ618TV');
   </script>
+<script type="importmap">
+{
+  "imports": {
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-21-phantom",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-21-phantom",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-21-phantom",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-21-phantom"
+  }
+}
+</script>
 </head>
 <body>
 
@@ -328,15 +356,39 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
 <section class="band threats">
   <div class="wrap">
     <h2>From wave 2, something is watching you</h2>
-    <p class="lede">Alien ships cut across the arena in five different shapes. Shoot one down for a big bonus, and it leaves behind a buoy packed with gear. Two of them play by their own rules.</p>
+    <p class="lede">Five alien ships cut across the arena. Shoot one down for a 1,000-point bonus, and it leaves behind a buoy packed with gear. Two of them already play by their own rules, and the other three are getting theirs soon.</p>
     <div class="duo">
-      <div class="foe hunter">
+      <div class="foe" style="--a:#ff6b76">
+        <div class="pic"><canvas data-alien="hunter" role="img" aria-label="The Hunter: a black dagger hull with pincer blades and red slit eyes"></canvas></div>
         <h3>The Hunter</h3>
         <p>It announces itself with a radio alert and a voice warning, then circles round to sit behind your tail. Turn and look at it and it panics, darting behind the nearest rock. Look away and it fires. Keep your eyes open.</p>
+        <span class="tag">Stalks you</span>
       </div>
-      <div class="foe">
+      <div class="foe" style="--a:#d6ff4a">
+        <div class="pic"><canvas data-alien="scavenger" role="img" aria-label="The Scavenger: a saucer with a glass dome, a green pilot and two claw arms"></canvas></div>
         <h3>The Scavenger</h3>
         <p>It doesn't want you, it wants your loot. It flies straight for any buoy or shield on screen, locks on with a tractor beam and reels it in. Shoot it down before it escapes, and it drops everything it stole.</p>
+        <span class="tag">Steals your loot</span>
+      </div>
+    </div>
+    <div class="trio">
+      <div class="foe" style="--a:#8fe6ff">
+        <div class="pic"><canvas data-alien="architect" role="img" aria-label="The Architect: a cluster of dark drum modules with broken cyan rings"></canvas></div>
+        <h3>The Architect</h3>
+        <p>A slowly turning cluster of dark drum modules, wrapped in broken cyan rings and glowing with ember lights.</p>
+        <span class="tag soon">Special ability: coming soon</span>
+      </div>
+      <div class="foe" style="--a:#c48bff">
+        <div class="pic"><canvas data-alien="phantom" role="img" aria-label="The Phantom: a glowing violet dart with a forked tail"></canvas></div>
+        <h3>The Phantom</h3>
+        <p>A glowing violet dart with a forked tail that wavers like a mirage as it slips across the arena.</p>
+        <span class="tag soon">Special ability: coming soon</span>
+      </div>
+      <div class="foe" style="--a:#ffae3a">
+        <div class="pic"><canvas data-alien="saboteur" role="img" aria-label="The Saboteur: an orange four-armed cross round a domed hub"></canvas></div>
+        <h3>The Saboteur</h3>
+        <p>An orange four-armed cross spinning round a domed hub, with red warning marks and green eyes.</p>
+        <span class="tag soon">Special ability: coming soon</span>
       </div>
     </div>
   </div>
@@ -377,29 +429,34 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
 <script>
 {
   const ships = [
-    { name: 'Talon', role: 'Strike fighter', power: 'Sentinels', c: 'var(--talon)', img: '/games/shard-drift/about/talon.jpg',
-      alt: 'The Talon with two amber sentinel turrets beside it, firing at rocks',
+    { id: 'talon', name: 'Talon', role: 'Strike fighter', power: 'Sentinels', c: 'var(--talon)', img: '/games/shard-drift/about/power-talon.jpg',
+      alt: 'The Talon between its two deployed sentinel turrets, each tracking a rock along a dashed sight line',
       text: 'Drops two twin-barrelled combat turrets either side of your ship. They lock on to whatever comes closest, lead moving targets, and keep firing for eight seconds, even if you go down.',
       charge: 'Charges on <b>accurate shooting</b>: hits in a row, long-range kills and downed aliens.' },
-    { name: 'Wraith', role: 'Needle interceptor', power: 'Chrono Drive', c: 'var(--wraith)', img: '/games/shard-drift/about/wraith.jpg',
-      alt: 'The Wraith flying through a greyed-out, slowed world with stars stretched into streaks',
+    { id: 'wraith', name: 'Wraith', role: 'Needle interceptor', power: 'Chrono Drive', c: 'var(--wraith)', img: '/games/shard-drift/about/power-wraith.jpg',
+      alt: 'The Wraith racing through a greyed-out, slowed world, a trail of afterimages behind it and the stars stretched into streaks',
       text: 'Swallows the world into a black hole and spits you out into slow motion. For ten seconds everything else crawls at a quarter speed while you fly and fire at full pace.',
       charge: 'Charges on <b>speed and nerve</b>: near misses at full throttle and threading gaps between rocks.' },
-    { name: 'Mantis', role: 'Heavy brawler', power: 'Gravity Crush', c: 'var(--mantis)', img: '/games/shard-drift/about/mantis-blast.jpg',
-      alt: 'A violet plasma blast bursting from the Mantis with score popups all around it',
+    { id: 'mantis', name: 'Mantis', role: 'Heavy brawler', power: 'Gravity Crush', c: 'var(--mantis)', img: '/games/shard-drift/about/power-mantis.jpg',
+      alt: 'The Mantis inside a violet gravity sphere, its core open, purple lightning dragging rocks and diamonds onto a ring around it',
       text: 'Opens its core and drags up to ten nearby rocks and aliens onto a ring around the hull, wrapped in purple lightning. One second later, a plasma shockwave smashes them all outwards.',
       charge: 'Charges on <b>brawling up close</b>: point-blank kills, shield hits and being surrounded.' },
-    { name: 'Corsair', role: 'Stealth raider', power: 'Phantom Shift', c: 'var(--corsair)', img: '/games/shard-drift/about/corsair.jpg',
-      alt: 'A mint-tinted frozen arena with the Corsair’s glowing specter sweeping between rocks, each marked with a burning sigil',
+    { id: 'corsair', name: 'Corsair', role: 'Stealth raider', power: 'Phantom Shift', c: 'var(--corsair)', img: '/games/shard-drift/about/power-corsair.jpg',
+      alt: 'The Corsair in a frozen, mint-tinted arena while its glowing specter sweeps between rocks, each marked with a burning sigil',
       text: 'Slips into a parallel dimension where time stands still. Your specter spirals through up to ten targets and plants a charge inside each one. When time snaps back, they all blow up from within.',
       charge: 'Charges on <b>scavenging</b>: buoys (more for last-second grabs), shields, halos and energy shards.' }
   ];
   document.getElementById('fleet').innerHTML = ships.map(s => `
     <article class="ship" style="--c:${s.c}">
-      <img src="${s.img}" alt="${s.alt}" width="1611" height="1208" loading="lazy">
+      <div class="shot">
+        <img src="${s.img}" alt="${s.alt}" width="1200" height="900" loading="lazy">
+        <div class="plate"><canvas data-ship="${s.id}" role="img" aria-label="The ${s.name}"></canvas></div>
+      </div>
       <div class="body">
-        <div class="who"><h3>${s.name}</h3><span>${s.role}</span></div>
-        <div class="power">${s.power}</div>
+        <div class="head">
+          <div class="who"><h3>${s.name}</h3><span>${s.role}</span></div>
+          <div class="power">${s.power}</div>
+        </div>
         <p>${s.text}</p>
         <p class="charge">${s.charge}</p>
       </div>
@@ -447,6 +504,46 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
     });
   }
 })();
+</script>
+<script type="module">
+// Each card's plate shows its ship (and each alien tile its alien) as the game draws it: engines lit, nav
+// lights blinking, missiles aboard, gently bobbing. Plates draw only while on
+// screen, and hold still for reduced motion.
+import { paintPlayerShip } from '/games/shard-drift/ships.js';
+import { paintAlienShip } from '/games/shard-drift/aliens.js';
+const rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const plates = [...document.querySelectorAll('.plate canvas, .foe canvas')].map((cv, i) => ({ cv, id: cv.dataset.ship, alien: cv.dataset.alien, seed: i * 1.7, on: false }));
+function draw(p, t) {
+  const cv = p.cv, w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,.5)';
+  for (let k = 0; k < 16; k++) {
+    const x = ((k * 37.1 + p.seed * 9) % w + (rm ? 0 : w - (t * 14 + k * 13) % w)) % w;
+    g.fillRect(x, (k * 23.7 + p.seed * 5) % h, 1, 1);
+  }
+  if (p.alien) {
+    // Aliens: nose up, filling most of the tile (the painter draws within ~20 units).
+    g.save(); g.translate(w / 2, h / 2 + (rm ? 0 : Math.sin(t * 1.1 + p.seed) * 1.2));
+    const k = Math.min(w, h) / 38; g.scale(k, k); g.rotate(-Math.PI / 2);
+    paintAlienShip(g, { type: p.alien, age: t, heading: 0, x: 0, y: 0 }, t, rm);
+    g.restore();
+    return;
+  }
+  g.save();
+  g.translate(w * 0.6, h * 0.5 + (rm ? 0 : Math.sin(t * 1.3 + p.seed) * 1.5));
+  g.rotate(-0.32 + (rm ? 0 : Math.sin(t * 0.7 + p.seed) * 0.06));
+  const sc = Math.min(w / 60, h / 45);
+  g.scale(sc, sc);
+  paintPlayerShip(g, p.id, { thrusting: true, rapidFire: 0, missiles: 2 }, { t, rm });
+  g.restore();
+}
+const io = new IntersectionObserver(es => es.forEach(e => { plates.find(p => p.cv === e.target).on = e.isIntersecting; }));
+plates.forEach(p => { io.observe(p.cv); draw(p, 0); });
+function frame(now) { for (const p of plates) if (p.on) draw(p, now / 1000); if (!rm) requestAnimationFrame(frame); }
+if (rm) addEventListener('resize', () => plates.forEach(p => draw(p, 0))); else requestAnimationFrame(frame);
 </script>
 </body>
 </html>
