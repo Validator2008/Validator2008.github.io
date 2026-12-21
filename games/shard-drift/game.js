@@ -132,14 +132,24 @@ export function mount(root) {
   var sentry = [];
   var SENTRY_FX = { fly: 0.32, recoil: 0.1, flash: 0.07, fold: 0.5, ring: 0.4 };
   var SENTRY_GLOW = 'rgba(255, 179, 71, 0.6)', SENTRY_CORE = '#fff1d6'; // their rounds' tracers
+  // Phantom Shift's look: amt (0–1) eases the parallel dimension in and
+  // out; t is seconds into the shift (x, y: where the ship was as it
+  // began). trail holds the specter's recent places ({ x, y, at }),
+  // ghosts its afterimages ({ x, y, a, t }), blasts the detonations from
+  // within ({ x, y, r, t, seed }), snap the return to normal time ({ x, y, t }).
+  var phantom = { amt: 0, on: false, t: 0, x: 0, y: 0, trail: [], ghosts: [], ghostCarry: 0, blasts: [], snap: null };
+  var PHANTOM_FX = { fadeIn: 0.3, fadeOut: 0.22, spread: 0.32, trail: 0.4, ghostEvery: 0.04, ghostLife: 0.36,
+    blast: 0.8, snap: 0.55 };
+  var MINT = '#7affd9';
   var POWER_GAINS = { nearMiss: 'NEAR MISS', closeMiss: 'CLOSE CALL', thread: 'THREADED', fastKill: 'TOP SPEED',
     nearKill: 'CLOSE KILL', closeKill: 'POINT BLANK', haloKill: 'HALO KILL', shieldAbsorb: 'SHIELD SOAK',
-    chain: 'SHARPSHOOTER', longKill: 'LONG SHOT', alienKill: 'ALIEN DOWN' };
+    chain: 'SHARPSHOOTER', longKill: 'LONG SHOT', alienKill: 'ALIEN DOWN',
+    buoy: 'SALVAGE', buoyLate: 'LAST SECOND', shield: 'SHIELD', halo: 'HALO', shard: 'ENERGY' };
   // Shown under the kill's points.
   var KILL_GAINS = { fastKill: true, nearKill: true, closeKill: true, haloKill: true, longKill: true, alienKill: true };
-  var POWER_COLORS = { chrono: COLORS.cyan, crush: '#ff5af0', sentinels: COLORS.amber };
+  var POWER_COLORS = { chrono: COLORS.cyan, crush: '#ff5af0', sentinels: COLORS.amber, phantom: MINT };
   // What the voice says once a power is charged (default: "<name> ready.").
-  var POWER_VOICE = { crush: 'Gravity Crush is ready.', sentinels: 'Sentinels are ready.' };
+  var POWER_VOICE = { crush: 'Gravity Crush is ready.', sentinels: 'Sentinels are ready.', phantom: 'Phantom Shift is ready.' };
   var stars = FX.stars.map(function (layer) {
     var list = [];
     for (var i = 0; i < layer.count; i++) {
@@ -681,6 +691,8 @@ export function mount(root) {
     chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0; chrono.pre = 0; chrono.burst = null; chrono.enter = null;
     crush.core = 0; crush.on = false; crush.waves.length = 0; crush.zap = null;
     sentry.length = 0;
+    audio.phantomStop();
+    resetPhantom();
     particles.length = 0;
     popups.length = 0;
     rockShapes.clear();
@@ -792,6 +804,7 @@ export function mount(root) {
     clearInputs();
     audio.chronoStop();
     audio.crushStop();
+    audio.phantomStop();
     var isNewBest = run.score > best;
     saveBest();
     $('[data-text="final"]').textContent = run.score.toLocaleString();
@@ -1164,7 +1177,7 @@ export function mount(root) {
           var gainWord = POWER_GAINS[e.reason];
           if (gainWord) {
             // A kill's reward sits under its points; the rest above the ship.
-            var gy = KILL_GAINS[e.reason] ? e.y + 26 : e.y - 34;
+            var gy = KILL_GAINS[e.reason] ? e.y + 26 : e.y - (e.reason === 'buoyLate' ? 52 : 34);
             popups.push({ x: e.x, y: gy, t: 0, text: gainWord + ' +' + e.amount + '%', hot: true, color: powerColor() });
           }
           break;
@@ -1190,6 +1203,27 @@ export function mount(root) {
             sparks(e.x, e.y, 8, '#e0a0ff');
           }
           break;
+        case 'phantomMark':
+          audio.phantomMark(e.n, panAt(e.x));
+          sparks(e.x, e.y, 12, MINT);
+          sparks(e.x, e.y, 5, '#ffffff');
+          break;
+        case 'phantomBlast':
+          // Time returns: each marked target blows up from within.
+          phantom.snap = { x: e.x, y: e.y, t: 0 };
+          for (var pb = 0; pb < e.hits.length; pb++) {
+            var hb = e.hits[pb];
+            phantom.blasts.push({ x: hb.x, y: hb.y, r: hb.r, t: 0, seed: hb.id * 2.39 });
+            sparks(hb.x, hb.y, 14, MINT);
+            sparks(hb.x, hb.y, 8, '#ffffff');
+          }
+          audio.phantomBlast(e.hits.length);
+          shake = Math.max(shake, e.hits.length ? 11 : 4);
+          break;
+        case 'shardPicked':
+          audio.shard(panAt(e.x));
+          sparks(e.x, e.y, 7, MINT);
+          break;
         case 'sentinelShot':
           var so = sentryById(e.id);
           if (so) { so.recoil = 1; so.flash = 1; so.barrel = e.barrel; so.aim = e.angle; so.ammo = e.ammo; }
@@ -1205,6 +1239,13 @@ export function mount(root) {
           }
           break;
         case 'powerStart':
+          if (e.id === 'phantom') {
+            resetPhantom();
+            phantom.on = true; phantom.x = e.x; phantom.y = e.y;
+            audio.phantomStart(e.duration);
+            audio.setAlienHush(true);
+            sparks(e.x, e.y, 18, MINT);
+          }
           if (e.id === 'sentinels') {
             var sdef = Sim.powerDef('talon');
             sentry = e.sentinels.map(function (o) {
@@ -1228,6 +1269,11 @@ export function mount(root) {
           announce(e.name + ' engaged.');
           break;
         case 'powerEnd':
+          if (e.id === 'phantom') {
+            phantom.on = false;
+            audio.setAlienHush(false);
+            if (e.reason !== 'expired') audio.phantomStop();
+          }
           if (e.id === 'sentinels') {
             var folded = 0;
             sentry.forEach(function (o) { if (o.off < 0) { o.off = 0; folded++; } });
@@ -1435,6 +1481,7 @@ export function mount(root) {
     updateChrono(dt);
     updateCrush(dt);
     updateSentry(dt);
+    updatePhantom(dt);
     for (var i = particles.length - 1; i >= 0; i--) {
       var p = particles[i];
       var pdt = p.exhaust ? dt : dt * wscale;
@@ -1488,6 +1535,45 @@ export function mount(root) {
   // Gravity Crush over time: the core opens fast and closes slowly after
   // the wave; the lightning is re-struck every zapEvery seconds.
   var CRUSH_FX = { open: 0.18, close: 0.8, zapEvery: 0.05, pinch: 0.06, punch: 0.08, popTime: 0.14, implode: 0.14, specks: 70 };
+  // ── Phantom Shift (Corsair) ──────────────────────────────────────────────
+  function resetPhantom() {
+    phantom.amt = 0; phantom.on = false; phantom.t = 0; phantom.trail.length = 0; phantom.ghosts.length = 0;
+    phantom.ghostCarry = 0; phantom.blasts.length = 0; phantom.snap = null;
+  }
+  function phantomDuration() { var d = Sim.powerDef('corsair'); return d ? d.duration : 3; }
+  // Follows the specter (Sim.phantomAt): its trail and afterimages while
+  // it is out; ages the blasts and the snap.
+  function updatePhantom(dt) {
+    var on = phantom.on && run && run.power && run.power.phantom;
+    phantom.amt = on ? Math.min(1, phantom.amt + dt / PHANTOM_FX.fadeIn) : Math.max(0, phantom.amt - dt / PHANTOM_FX.fadeOut);
+    var now = performance.now() / 1000, i;
+    if (on) {
+      phantom.t += dt;
+      var sp = Sim.phantomAt(run);
+      if (sp && sp.out) {
+        phantom.trail.push({ x: sp.x, y: sp.y, at: now });
+        phantom.ghostCarry += dt;
+        while (phantom.ghostCarry >= PHANTOM_FX.ghostEvery) {
+          phantom.ghostCarry -= PHANTOM_FX.ghostEvery;
+          phantom.ghosts.push({ x: sp.x, y: sp.y, a: sp.angle, t: 0 });
+        }
+      }
+    }
+    while (phantom.trail.length && now - phantom.trail[0].at > PHANTOM_FX.trail) phantom.trail.shift();
+    for (i = phantom.ghosts.length - 1; i >= 0; i--) {
+      phantom.ghosts[i].t += dt;
+      if (phantom.ghosts[i].t >= PHANTOM_FX.ghostLife) phantom.ghosts.splice(i, 1);
+    }
+    for (i = phantom.blasts.length - 1; i >= 0; i--) {
+      phantom.blasts[i].t += dt;
+      if (phantom.blasts[i].t >= PHANTOM_FX.blast) phantom.blasts.splice(i, 1);
+    }
+    if (phantom.snap) {
+      phantom.snap.t += dt;
+      if (phantom.snap.t >= PHANTOM_FX.snap) phantom.snap = null;
+    }
+  }
+
   // ── Sentinels (Talon) ────────────────────────────────────────────────────
   function sentryById(id) {
     for (var i = 0; i < sentry.length; i++) if (sentry[i].id === id) return sentry[i];
@@ -1947,6 +2033,7 @@ export function mount(root) {
       for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
       for (i = 0; i < run.buoys.length; i++) drawBuoy(run.buoys[i]);
       for (i = 0; i < run.shieldPickups.length; i++) drawShieldPickup(run.shieldPickups[i]);
+      drawShards();
       drawBlasts();
       drawClouds();
       if (run.alien) drawAlien(run.alien);
@@ -1957,6 +2044,9 @@ export function mount(root) {
       drawBlackHole();
       drawShots();
       drawMissiles();
+      drawPhantomWorld();
+      drawPhantomMarks();
+      drawPhantomSpecter();
       drawGhosts();
       drawLightning();
       if (run.ship.alive) {
@@ -1968,6 +2058,7 @@ export function mount(root) {
       drawCrosshairs();
       drawChronoRings();
       drawCrushWaves();
+      drawPhantomBlasts();
     } else {
       for (i = 0; i < decoRocks.length; i++) drawRock(decoRocks[i]);
     }
@@ -1975,6 +2066,7 @@ export function mount(root) {
     drawNukeFx();
     drawRayFlash();
     drawChronoBurst();
+    drawPhantomSnap();
     drawPopups();
     drawBanner();
     renderCockpit();
@@ -2054,6 +2146,9 @@ export function mount(root) {
       crush: crush.on ? Math.min(1, crush.t / crushDuration()) : -1,
       crushWave: crush.waves.length ? crush.waves[crush.waves.length - 1].t : -1,
       sentinels: sentry.map(function (o) { var pl = sentryPlace(o); return { x: pl.x, y: pl.y, s: pl.s, o: o }; }),
+      phantom: phantom.amt,
+      phantomSnap: phantom.snap ? phantom.snap.t : -1,
+      specter: run && phantom.on ? (function () { var q = Sim.phantomAt(run); return q && q.out ? q : null; })() : null,
       sky: sky,
       nuke: nukeNow ? { x: nukeFx.x, y: nukeFx.y, st: nukeNow, fireColor: fireColor } : null
     });
@@ -2339,8 +2434,11 @@ export function mount(root) {
   }
 
   // The ship's silhouette in translucent cyan, drawn once per design.
-  function ghostSprite() {
-    var c = ghostSprites[shipId];
+  // The ship's silhouette in one colour (default the Wraith's cyan), baked
+  // once per design and colour.
+  function ghostSprite(fill) {
+    fill = fill || 'rgba(94, 240, 255, 0.82)';
+    var key = shipId + '|' + fill, c = ghostSprites[key];
     if (c) return c;
     var px = 2, size = 64;
     c = document.createElement('canvas');
@@ -2350,9 +2448,9 @@ export function mount(root) {
     paintPlayerShip(g, shipId, { thrusting: false, rapidFire: 0, missiles: 0 }, { t: 0, rm: true });
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'source-atop';
-    g.fillStyle = 'rgba(94, 240, 255, 0.82)';
+    g.fillStyle = fill;
     g.fillRect(0, 0, c.width, c.height);
-    ghostSprites[shipId] = c;
+    ghostSprites[key] = c;
     return c;
   }
 
@@ -2904,6 +3002,269 @@ export function mount(root) {
     ctx.closePath();
   }
 
+  // ── Phantom Shift (Corsair) ──────────────────────────────────────────────
+  var PHANTOM_SPRITE = 'rgba(122, 255, 217, 0.85)';
+  // The parallel dimension, over everything drawn so far: the world loses
+  // its colour to a cold mint monochrome (spreading out from the ship as
+  // the shift begins), under a dark vignette, faint scanlines and a few
+  // glitching slices of the picture.
+  function drawPhantomWorld() {
+    var a = phantom.amt;
+    if (a <= 0.01) return;
+    var maxR = Math.sqrt(W * W + H * H);
+    var spread = phantom.on ? Math.min(1, phantom.t / PHANTOM_FX.spread) : 1;
+    var R = maxR * (1 - (1 - spread) * (1 - spread));
+    ctx.save();
+    if (spread < 1) {
+      // A circle growing from the ship (with its wrapped copies, so it
+      // spreads across the edges too).
+      ctx.beginPath();
+      for (var ox = -1; ox <= 1; ox++) for (var oy = -1; oy <= 1; oy++) {
+        var cx = phantom.x + ox * W, cy = phantom.y + oy * H;
+        ctx.moveTo(cx + R, cy);
+        ctx.arc(cx, cy, Math.max(1, R), 0, Math.PI * 2);
+      }
+      ctx.clip();
+    }
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.globalAlpha = 0.92 * a;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.globalCompositeOperation = 'color';
+    ctx.globalAlpha = 0.75 * a;
+    ctx.fillStyle = '#1fa58a';
+    ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = a;
+    var v = ctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, W * 0.75);
+    v.addColorStop(0, 'rgba(4, 30, 26, 0)');
+    v.addColorStop(1, 'rgba(2, 16, 16, 0.6)');
+    ctx.fillStyle = v;
+    ctx.fillRect(-40, -40, W + 80, H + 80);
+    ctx.fillStyle = 'rgba(160, 255, 230, 0.035)';
+    var off = reducedMotion ? 0 : (performance.now() / 40) % 4;
+    for (var y = off; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+    ctx.restore();
+    // The edge of the spreading dimension.
+    if (spread < 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      forWrapped(phantom.x, phantom.y, R + 10, function (x, y) {
+        ctx.strokeStyle = 'rgba(122, 255, 217, ' + (0.7 * (1 - spread)).toFixed(3) + ')';
+        ctx.lineWidth = 3 + 6 * (1 - spread);
+        ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke();
+      });
+      ctx.restore();
+    }
+    // Glitches: slices of the picture slid sideways.
+    if (!reducedMotion && phantom.on && a > 0.5) {
+      var cv = ctx.canvas, n = 2 + Math.floor(Math.random() * 3);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 0.5;
+      for (var k = 0; k < n; k++) {
+        var hh = Math.round(cv.height * (0.004 + Math.random() * 0.016)), yy = Math.floor(Math.random() * (cv.height - hh));
+        var dx = Math.round((Math.random() - 0.5) * cv.width * 0.03);
+        ctx.drawImage(cv, 0, yy, cv.width, hh, dx, yy, cv.width, hh);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Each marked target: a sigil burning inside it (a broken ring turning
+  // one way, a triangle the other, cracks of light), brighter the closer
+  // time is to returning.
+  function drawPhantomMarks() {
+    if (!run || !(phantom.amt > 0.01)) return;
+    var t = performance.now() / 1000, u = Math.min(1, phantom.t / phantomDuration());
+    var list = run.rocks.filter(function (r) { return r.marked && !r.dead; });
+    if (run.alien && run.alien.marked) list.push(run.alien);
+    if (!list.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    list.forEach(function (o) {
+      var R = o.radius * 0.75, seed = o.id * 2.39, spin = reducedMotion ? 0 : t * 1.6;
+      var pulse = reducedMotion ? 0.8 : 0.7 + 0.3 * Math.sin(t * (6 + 10 * u) + seed);
+      forWrapped(o.x, o.y, R * 1.6, function (x, y) {
+        var gl = ctx.createRadialGradient(x, y, 0, x, y, R * (0.9 + 0.5 * u));
+        gl.addColorStop(0, 'rgba(235, 255, 248, ' + (0.35 + 0.45 * u) * pulse + ')');
+        gl.addColorStop(0.35, 'rgba(122, 255, 217, ' + (0.25 + 0.35 * u) * pulse + ')');
+        gl.addColorStop(1, 'rgba(60, 160, 255, 0)');
+        ctx.fillStyle = gl;
+        ctx.beginPath(); ctx.arc(x, y, R * (0.9 + 0.5 * u), 0, Math.PI * 2); ctx.fill();
+        // Cracks of light from the core.
+        ctx.strokeStyle = 'rgba(200, 255, 240, ' + (0.35 + 0.5 * u).toFixed(3) + ')';
+        ctx.lineWidth = 1;
+        for (var c = 0; c < 5; c++) {
+          var ca = seed + c * 1.257, len = R * (0.55 + 0.45 * u);
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (var k = 1; k <= 3; k++) {
+            var f = k / 3, wob = Math.sin(seed * 3 + c * 7 + k * 5) * 0.35;
+            ctx.lineTo(x + Math.cos(ca + wob) * len * f, y + Math.sin(ca + wob) * len * f);
+          }
+          ctx.stroke();
+        }
+        // The sigil.
+        ctx.strokeStyle = 'rgba(122, 255, 217, ' + (0.6 + 0.4 * pulse).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        for (var q = 0; q < 3; q++) {
+          var qa = spin + q * Math.PI * 2 / 3;
+          ctx.beginPath(); ctx.arc(x, y, R * 0.62, qa, qa + 1.6); ctx.stroke();
+        }
+        ctx.beginPath();
+        for (var v = 0; v <= 3; v++) {
+          var va = -spin * 1.4 + v * Math.PI * 2 / 3, rr = R * 0.38;
+          ctx[v ? 'lineTo' : 'moveTo'](x + Math.cos(va) * rr, y + Math.sin(va) * rr);
+        }
+        ctx.stroke();
+      });
+    });
+    ctx.restore();
+  }
+
+  // The specter: its route still to come (faint dots), the glowing ribbon
+  // it leaves, its afterimages, and itself, a bright mint copy of the ship.
+  function drawPhantomSpecter() {
+    if (!run) return;
+    var c = run.power && run.power.phantom, now = performance.now() / 1000, i;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (c && phantom.on) {
+      var last = c.legs.length ? c.legs[c.legs.length - 1].t1 : 0;
+      ctx.fillStyle = 'rgba(122, 255, 217, 0.28)';
+      for (var tt = c.t + 0.04; tt < last; tt += 0.035) {
+        var q = Sim.phantomAt(run, tt);
+        if (q && q.out) { ctx.beginPath(); ctx.arc(q.x, q.y, 1.1, 0, Math.PI * 2); ctx.fill(); }
+      }
+    }
+    var tr = phantom.trail;
+    ctx.lineCap = 'round';
+    for (i = 1; i < tr.length; i++) {
+      var a = tr[i - 1], b = tr[i];
+      if (Math.abs(b.x - a.x) > W / 2 || Math.abs(b.y - a.y) > H / 2) continue;
+      var k = 1 - (now - b.at) / PHANTOM_FX.trail;
+      if (k <= 0) continue;
+      ctx.strokeStyle = 'rgba(122, 255, 217, ' + (0.5 * k).toFixed(3) + ')';
+      ctx.lineWidth = 1 + 9 * k;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(240, 255, 250, ' + (0.6 * k).toFixed(3) + ')';
+      ctx.lineWidth = 0.5 + 2 * k;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    var spr = ghostSprite(PHANTOM_SPRITE);
+    phantom.ghosts.forEach(function (o) {
+      var u = o.t / PHANTOM_FX.ghostLife;
+      forWrapped(o.x, o.y, 40, function (x, y) {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(o.a);
+        ctx.globalAlpha = 0.35 * (1 - u);
+        ctx.drawImage(spr, -32, -32, 64, 64);
+        ctx.restore();
+      });
+    });
+    var sp = c && phantom.on ? Sim.phantomAt(run) : null;
+    if (sp && sp.out) {
+      forWrapped(sp.x, sp.y, 50, function (x, y) {
+        var g = ctx.createRadialGradient(x, y, 0, x, y, 34);
+        g.addColorStop(0, 'rgba(220, 255, 245, 0.55)');
+        g.addColorStop(1, 'rgba(122, 255, 217, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, 34, 0, Math.PI * 2); ctx.fill();
+        ctx.save(); ctx.translate(x, y); ctx.rotate(sp.angle);
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(spr, -36, -36, 72, 72);
+        ctx.restore();
+      });
+    }
+    ctx.restore();
+  }
+
+  // Detonations from within: a white-hot core bursting out through shafts
+  // of light, a mint shock ring and a violet afterglow.
+  function drawPhantomBlasts() {
+    if (!phantom.blasts.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    phantom.blasts.forEach(function (b) {
+      var u = b.t / PHANTOM_FX.blast, e = 1 - (1 - u) * (1 - u), f = (1 - u) * (1 - u);
+      forWrapped(b.x, b.y, b.r * 4 + 70, function (x, y) {
+        var R = b.r * (0.5 + 1.8 * e);
+        var g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, 'rgba(255, 255, 255, ' + f + ')');
+        g.addColorStop(0.3, 'rgba(160, 255, 230, ' + 0.8 * f + ')');
+        g.addColorStop(0.7, 'rgba(150, 110, 255, ' + 0.35 * f + ')');
+        g.addColorStop(1, 'rgba(80, 40, 200, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+        var n = reducedMotion ? 4 : 8;
+        for (var k = 0; k < n; k++) {
+          var a = b.seed + k * Math.PI * 2 / n + Math.sin(b.seed + k) * 0.3, L = b.r * (0.8 + 2.6 * e) * (0.7 + 0.3 * Math.sin(b.seed * 2 + k * 3));
+          var w = (3 + b.r * 0.12) * (1 - u);
+          ctx.fillStyle = 'rgba(200, 255, 240, ' + (0.7 * f).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a + Math.PI / 2) * w, y + Math.sin(a + Math.PI / 2) * w);
+          ctx.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L);
+          ctx.lineTo(x + Math.cos(a - Math.PI / 2) * w, y + Math.sin(a - Math.PI / 2) * w);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(122, 255, 217, ' + (0.85 * (1 - u)).toFixed(3) + ')';
+        ctx.lineWidth = 1 + 4 * (1 - u);
+        ctx.beginPath(); ctx.arc(x, y, b.r + 70 * e, 0, Math.PI * 2); ctx.stroke();
+      });
+    });
+    ctx.restore();
+  }
+
+  // Time snaps back: a flash and a pale ring racing out from the ship.
+  function drawPhantomSnap() {
+    var sn = phantom.snap;
+    if (!sn) return;
+    var u = sn.t / PHANTOM_FX.snap, f = (1 - u) * (1 - u);
+    ctx.save();
+    if (u < 0.4) {
+      ctx.fillStyle = 'rgba(220, 255, 245, ' + ((reducedMotion ? 0.12 : 0.35) * (1 - u / 0.4) * (1 - u / 0.4)).toFixed(3) + ')';
+      ctx.fillRect(-40, -40, W + 80, H + 80);
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    forWrapped(sn.x, sn.y, 40 + 700 * u, function (x, y) {
+      ctx.strokeStyle = 'rgba(200, 255, 240, ' + (0.7 * f).toFixed(3) + ')';
+      ctx.lineWidth = 2 + 8 * f;
+      ctx.beginPath(); ctx.arc(x, y, 20 + 650 * (1 - (1 - u) * (1 - u)), 0, Math.PI * 2); ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  // Energy shards: small mint crystals spinning slowly, blinking as they
+  // are about to fade.
+  function paintShard(o, t) {
+    var spin = reducedMotion ? 0.4 : t * 2 + o.id;
+    var g = ctx.createRadialGradient(0, 0, 0, 0, 0, 12);
+    g.addColorStop(0, 'rgba(122, 255, 217, 0.5)');
+    g.addColorStop(1, 'rgba(122, 255, 217, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(spin);
+    ctx.fillStyle = '#3fd6b0';
+    ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(3.6, 0); ctx.lineTo(0, 6); ctx.lineTo(-3.6, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8fff8';
+    ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(3.6, 0); ctx.lineTo(0, 0.5); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(3.6, 0); ctx.lineTo(0, 6); ctx.lineTo(-3.6, 0); ctx.closePath(); ctx.stroke();
+  }
+  function drawShards() {
+    if (!run.shards || !run.shards.length) return;
+    var t = performance.now() / 1000;
+    run.shards.forEach(function (o) {
+      var blink = o.life < 1.5 && !reducedMotion ? (Math.sin(t * 18) > 0 ? 1 : 0.35) : 1;
+      forWrapped(o.x, o.y, 14, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.globalAlpha = blink * Math.min(1, o.life / 0.4);
+        paintShard(o, t);
+        ctx.restore();
+      });
+    });
+  }
+
   // ── Sentinels (Talon) ────────────────────────────────────────────────────
   var SENTRY_SCALE = 1.3;
   // How far a turret has unfolded (0–1): it flies out folded, opens on
@@ -3049,6 +3410,19 @@ export function mount(root) {
       if (s.shield) drawShieldAura(t);
 
       ctx.rotate(s.angle);
+      // Phased (Phantom Shift): see-through and flickering, with a mint
+      // double split off to either side.
+      var ph = phantom.amt;
+      if (ph > 0.01) {
+        var spr = ghostSprite(PHANTOM_SPRITE), jit = reducedMotion ? 0 : (Math.random() - 0.5) * 2.5;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.35 * ph;
+        ctx.drawImage(spr, -32, -32 - 2.5 * ph + jit, 64, 64);
+        ctx.drawImage(spr, -32, -32 + 2.5 * ph - jit, 64, 64);
+        ctx.restore();
+        ctx.globalAlpha *= 1 - 0.45 * ph * (reducedMotion ? 1 : 0.8 + 0.2 * Math.random());
+      }
       ctx.scale(SHIP_SCALE, SHIP_SCALE);
       // The chosen design (ships.js): engines, gun glow under rapid fire,
       // missiles on its hardpoints.

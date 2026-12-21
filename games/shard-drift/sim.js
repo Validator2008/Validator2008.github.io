@@ -403,6 +403,42 @@
             chainHits: 5,         // this many gun shots in a row that hit something…
             chainBonus: 6         // …add this % (a shot that runs out unspent breaks the chain)
           }
+        },
+        // Corsair: Phantom Shift. The ship slips into a parallel dimension:
+        // time stops for everything but the ship (rocks, the alien, bolts,
+        // shots, missiles, buoy timers, clouds, blasts, energy shards), and
+        // the ship passes through everything (no hits, no pickups) with its
+        // weapons off. Its specter sweeps out from it in a clockwise spiral,
+        // from the nearest target round to the rest, passing through up to
+        // maxTargets rocks and the alien and marking each. When time
+        // returns, each marked target takes one hit from within (its
+        // fragments are spared).
+        corsair: {
+          id: 'phantom', name: 'Phantom Shift',
+          duration: 3,          // seconds of stopped time
+          worldScale: 0,        // the world's clock meanwhile
+          maxTargets: 10,       // the nearest, wherever they are
+          depart: 0.25,         // seconds before the specter sets out…
+          settle: 0.3,          // …and it is back this long before the end
+          exitGrace: 0.6,       // invulnerable seconds as the ship returns (it may be inside a rock)
+          charge: {
+            buoy: 20,             // % for collecting a buoy (any kind)…
+            buoyLate: 10,         // …plus this with under lateTime seconds left on it
+            lateTime: 3,
+            shield: 12,           // % for collecting an electric shield
+            halo: 12,             // % for collecting a kinetic halo
+            shard: 3              // % for collecting an energy shard (see shards)
+          },
+          // Energy shards: on the Corsair's runs a destroyed rock may leave
+          // one, a small glowing crystal that drifts, slows and fades.
+          shards: {
+            chance: { large: 0.5, medium: 0.35, small: 0.25 },
+            life: 7,              // seconds before it fades away
+            speed: 40,            // u/s it drifts off at, at most…
+            drag: 0.6,            // …slowing at this rate per second
+            radius: 5,
+            pickupRadius: 12      // added to the ship's hit radius
+          }
         }
       }
     },
@@ -478,6 +514,7 @@
       buoys: [],
       blasts: [],
       clouds: [],
+      shards: [],             // energy shards (Corsair runs): { id, x, y, vx, vy, life }
       nukes: 0,
       shieldPickups: [],
       missiles: [],          // homing missiles in flight
@@ -519,14 +556,15 @@
   // The meter: charge 0–100, ready once full, active = seconds of effect left.
   // near / pairs / gates are the Wraith's trackers (see chargeWraith);
   // crowded and crush are the Mantis's (see chargeMantis, startCrush);
-  // chain and sentinels the Talon's (see powerOnShot, startSentinels).
+  // chain and sentinels the Talon's (see powerOnShot, startSentinels);
+  // phantom the Corsair's (see startPhantom).
   function makePower(design) {
     var def = powerDef(design);
     if (!def) return null;
     return {
       id: def.id, name: def.name, design: design,
       charge: TUNING.power.firstCharge, ready: false, active: 0, duration: def.duration,
-      near: {}, pairs: {}, gates: {}, crowded: 0, crush: null, chain: 0, sentinels: null
+      near: {}, pairs: {}, gates: {}, crowded: 0, crush: null, chain: 0, sentinels: null, phantom: null
     };
   }
 
@@ -567,12 +605,14 @@
   function activatePower(state) {
     var p = state.power, s = state.ship;
     if (!p || !p.ready || p.active > 0 || !s.alive || state.phase !== 'playing') return false;
+    if (p.design === 'corsair' && s.ray) return false; // not while the death ray charges or fires
     p.charge = 0;
     p.ready = false;
     p.active = p.duration;
     clearPowerTrackers(p);
     var caught = p.design === 'mantis' ? startCrush(state) : null;
     var posts = p.design === 'talon' ? startSentinels(state) : null;
+    if (p.design === 'corsair') caught = startPhantom(state);
     state.events.push({ type: 'powerStart', id: p.id, name: p.name, duration: p.duration, x: s.x, y: s.y,
       angle: s.angle, targets: caught, sentinels: posts });
     return true;
@@ -584,6 +624,7 @@
     p.active = 0;
     if (p.crush) freeCrush(state);
     p.sentinels = null;
+    if (p.phantom) freePhantom(state);
     state.events.push({ type: 'powerEnd', id: p.id, reason: reason, x: s.x, y: s.y });
   }
 
@@ -594,6 +635,11 @@
     var p = state.power;
     if (!p || !(p.active > 0)) return;
     if (p.crush && p.active - dt <= 0) releaseCrush(state);
+    if (p.phantom) {
+      p.phantom.t += dt;
+      markPhantom(state);
+      if (p.active - dt <= 0) releasePhantom(state);
+    }
     p.active = Math.max(0, p.active - dt);
     if (p.active === 0) p.sentinels = null;
     if (p.active === 0) state.events.push({ type: 'powerEnd', id: p.id, reason: 'expired', x: state.ship.x, y: state.ship.y });
@@ -886,6 +932,198 @@
     var p = state.power, a = state.alien;
     if (!p || p.design !== 'talon' || shot.sentinel || !a) return;
     addCharge(state, powerDef('talon').charge.alienKill, 'alienKill', a.x, a.y);
+  }
+
+  // ── Phantom Shift (Corsair) ────────────────────────────────────────────────
+  // True while the ship is phased (time stopped for everything else).
+  function phased(state) {
+    var p = state.power;
+    return !!(p && p.phantom && p.active > 0);
+  }
+
+  // Picks the targets, the nearest maxTargets rocks and the alien on screen
+  // (by their edge, anywhere in the arena), and lays out the specter's
+  // route round the ship's place (the anchor): the nearest first, then the
+  // rest clockwise by bearing from it (y points down, so clockwise is a
+  // growing angle; at the same bearing, nearer first). Each leg is a
+  // spiral arc, radius and bearing changing together; the legs share the
+  // travel time by their length, so the specter keeps one speed. A last
+  // leg spirals it back to the ship, wherever the ship is by then.
+  // Returns the targets ({ kind, id }) for the event.
+  function startPhantom(state) {
+    var s = state.ship, def = powerDef('corsair'), list = [], i;
+    for (i = 0; i < state.rocks.length; i++) {
+      var r = state.rocks[i];
+      if (r.dead) continue;
+      list.push({ kind: 'rock', ref: r, d: edgeDist(s, r.x, r.y, r.radius * TUNING.rocks.hitScale) });
+    }
+    var a = state.alien;
+    if (a && alienOnScreen(a, a.hitRadius)) list.push({ kind: 'alien', ref: a, d: edgeDist(s, a.x, a.y, a.hitRadius) });
+    list.sort(function (p, q) { return p.d - q.d; });
+    list.length = Math.min(list.length, def.maxTargets);
+    var a0 = 0;
+    list.forEach(function (t) {
+      t.dx = wrapDelta(t.ref.x - s.x, W); t.dy = wrapDelta(t.ref.y - s.y, H);
+      t.r = Math.sqrt(t.dx * t.dx + t.dy * t.dy);
+    });
+    if (list.length) {
+      a0 = Math.atan2(list[0].dy, list[0].dx);
+      list.forEach(function (t, k) {
+        var off = k ? turnAngle(Math.atan2(t.dy, t.dx) - a0) : 0;
+        t.off = off < 0 ? off + Math.PI * 2 : off;
+      });
+      list = [list[0]].concat(list.slice(1).sort(function (p, q) { return p.off - q.off || p.r - q.r; }));
+    }
+    // The legs, in polar terms round the anchor (the last one's end is
+    // the ship, added in phantomAt).
+    var legs = [], prev = { r: 0, th: a0 - 0.7 };
+    list.forEach(function (t, k) {
+      var to = { r: t.r, th: a0 + t.off };
+      legs.push({ r0: prev.r, th0: prev.th, r1: to.r, th1: to.th, target: k });
+      prev = to;
+    });
+    if (list.length) legs.push({ r0: prev.r, th0: prev.th, r1: 0, th1: prev.th + 0.9, target: -1, back: true });
+    var total = 0;
+    legs.forEach(function (L) { L.len = Math.max(1, arcLength(L)); total += L.len; });
+    var t0 = def.depart, span = def.duration - def.depart - def.settle;
+    legs.forEach(function (L) { L.t0 = t0; t0 += span * L.len / total; L.t1 = t0; });
+    state.power.phantom = {
+      t: 0, ax: s.x, ay: s.y, legs: legs,
+      targets: list.map(function (t) { return { kind: t.kind, ref: t.ref, id: t.ref.id, marked: false }; })
+    };
+    return list.map(function (t) { return { kind: t.kind, id: t.ref.id }; });
+  }
+
+  function legPoint(L, u) {
+    var r = L.r0 + (L.r1 - L.r0) * u, th = L.th0 + (L.th1 - L.th0) * u;
+    return { x: Math.cos(th) * r, y: Math.sin(th) * r };
+  }
+  function arcLength(L) {
+    var len = 0, a = legPoint(L, 0);
+    for (var k = 1; k <= 16; k++) {
+      var b = legPoint(L, k / 16);
+      len += Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+      a = b;
+    }
+    return len;
+  }
+
+  // Where the specter is at time t (seconds since the shift began; default
+  // now): { x, y, angle (its heading), out (false while it is with the
+  // ship) }, or null when no shift is running.
+  function phantomAt(state, t) {
+    var c = state.power && state.power.phantom, s = state.ship;
+    if (!c) return null;
+    if (t == null) t = c.t;
+    var sx = wrapDelta(s.x - c.ax, W), sy = wrapDelta(s.y - c.ay, H);
+    function at(tt) {
+      for (var i = 0; i < c.legs.length; i++) {
+        var L = c.legs[i];
+        if (tt > L.t1) continue;
+        if (tt < L.t0) break;
+        var u = (tt - L.t0) / (L.t1 - L.t0), p = legPoint(L, u);
+        if (L.back) { p.x += sx * u; p.y += sy * u; } // home in on the ship
+        return { x: p.x, y: p.y, out: true };
+      }
+      return { x: sx, y: sy, out: false };
+    }
+    var p = at(t), q = at(t + 0.01);
+    var ang = q.x !== p.x || q.y !== p.y ? Math.atan2(q.y - p.y, q.x - p.x) : s.angle;
+    return { x: wrapCoord(c.ax + p.x, W), y: wrapCoord(c.ay + p.y, H), angle: ang, out: p.out };
+  }
+
+  // Marks each target the specter has passed through (it reaches the
+  // target's centre at the end of its leg).
+  function markPhantom(state) {
+    var c = state.power.phantom;
+    for (var i = 0; i < c.legs.length; i++) {
+      var L = c.legs[i];
+      if (L.target < 0 || L.t1 > c.t) continue;
+      var tg = c.targets[L.target];
+      if (tg.marked) continue;
+      tg.marked = true;
+      tg.ref.marked = true;
+      state.events.push({ type: 'phantomMark', kind: tg.kind, id: tg.id, x: tg.ref.x, y: tg.ref.y, n: L.target + 1,
+        of: c.targets.length });
+    }
+  }
+
+  // Time returns: every marked target takes one hit from within (scored as
+  // a shot; the alien is shot down). Fragments it makes are spared. The
+  // ship gets a moment of invulnerability, as it may be inside a rock.
+  function releasePhantom(state) {
+    var p = state.power, c = p.phantom, s = state.ship, def = powerDef('corsair');
+    p.phantom = null;
+    var hits = [];
+    for (var i = 0; i < c.targets.length; i++) {
+      var tg = c.targets[i], o = tg.ref;
+      o.marked = false;
+      if (!tg.marked || o.dead) continue;
+      if (tg.kind === 'alien') {
+        if (state.alien !== o) continue;
+        hits.push({ kind: 'alien', id: o.id, x: o.x, y: o.y, r: o.radius });
+        destroyAlien(state, true);
+        continue;
+      }
+      hits.push({ kind: 'rock', id: o.id, x: o.x, y: o.y, r: o.radius, material: o.material, size: o.size });
+      hitRock(state, o, Math.atan2(wrapDelta(o.y - c.ay, H), wrapDelta(o.x - c.ax, W)), o.x, o.y);
+    }
+    if (s.alive) s.invulnerable = Math.max(s.invulnerable, def.exitGrace);
+    state.events.push({ type: 'phantomBlast', x: s.x, y: s.y, hits: hits });
+  }
+
+  // The power ended some other way: the marks are dropped.
+  function freePhantom(state) {
+    var c = state.power.phantom;
+    state.power.phantom = null;
+    c.targets.forEach(function (tg) { tg.ref.marked = false; });
+  }
+
+  // Corsair: the scavenger. Collecting buoys (more when nearly gone),
+  // shields, halos and energy shards.
+  function powerOnPickup(state, kind, x, y, timer) {
+    var p = state.power;
+    if (!p || p.design !== 'corsair') return;
+    var c = powerDef('corsair').charge;
+    addCharge(state, c[kind], kind, x, y);
+    if (kind === 'buoy' && timer < c.lateTime) addCharge(state, c.buoyLate, 'buoyLate', x, y);
+  }
+
+  // Energy shards (only on the Corsair's runs): a destroyed rock may leave
+  // one, drifting off slowly.
+  function dropShard(state, rock) {
+    var p = state.power;
+    if (!p || p.design !== 'corsair') return;
+    var sd = powerDef('corsair').shards;
+    if (state.rng() >= (sd.chance[rock.size] || 0)) return;
+    var a = state.rng() * Math.PI * 2, sp = sd.speed * (0.4 + 0.6 * state.rng());
+    var o = { id: state.nextId++, x: rock.x, y: rock.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: sd.life };
+    state.shards.push(o);
+    state.events.push({ type: 'shardDrop', id: o.id, x: o.x, y: o.y });
+  }
+  function updateShards(state, dt) {
+    if (!state.shards.length) return;
+    var sd = powerDef('corsair').shards, k = Math.exp(-sd.drag * dt);
+    for (var i = 0; i < state.shards.length; i++) {
+      var o = state.shards[i];
+      o.vx *= k; o.vy *= k;
+      o.x = wrapCoord(o.x + o.vx * dt, W);
+      o.y = wrapCoord(o.y + o.vy * dt, H);
+      o.life -= dt;
+      if (o.life <= 0) o.dead = true;
+    }
+  }
+  function pickUpShards(state) {
+    var s = state.ship;
+    if (!s.alive || !state.shards.length) return;
+    var r = TUNING.ship.hitRadius + powerDef('corsair').shards.pickupRadius;
+    for (var i = 0; i < state.shards.length; i++) {
+      var o = state.shards[i];
+      if (o.dead || wrappedDist2(s.x, s.y, o.x, o.y) > r * r) continue;
+      o.dead = true;
+      state.events.push({ type: 'shardPicked', id: o.id, x: o.x, y: o.y });
+      powerOnPickup(state, 'shard', o.x, o.y);
+    }
   }
 
   // Mantis: brawling up close. Being surrounded (kills and the shield are
@@ -1426,6 +1664,7 @@
       if (b.dead) continue;
       if (wrappedDist2(s.x, s.y, b.x, b.y) <= r * r) {
         b.dead = true;
+        powerOnPickup(state, 'buoy', b.x, b.y, b.timer);
         // Reached before its timer ran out: every buoy pickup scores.
         var pts = TUNING.pickupPoints.timed;
         state.score += pts;
@@ -1461,7 +1700,7 @@
   // Player's nuke: one shot-equivalent hit on every rock present right now.
   // Fragments it creates are not hit. Returns false if it could not fire.
   function useNuke(state) {
-    if (state.phase !== 'playing' || state.nukes <= 0 || !state.ship.alive) return false;
+    if (state.phase !== 'playing' || state.nukes <= 0 || !state.ship.alive || phased(state)) return false;
     state.nukes -= 1;
     var s = state.ship;
     var targets = state.rocks.slice();
@@ -1479,7 +1718,7 @@
   // is down, or a ray is already charging or firing).
   function fireDeathRay(state) {
     var s = state.ship;
-    if (state.phase !== 'playing' || !s.alive || s.deathRays <= 0 || s.ray) return false;
+    if (state.phase !== 'playing' || !s.alive || s.deathRays <= 0 || s.ray || phased(state)) return false;
     s.deathRays -= 1;
     s.ray = { phase: 'charge', t: 0, angle: s.angle, done: {} };
     state.events.push({ type: 'rayCharge', x: s.x, y: s.y, deathRays: s.deathRays });
@@ -1594,7 +1833,7 @@
   // the second from the right. Returns false if none can be launched.
   function launchMissile(state) {
     var s = state.ship, mc = TUNING.missiles;
-    if (state.phase !== 'playing' || !s.alive || s.missiles <= 0) return false;
+    if (state.phase !== 'playing' || !s.alive || s.missiles <= 0 || phased(state)) return false;
     var side = s.missiles >= 2 ? -1 : 1; // -1 = left (port), 1 = right
     s.missiles -= 1;
     var px = Math.cos(s.angle + side * Math.PI / 2), py = Math.sin(s.angle + side * Math.PI / 2);
@@ -2332,6 +2571,7 @@
     var out = { level: -1, gap: Infinity, ttc: Infinity, kind: null };
     if (!s.alive) return out;
     out.level = 0;
+    if (phased(state)) return out; // in another dimension: nothing can touch it
     var ws = worldScale(state); // Chrono Drive slows everything but the ship
     function check(kind, x, y, vx, vy, r) {
       vx *= ws; vy *= ws;
@@ -2421,6 +2661,7 @@
     });
     if (rockUnits) addRepair(state, rockUnits, rock.x, rock.y);
     if (awardPoints) powerOnKill(state, rock);
+    if (awardPoints) dropShard(state, rock);
     var sc = TUNING.shield;
     if (rock.material === sc.dropMaterial && rock.size === sc.dropSize) {
       var sp = { id: state.nextId++, x: rock.x, y: rock.y, kind: pickWeighted(state.rng, sc.kinds) };
@@ -2525,6 +2766,7 @@
       var p = state.shieldPickups[i];
       if (p.dead || wrappedDist2(s.x, s.y, p.x, p.y) > r * r) continue;
       p.dead = true;
+      powerOnPickup(state, p.kind === 'halo' ? 'halo' : 'shield', p.x, p.y);
       // No timer on these: every pickup scores the untimed award.
       var pts = TUNING.pickupPoints.untimed;
       state.score += pts;
@@ -2676,8 +2918,11 @@
     tickPower(state, dt);
     var wdt = dt * worldScale(state);
 
+    // Phantom Shift: time has stopped for everything but the ship.
+    var stopped = phased(state);
+
     // Streak expiry.
-    state.streak.sinceKill += dt;
+    if (!stopped) state.streak.sinceKill += dt;
     if (state.streak.mult > 1 && state.streak.sinceKill > cfg.streak.window) {
       resetStreak(state);
     }
@@ -2711,6 +2956,16 @@
         s.rapidFire = Math.max(0, s.rapidFire - dt);
         if (s.rapidFire === 0) state.events.push({ type: 'rapidFireEnd', reason: 'expired' });
       }
+    }
+
+    // Phased: the ship flies on alone (the specter's route runs in
+    // tickPower). Its guns are off, presses are swallowed, and nothing else
+    // moves, counts down or touches anything until time returns.
+    if (stopped) {
+      if (typeof input.firePresses === 'number') state.firePressesSeen = input.firePresses;
+      state.fireHeld = !!input.fire;
+      state.fireQueued = false;
+      return;
     }
 
     // Firing. The normal gun fires one shot per press of Fire, at most
@@ -2771,6 +3026,7 @@
       r.y = wrapCoord(r.y + r.vy * wdt, H);
       r.rot += r.spin * wdt;
     }
+    updateShards(state, wdt);
 
     // Alien, its bolts and buoys.
     // Alien and bolts on the world's clock (slowed under Chrono Drive).
@@ -2880,9 +3136,11 @@
     // Buoy pickup, then shockwaves.
     pickUpBuoys(state);
     pickUpShields(state);
+    pickUpShards(state);
     updateBlasts(state, dt);
     updateClouds(state, dt);
     state.buoys = state.buoys.filter(function (o) { return !o.dead; });
+    state.shards = state.shards.filter(function (o) { return !o.dead; });
 
     // Cull.
     cullBolts(state);
@@ -2959,6 +3217,8 @@
     rayGeometry: rayGeometry,
     activatePower: activatePower,
     edgeDist: edgeDist,
+    phantomAt: phantomAt,
+    phased: phased,
     powerDef: powerDef,
     worldScale: worldScale,
     detonateBuoy: detonateBuoy,

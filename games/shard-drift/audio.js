@@ -679,6 +679,109 @@ export function createAudio(initiallyMuted) {
     osc(t + 0.3, o, 'sine', 140, 60, 0.1, 0.003, 0.08);
   }
 
+  // ── Phantom Shift (Corsair) ─────────────────────────────────────────────
+  // The stopped-time bed is kept in phantomNodes, to be cut off (mute, a
+  // new run, game over) or faded when time returns.
+  var phantomNodes = [], phantomBus = null;
+  function phantomStop(fade) {
+    var now = ctx ? ctx.currentTime : 0;
+    if (phantomBus && fade) {
+      phantomBus.gain.cancelScheduledValues(now);
+      phantomBus.gain.setValueAtTime(phantomBus.gain.value, now);
+      phantomBus.gain.exponentialRampToValueAtTime(0.0001, now + fade);
+    }
+    phantomNodes.forEach(function (n) { try { n.stop(now + (fade || 0) + 0.02); } catch (e) { /* not started */ } });
+    phantomNodes = [];
+    phantomBus = null;
+  }
+  // Into the parallel dimension: a reversed rush of air sucked in, cut off
+  // by a hollow "whomp" and a sub drop. Then stopped time: a cold chord of
+  // detuned sines (E, B, G, D) breathing slowly, a glassy shimmer high
+  // above it, a thin wind and a slow, deep heartbeat.
+  function phantomStartSound(duration) {
+    var t = ctx.currentTime, end = t + duration + 0.4;
+    hiss(t, master, 'bandpass', 300, 5000, 2.5, 0.22, 0.22, 0.03);
+    osc(t + 0.22, master, 'sine', 110, 32, 0.32, 0.004, 0.45);
+    osc(t + 0.22, master, 'triangle', 420, 90, 0.12, 0.003, 0.18, ['lowpass', 900, 4]);
+    hiss(t + 0.22, master, 'lowpass', 1600, 200, 0.8, 0.14, 0.003, 0.3);
+    var bus = ctx.createGain();
+    bus.gain.setValueAtTime(0.0001, t + 0.2);
+    bus.gain.exponentialRampToValueAtTime(1, t + 0.6);
+    bus.connect(master);
+    phantomBus = bus;
+    [[82.41, 0.05], [123.47, 0.04], [196, 0.025], [293.66, 0.018], [329.63, 0.012]].forEach(function (n, i) {
+      [-1, 1].forEach(function (d) {
+        var o = ctx.createOscillator(), g = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = n[0] * (1 + d * 0.004);
+        g.gain.value = n[1];
+        lfo.frequency.value = 0.35 + i * 0.13; lg.gain.value = n[1] * 0.6;
+        lfo.connect(lg); lg.connect(g.gain);
+        o.connect(g); g.connect(bus);
+        o.start(t + 0.2); lfo.start(t + 0.2); o.stop(end); lfo.stop(end);
+        phantomNodes.push(o, lfo);
+      });
+    });
+    // Shimmer: high sines, randomly re-pitched across the pentatonic.
+    var sh = ctx.createOscillator(), sg = ctx.createGain();
+    sh.type = 'sine'; sg.gain.value = 0.012;
+    var notes = [1318.5, 1567.98, 1975.53, 2349.32, 2637.02];
+    for (var k = 0; t + 0.25 + k * 0.12 < end; k++) sh.frequency.setValueAtTime(notes[(k * 3 + (k >> 2)) % notes.length], t + 0.25 + k * 0.12);
+    sh.connect(sg); sg.connect(bus); sh.start(t + 0.25); sh.stop(end); phantomNodes.push(sh);
+    // Wind.
+    var w = ctx.createBufferSource(), wf = ctx.createBiquadFilter(), wg = ctx.createGain();
+    w.buffer = noiseBuf; w.loop = true;
+    wf.type = 'bandpass'; wf.Q.value = 6; wf.frequency.setValueAtTime(700, t);
+    wf.frequency.linearRampToValueAtTime(1400, t + duration * 0.5);
+    wf.frequency.linearRampToValueAtTime(500, end);
+    wg.gain.value = 0.05;
+    w.connect(wf); wf.connect(wg); wg.connect(bus);
+    w.start(t + 0.2); w.stop(end); phantomNodes.push(w);
+    // Heartbeat: lub-dub every 0.75 s.
+    for (var b = t + 0.5; b < t + duration - 0.2; b += 0.75) {
+      osc(b, bus, 'sine', 62, 40, 0.16, 0.006, 0.14);
+      osc(b + 0.16, bus, 'sine', 55, 36, 0.1, 0.006, 0.12);
+    }
+  }
+  // The specter passes through a target and marks it: a fast airy whoosh
+  // and a crystal "ting" that climbs the scale with each mark.
+  function phantomMarkSound(n, pan) {
+    var t = ctx.currentTime, o = panOut(pan);
+    var scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+    var f = 659.25 * Math.pow(2, scale[(n - 1) % scale.length] / 12);
+    hiss(t, o, 'bandpass', 900, 4200, 3, 0.09, 0.03, 0.1);
+    osc(t, o, 'sine', f, f, 0.08, 0.003, 0.5);
+    osc(t, o, 'triangle', f * 2.01, f * 2.01, 0.025, 0.003, 0.25);
+    osc(t + 0.02, o, 'sine', f * 1.5, f * 1.5, 0.02, 0.003, 0.35);
+  }
+  // Time returns: the dimension sucked shut (a falling rush and a tape-
+  // stop drop of the chord), a snap, and the marked targets blowing up
+  // from within, a heavy layered boom per target (up to six), each a few
+  // milliseconds apart.
+  function phantomBlastSound(hits) {
+    var t = ctx.currentTime;
+    phantomStop(0.15);
+    hiss(t, master, 'bandpass', 5000, 250, 2, 0.16, 0.005, 0.16);
+    osc(t, master, 'sawtooth', 330, 40, 0.05, 0.005, 0.16, ['lowpass', 1200, 1]);
+    var t1 = t + 0.16;
+    hiss(t1, master, 'highpass', 3500, 3500, 0.7, 0.3, 0.001, 0.03);
+    osc(t1, master, 'sine', 140, 30, 0.42, 0.003, 0.5);
+    if (!hits) return;
+    rumble(t1, 900, 60, 0.3 + 0.05 * Math.min(hits, 6), 0.01, 1.3, 0.3);
+    for (var i = 0; i < Math.min(hits, 6); i++) {
+      var tb = t1 + 0.01 + i * 0.035 + Math.random() * 0.02, pan = (Math.random() * 2 - 1) * 0.7, o = panOut(pan);
+      hiss(tb, o, 'bandpass', 2200, 300, 1.2, 0.22, 0.002, 0.25);
+      osc(tb, o, 'sine', 95 + Math.random() * 30, 34, 0.18, 0.003, 0.35);
+      osc(tb, o, 'triangle', 1400, 700, 0.03, 0.002, 0.15);
+    }
+  }
+  // An energy shard collected: a quick bright double blip.
+  function shardSound(pan) {
+    var t = ctx.currentTime, o = panOut(pan);
+    o.gain.value = 2;
+    osc(t, o, 'sine', 1568, 1568, 0.05, 0.003, 0.07);
+    osc(t + 0.05, o, 'sine', 2349, 2349, 0.045, 0.003, 0.12);
+  }
+
   function powerReadySound(name) {
     var t = ctx.currentTime;
     [659.25, 987.77, 1318.5, 1975.5].forEach(function (f, i) {
@@ -1695,6 +1798,26 @@ export function createAudio(initiallyMuted) {
       if (!live()) return;
       sentinelShotSound(pan || 0);
     },
+    // Phantom Shift: into stopped time, each mark (n: its place in the
+    // route), the return with its detonations (hits: how many), a cut-off.
+    phantomStart: function (duration) {
+      phantomStop();
+      if (!live()) return;
+      phantomStartSound(duration);
+    },
+    phantomMark: function (n, pan) {
+      if (!live()) return;
+      phantomMarkSound(n || 1, pan || 0);
+    },
+    phantomBlast: function (hits) {
+      if (!live()) { phantomStop(); return; }
+      phantomBlastSound(hits);
+    },
+    phantomStop: function () { phantomStop(); },
+    shard: function (pan) {
+      if (!live()) return;
+      shardSound(pan || 0);
+    },
     sentinelDown: function (pan) {
       if (!live()) return;
       sentinelDownSound(pan || 0);
@@ -1769,7 +1892,7 @@ export function createAudio(initiallyMuted) {
     setMuted: function (m) {
       muted = m;
       if (m) stopSpeech();
-      if (m) { chronoStop(); crushStop(); }
+      if (m) { chronoStop(); crushStop(); phantomStop(); }
       if (out) out.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
     },
     suspend: function () {
@@ -1783,6 +1906,7 @@ export function createAudio(initiallyMuted) {
       if (ctx) {
         try { ctx.close(); } catch (e) { /* already closed */ }
       }
+      phantomNodes = []; phantomBus = null;
       ctx = null; master = null; out = null; clear = null; warp = null; thrustGain = null; alienGain = null; shieldGain = null;
       boomBus = null; softClip = null; brownBuf = null; crackleBuf = null; impactTimes = [];
       music = null;

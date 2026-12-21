@@ -274,6 +274,7 @@ export function createCockpit(opts) {
     if (run && scene.chrono > 0.01) drawChronoView(scene.chrono, run, t, rm, scene.chronoPre || 0);
     if (run && scene.chronoEnter >= 0) drawBlackHoleView(scene.chronoEnter, t, rm);
     if (run && (scene.crush >= 0 || scene.crushWave >= 0)) drawCrushView(scene.crush, scene.crushWave, t, rm);
+    if (run && (scene.phantom > 0.01 || scene.phantomSnap >= 0)) drawPhantomView(run, scene, t, rm);
     if (scene.chronoFlash > 0) tint('rgba(225, 252, 255, ' + ((rm ? 0.3 : 0.85) * scene.chronoFlash * scene.chronoFlash).toFixed(3) + ')');
     if (run && run.ship.alive && run.ship.ray && opts.ray) drawRayView(run, t, rm);
     drawCompass();
@@ -365,6 +366,12 @@ export function createCockpit(opts) {
       var sp = run.shieldPickups[i];
       p = camera.sphere(sp.x, sp.y, bob, T.shield.radius);
       if (p) items.push({ d: p.dist, kind: 'pickup', o: sp, p: p, R: T.shield.radius });
+    }
+    // The Corsair's energy shards.
+    var shards = run.shards || [];
+    for (i = 0; i < shards.length; i++) {
+      p = camera.sphere(shards[i].x, shards[i].y, 0, 6);
+      if (p && !p.inside) items.push({ d: p.dist, kind: 'shard', o: shards[i], p: p, R: 6 });
     }
     // The Talon's sentinels (scene.sentinels: { x, y, s (size), o }).
     var sens = scene.sentinels || [];
@@ -493,6 +500,16 @@ export function createCockpit(opts) {
         break;
       }
       case 'shot': drawShot(it, fade); break;
+      case 'shard': {
+        var sr = Math.max(1.4, p.r);
+        var sg = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, sr * 2.2);
+        sg.addColorStop(0, 'rgba(235, 255, 248, 0.95)');
+        sg.addColorStop(0.35, 'rgba(122, 255, 217, 0.7)');
+        sg.addColorStop(1, 'rgba(122, 255, 217, 0)');
+        g.fillStyle = sg;
+        g.beginPath(); g.arc(p.x, p.y, sr * 2.2, 0, Math.PI * 2); g.fill();
+        break;
+      }
       case 'sentinel': {
         if (p.r < 1.6) {
           g.fillStyle = COLORS.amber;
@@ -1162,6 +1179,51 @@ export function createCockpit(opts) {
         g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
       });
       g.globalCompositeOperation = 'source-over';
+    }
+    g.restore();
+  }
+
+  // Phantom Shift: the view drained to a mint monochrome with scanlines and
+  // a mint frame; marked targets burn from within, the specter streaks
+  // through as a bright glow; a white flash as time returns.
+  function drawPhantomView(run, scene, t, rm) {
+    var a = scene.phantom;
+    g.save();
+    if (a > 0.01) {
+      g.globalCompositeOperation = 'saturation';
+      g.globalAlpha = 0.92 * a;
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, CW, CH);
+      g.globalCompositeOperation = 'color';
+      g.globalAlpha = 0.75 * a;
+      g.fillStyle = '#1fa58a';
+      g.fillRect(0, 0, CW, CH);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = a;
+      g.fillStyle = 'rgba(160, 255, 230, 0.05)';
+      for (var y = rm ? 0 : (t * 25) % 3; y < CH; y += 3) g.fillRect(0, y, CW, 1);
+      edge('rgba(122, 255, 217, ' + (0.6 * a).toFixed(3) + ')', 3);
+      g.globalCompositeOperation = 'lighter';
+      var glow = function (x, y, R, core) {
+        var p = camera.sphere(x, y, 0, R);
+        if (!p || p.inside || camera.fog(p.rho) <= 0.02) return;
+        var r = Math.max(2, p.r * 1.4);
+        var gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+        gr.addColorStop(0, core);
+        gr.addColorStop(0.4, 'rgba(122, 255, 217, ' + (0.55 * a).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(122, 255, 217, 0)');
+        g.fillStyle = gr;
+        g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.fill();
+      };
+      run.rocks.forEach(function (o) { if (o.marked && !o.dead) glow(o.x, o.y, o.radius * 0.7, 'rgba(235, 255, 248, ' + (0.5 * a).toFixed(3) + ')'); });
+      if (run.alien && run.alien.marked) glow(run.alien.x, run.alien.y, run.alien.radius * 0.7, 'rgba(235, 255, 248, 0.5)');
+      if (scene.specter) glow(scene.specter.x, scene.specter.y, 14, 'rgba(255, 255, 255, 0.95)');
+    }
+    if (scene.phantomSnap >= 0 && scene.phantomSnap < 0.4) {
+      var f = 1 - scene.phantomSnap / 0.4;
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      tint('rgba(220, 255, 245, ' + ((rm ? 0.25 : 0.7) * f * f).toFixed(3) + ')');
     }
     g.restore();
   }
