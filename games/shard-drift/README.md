@@ -112,7 +112,7 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 - **Uranium:** hitting a green rock leaves a radioactive cloud for 2 seconds that wrecks whatever drifts into it, you included. Shoot uranium that sits among other rocks, and keep clear of the cloud.
 - **Buoys:** if you can't reach a buoy in time, shoot it from a distance. A buoy is most valuable when it's surrounded by rocks.
 - **Rapid fire:** 10 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
-- **Death ray:** line up first. It charges for a second, during which you can still turn to aim, then locks your heading while it fires. A line of rocks, or an alien behind a rock, is the best use of it.
+- **Death ray:** line up first. It charges for three quarters of a second, during which you can still turn to aim, then locks your heading while it fires. A line of rocks, or an alien behind a rock, is the best use of it.
 - **Homing missiles:** launch one the moment an alien appears. It goes for the alien first and flies over any rocks in the way. With no alien, it takes out the biggest rock nearby, so it's a quick way to break up a crowded screen.
 - **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
@@ -411,7 +411,7 @@ The Hunter doesn't fly past: it hunts you.
 - **Where it comes from:** a death ray buoy, dropped by a destroyed alien (see 2.9).
 - **Pick it up:** each buoy gives **one shot**, and your ship holds up to **two**. With two already aboard, a buoy just scores its 2,000 points. A clunk plays and "DEATH RAY" pops up.
 - **Firing:** press `3` or tap **Ray**. Your ship must be alive, and a ray already charging or firing must finish first.
-  1. **Charge (1 second):** a buzzing sphere of blue electricity swells round your ship, crackling, with arcs striking the hull. You can still turn to aim. For its last fifth it collapses into the centre of the ship with an inward rush.
+  1. **Charge (0.75 seconds):** a buzzing sphere of blue electricity swells round your ship, crackling, with arcs striking the hull. You can still turn to aim. For its last fifth it collapses into the centre of the ship with an inward rush.
   2. **Beam (0.8 seconds):** a bright electric beam fires straight from the nose, with a blue flash over the arena, a hard crack and a deep, menacing drone. **Your ship can't turn while it fires**, so the beam holds its line. You can still thrust and shoot, and the beam moves with you.
 - **Reach:** the beam runs from the nose to the edge of the arena. It **doesn't wrap**, so nothing behind you or past the edge is touched.
 - **What it destroys:** everything it touches while it fires, including things that drift into it:
@@ -1095,7 +1095,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Gravity Crush | kills | +5% within 100 units / +8% within 50; halo kill +5% instead |
 | Gravity Crush | shield / crowd | +15% per absorbed hit / +1%/s with 4+ rocks within 150 |
 | Death ray | per pickup / most held | 1 / 2 |
-| Death ray | charge / beam time | 1 s / 0.8 s |
+| Death ray | charge / beam time | 0.75 s / 0.8 s |
 | Death ray | beam half-width / starts ahead of the ship's centre / hits per rock | 9 / 22 / 2 |
 | Rapid fire | duration / fire-rate multiplier | 10 s / ×5 (30 shots per s) |
 | Blast | radius / growth time | 92 (large rock diameter) / 0.4 s |

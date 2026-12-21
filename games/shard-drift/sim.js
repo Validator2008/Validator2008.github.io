@@ -257,7 +257,7 @@
     deathRay: {
       perPickup: 1,           // ray shots a buoy gives
       max: 2,                 // most ray shots the ship can hold
-      chargeTime: 1.0,        // seconds of charging before it fires
+      chargeTime: 0.75,       // seconds of charging before it fires
       fireTime: 0.8,          // seconds the beam lasts
       halfWidth: 9,           // beam reach either side of its centre line
       noseOffset: 22,         // the beam starts this far ahead of the ship's centre
