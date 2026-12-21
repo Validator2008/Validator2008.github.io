@@ -233,9 +233,9 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   |---|---|
   | **Architect** | a cluster of dark drum modules with broken cyan rings and ember lights, slowly turning |
   | **Hunter** | a black dagger hull with pincer blades, serrated swept wings, red slit eyes and twin exhausts; it always turns to face you |
-  | **Phantom** | a glowing violet dart with a forked tail that wavers like a mirage |
   | **Saboteur** | an orange four-armed cross round a domed hub with red marks and green eyes, slowly spinning |
   | **Scavenger** | a saucer with a glass dome, a green pilot, turning greenish-yellow portholes and two claw arms; dark red while it carries a stolen buoy |
+  | **Specter** | a glowing violet dart with a forked tail that wavers like a mirage |
 
   Its debris, engine trail and far dot in the cockpit take the ship's colours, and the announcement names the type ("Alien Hunter incoming.").
 - **Movement (all but the Hunter, and a Scavenger with a buoy to steal):** it enters from a random edge, away from your ship, and weaves across the arena on a curved path.
@@ -1055,7 +1055,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Repair | lives cap / bonus for a full meter at the cap | 5 / 2,000 (flat) |
 | Streak | window / step / max | 2.0 s / +1 / ×3 |
 | Alien | from wave / first delay / repeat delay | 2 / 6–14 s / 12–24 s |
-| Alien | types | architect, hunter, phantom, saboteur, scavenger (equal weight) |
+| Alien | types | architect, hunter, specter, saboteur, scavenger (equal weight) |
 | Scavenger | speed / flee speed / beam range / pull speed / capture distance | 140 / 150 u/s / 68 / 70 u/s / 18 |
 | Scavenger | time allowed for the beam when judging if loot is reachable in time (`beamTime`); also judged against its own time left | 1.2 s |
 | Scavenger | stolen buoy: minimum time left when dropped / spacing of the two drops | 8 s / 16 either side |

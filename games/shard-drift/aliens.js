@@ -215,8 +215,8 @@ export function paintBolt(g, b, t, rm) {
   g.restore();
 }
 
-// ── Phantom: a glowing violet dart, forked tail, wavering like a mirage ────
-function paintPhantom(g, a, t, rm) {
+// ── Specter: a glowing violet dart, forked tail, wavering like a mirage ────
+function paintSpecter(g, a, t, rm) {
   var shimmer = rm ? 1 : 0.72 + 0.28 * Math.sin(t * 2.3) * Math.sin(t * 5.1 + 1);
   glow(g, 3, 30, '190, 90, 255', 0.38 * shimmer + 0.1);
   g.rotate(a.heading);
@@ -442,7 +442,7 @@ export function paintTractorBeam(g, dx, dy, t, rm) {
 export const ALIEN_LOOKS = {
   architect: { name: 'Architect', body: '#2e4366', light: '#8fe6ff', core: '#ff7a4a', dot: '#6fd3ff', paint: paintArchitect },
   hunter:    { name: 'Hunter',    body: '#1b1b21', light: '#ff5a66', core: '#ff2b3a', dot: '#ff4b5a', paint: paintHunter },
-  phantom:   { name: 'Phantom',   body: '#b57bff', light: '#f1d8ff', core: '#ff9cff', dot: '#c48bff', paint: paintPhantom },
+  specter:   { name: 'Specter',   body: '#b57bff', light: '#f1d8ff', core: '#ff9cff', dot: '#c48bff', paint: paintSpecter },
   saboteur:  { name: 'Saboteur',  body: '#f4a12a', light: '#ffd27a', core: '#50ff6e', dot: '#ffae3a', paint: paintSaboteur },
   scavenger: { name: 'Scavenger', body: '#8a909c', light: '#d6ff4a', core: '#7dff4a', dot: '#d6ff4a', paint: paintScavenger,
                // With a stolen buoy aboard (debris, trail and cockpit dot).

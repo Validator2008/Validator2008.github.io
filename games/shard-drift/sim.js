@@ -138,7 +138,7 @@
       types: {
         architect: {},
         hunter:    { behavior: 'stalk', dwell: 1, maxLifetime: 45 },
-        phantom:   {},
+        specter:   {},
         saboteur:  {},
         scavenger: { behavior: 'scavenge' }
       },
