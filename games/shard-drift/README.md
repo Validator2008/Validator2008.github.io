@@ -1,6 +1,6 @@
 # Shard Drift
 
-A single-player arcade game in the browser. You fly one of four copper-and-gunmetal fighters through an endless mineral belt, breaking up drifting rocks, shooting down alien ships, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
+A single-player arcade game in the browser. You fly one of four copper-and-gunmetal fighters through an endless mineral belt,  breaking up drifting rocks, shooting down alien ships, collecting the buoys they drop to arm nukes or overclock your gun, picking up electric shields and kinetic halos from broken diamonds, and filling a repair meter to earn back lost ships.
 
 - **Live route:** [`/games/shard-drift/`](https://www.ilyasakharov.com/games/shard-drift/), linked from the **Utils** menu on every page of the site.
 - **About page:** [`/games/shard-drift/about/`](https://www.ilyasakharov.com/games/shard-drift/about/), a marketing one-pager for players, linked from the line under the game.
