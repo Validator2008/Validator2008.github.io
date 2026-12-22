@@ -496,6 +496,16 @@
       accumulator: 0,
       phase: 'playing',      // 'playing' | 'over'
       score: 0,
+      // What the score is made of, sent with it to the leaderboard, which
+      // checks the two agree (supabase/leaderboard.sql, run_consistent()).
+      // rocks / diamonds: scored destructions by size (diamonds apart, as
+      // they score 1.5×); aliens: shot down; buoys, pickups: collected
+      // (timed buoys; shield and halo pickups); bonuses: repair bonuses.
+      stats: {
+        rocks: { large: 0, medium: 0, small: 0 },
+        diamonds: { large: 0, medium: 0, small: 0 },
+        aliens: 0, buoys: 0, pickups: 0, bonuses: 0
+      },
       lives: TUNING.lives.start,
       wave: 0,
       ship: null,
@@ -1470,6 +1480,7 @@
     if (!a) return;
     var points = awardPoints ? a.points : 0;
     state.score += points;
+    if (awardPoints) state.stats.aliens += 1;
     state.events.push({ type: 'alienDestroyed', alienType: a.type, x: a.x, y: a.y, vx: a.vx, vy: a.vy, points: points, byShip: !awardPoints,
       cargo: a.cargo ? a.cargo.kind : null });
     if (awardPoints) addRepair(state, TUNING.repair.alienUnits * a.repairScale, a.x, a.y);
@@ -1668,6 +1679,7 @@
         // Reached before its timer ran out: every buoy pickup scores.
         var pts = TUNING.pickupPoints.timed;
         state.score += pts;
+        state.stats.buoys += 1;
         if (b.kind === 'missiles') {
           var mc = TUNING.missiles;
           if (s.missiles >= mc.perPickup) {
@@ -2648,6 +2660,7 @@
       var base = Math.round(def.points * materialDef(rock.material).pointsScale);
       points = base * mult;
       state.score += points;
+      state.stats[rock.material === 'diamond' ? 'diamonds' : 'rocks'][rock.size] += 1;
     }
     var rockUnits = 0;
     if (awardPoints) {
@@ -2770,6 +2783,7 @@
       // No timer on these: every pickup scores the untimed award.
       var pts = TUNING.pickupPoints.untimed;
       state.score += pts;
+      state.stats.pickups += 1;
       if (p.kind === 'halo') {
         var hc = TUNING.halo;
         var left = s.halo ? s.halo.slots.filter(Boolean).length : 0;
@@ -2807,6 +2821,7 @@
         state.events.push({ type: 'lifeGained', x: x, y: y, lives: state.lives });
       } else {
         state.score += rc.capBonus;
+        state.stats.bonuses += 1;
         state.events.push({ type: 'repairBonus', x: x, y: y, points: rc.capBonus });
       }
     }

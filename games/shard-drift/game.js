@@ -820,7 +820,7 @@ export function mount(root) {
     $('[data-text="newbest"]').hidden = !isNewBest || run.score === 0;
     showOverlay('over');
     announce('Run over. Final score ' + run.score + '. Personal best ' + best + '.');
-    board.recordRun(run.score);
+    board.recordRun(run); // its score, and what it's made of (run.stats)
   }
 
   // ── Global leaderboard ─────────────────────────────────────────────────

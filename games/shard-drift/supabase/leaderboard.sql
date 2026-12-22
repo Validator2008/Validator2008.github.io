@@ -41,8 +41,10 @@ create index if not exists global_leaderboard_score_idx
 -- calls start_run(), which records the start time (the server's clock) and
 -- returns a run id: the ticket. submit_score() needs an unused ticket of
 -- that player and refuses a score higher than a run of that length could
--- earn: run_cap_base + run_cap_per_second × seconds since the start. A
--- ticket is good for one score, within run_ticket_hours of its start.
+-- earn: run_cap_base + run_cap_per_second × seconds since the start. It
+-- also checks the score against what it's made of (see "Consistency
+-- checks"). A ticket is good for one score, within run_ticket_hours of its
+-- start.
 --
 -- This stops a score being made up and posted without playing: a cheater
 -- would have to wait out the time a real run takes and stay under the cap.
@@ -51,8 +53,11 @@ create index if not exists global_leaderboard_score_idx
 -- leaderboard_runs (score and length), so the cap can be tuned to real play:
 --   select score, extract(epoch from submitted_at - started_at)::int as secs,
 --          round(score / greatest(extract(epoch from submitted_at - started_at), 1)) as per_sec
---     from public.leaderboard_runs where submitted_at is not null
+--     from public.leaderboard_runs where submitted_at is not null and refused is null
 --    order by per_sec desc limit 20;
+-- And the refused ones (cheating attempts, or a check that's too strict):
+--   select started_at, score, refused, stats from public.leaderboard_runs
+--    where refused is not null order by started_at desc limit 50;
 
 create table if not exists public.leaderboard_runs (
   run_id       uuid primary key default gen_random_uuid(),
@@ -61,6 +66,10 @@ create table if not exists public.leaderboard_runs (
   submitted_at timestamptz,
   score        bigint
 );
+-- Added with the consistency checks: what the score was made of, and why a
+-- run was refused (null for an accepted run).
+alter table public.leaderboard_runs add column if not exists stats jsonb;
+alter table public.leaderboard_runs add column if not exists refused text;
 create index if not exists leaderboard_runs_player_idx
   on public.leaderboard_runs (player_id, started_at desc);
 create index if not exists leaderboard_runs_started_idx
@@ -71,9 +80,10 @@ create index if not exists leaderboard_runs_started_idx
 alter table public.leaderboard_runs enable row level security;
 revoke all on table public.leaderboard_runs from anon, authenticated;
 
--- The most a run of p_seconds can score. Generous on purpose: the best real
--- runs earn a few hundred points a second; the base covers a short, lucky
--- first wave. Tighten from the query above once there's data.
+-- The most a run of p_seconds can score. Generous on purpose: an aim-bot
+-- that can't die makes about 900 points a second in the game's own
+-- simulation, and real players less; the base covers a short, lucky first
+-- wave. Tighten from the query above once there's data.
 create or replace function public.run_cap(p_seconds double precision)
 returns bigint
 language sql
@@ -84,6 +94,100 @@ as $$
 $$;
 
 revoke all on function public.run_cap(double precision) from public, anon, authenticated;
+
+-- ── Consistency checks ────────────────────────────────────────────────────
+-- With its score, the game sends what the score is made of (run.stats in
+-- sim.js), as JSON:
+--   { "wave": 7, "large": 20, "medium": 40, "small": 79,
+--     "diamond_large": 4, "diamond_medium": 8, "diamond_small": 15,
+--     "aliens": 3, "buoys": 2, "pickups": 3, "bonuses": 0 }
+-- wave: the wave reached; large…small: scored rock destructions by size,
+-- diamonds counted apart; aliens: shot down; buoys: collected (2,000 each);
+-- pickups: shields and halos collected (1,000 each); bonuses: repair
+-- bonuses (2,000 each).
+--
+-- run_consistent() returns null when the score and its parts agree with the
+-- game's rules, or the name of the first check that fails:
+--   'stats'    missing, not whole numbers, or negative;
+--   'points'   the score minus the flat awards (aliens, buoys, pickups,
+--              bonuses) must lie between the rocks' base points (every kill
+--              at ×1) and three times that (every kill at the ×3 streak).
+--              Base points: large 30, medium 75, small 150; diamonds 45,
+--              113 and 225;
+--   'rocks'    no more rocks than the waves reached could hold: waves have
+--              4, 5, … up to 9 large rocks, each splitting into 2 medium
+--              and 4 small;
+--   'pickups'  at most one shield or halo per large rock;
+--   'waves'    at least 2 seconds per wave cleared (the pause between waves);
+--   'aliens'   aliens fly from wave 2, at least 6 seconds apart, so at most
+--              seconds / 6 + 1 of them, and no more buoys than that;
+--   'bonuses'  repair bonuses need a full meter at 5 lives: at least 312
+--              repair units each, and kills give at most 9 units a rock
+--              (13.5 for a diamond) and 25 an alien.
+-- Keep this in step with the game's tuning (sim.js TUNING: rocks.sizes,
+-- materials.diamond, waves, alien, pickupPoints, repair, streak).
+create or replace function public.run_consistent(p_score bigint, p_stats jsonb, p_seconds double precision)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  k text;
+  w bigint; l bigint; m bigint; s bigint; dl bigint; dm bigint; ds bigint;
+  a bigint; b bigint; p bigint; r bigint;
+  base bigint; rock bigint; big bigint;
+begin
+  if p_stats is null or jsonb_typeof(p_stats) <> 'object' then
+    return 'stats';
+  end if;
+  foreach k in array array['wave', 'large', 'medium', 'small', 'diamond_large', 'diamond_medium',
+                           'diamond_small', 'aliens', 'buoys', 'pickups', 'bonuses'] loop
+    if jsonb_typeof(p_stats -> k) is distinct from 'number' then
+      return 'stats';
+    end if;
+    if (p_stats ->> k) !~ '^[0-9]{1,9}$' then  -- whole, not negative, sane size
+      return 'stats';
+    end if;
+  end loop;
+  w := (p_stats ->> 'wave')::bigint;
+  l := (p_stats ->> 'large')::bigint;   m := (p_stats ->> 'medium')::bigint;   s := (p_stats ->> 'small')::bigint;
+  dl := (p_stats ->> 'diamond_large')::bigint; dm := (p_stats ->> 'diamond_medium')::bigint; ds := (p_stats ->> 'diamond_small')::bigint;
+  a := (p_stats ->> 'aliens')::bigint;  b := (p_stats ->> 'buoys')::bigint;
+  p := (p_stats ->> 'pickups')::bigint; r := (p_stats ->> 'bonuses')::bigint;
+  if w < 1 then
+    return 'stats';
+  end if;
+
+  rock := p_score - (1000 * a + 2000 * b + 1000 * p + 2000 * r);
+  base := 30 * l + 75 * m + 150 * s + 45 * dl + 113 * dm + 225 * ds;
+  if rock < base or rock > 3 * base then
+    return 'points';
+  end if;
+
+  -- Large rocks in waves 1..w: 4, 5, 6, 7, 8, then 9 a wave.
+  big := case when w <= 6 then 3 * w + w * (w + 1) / 2 else 39 + 9 * (w - 6) end;
+  if l + dl > big or m + dm > 2 * big or s + ds > 4 * big then
+    return 'rocks';
+  end if;
+  if p > big then
+    return 'pickups';
+  end if;
+  if p_seconds < 2 * (w - 1) then
+    return 'waves';
+  end if;
+  if a > (case when w >= 2 then floor(p_seconds / 6) + 1 else 0 end)
+     or b > (case when w >= 2 then floor(p_seconds / 6) + 1 else 0 end) then
+    return 'aliens';
+  end if;
+  if r * 312 > 3 * (3 * l + 2 * m + s) + 4.5 * (3 * dl + 2 * dm + ds) + 25 * a then
+    return 'bonuses';
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function public.run_consistent(bigint, jsonb, double precision) from public, anon, authenticated;
 
 -- Starts a run: returns its ticket. At most 60 tickets per player an hour.
 create or replace function public.start_run(p_player_id uuid)
@@ -117,12 +221,18 @@ $$;
 revoke all on function public.start_run(uuid) from public;
 grant execute on function public.start_run(uuid) to anon, authenticated;
 
--- Records one finished run. Returns the player's pilot name, best score and
--- current place on the board (1 = top). Errors: 'invalid score', 'invalid
--- run' (unknown ticket, another player's, or already used), 'run expired'
--- (older than 6 hours) and 'score not plausible' (over the cap).
+-- Records one finished run, with what its score is made of (p_stats, see
+-- run_consistent). Returns the player's pilot name, best score and current
+-- place on the board (1 = top).
+-- Errors: 'invalid score', 'invalid run' (unknown ticket, another player's,
+-- or already used) and 'run expired' (older than 6 hours).
+-- A run that is over the cap or fails a consistency check returns no row:
+-- its ticket is spent and the reason kept in leaderboard_runs.refused
+-- ('cap', or the name of the failed check), so it can be reviewed and the
+-- same ticket can't be used to probe the limits.
 drop function if exists public.submit_score(uuid, bigint);
-create or replace function public.submit_score(p_player_id uuid, p_run_id uuid, p_score bigint)
+drop function if exists public.submit_score(uuid, uuid, bigint);
+create or replace function public.submit_score(p_player_id uuid, p_run_id uuid, p_score bigint, p_stats jsonb)
 returns table (pilot text, best bigint, place bigint)
 language plpgsql
 security definer
@@ -140,6 +250,7 @@ declare
   new_name text;
   v_started timestamptz;
   v_secs double precision;
+  v_refused text;
 begin
   if p_player_id is null or p_run_id is null or p_score is null
      or p_score < 0 or p_score > 100000000 then
@@ -159,13 +270,15 @@ begin
   if v_secs > 6 * 3600 then  -- run_ticket_hours
     raise exception 'run expired' using errcode = '22023';
   end if;
-  if p_score > public.run_cap(v_secs) then
-    raise exception 'score not plausible' using errcode = '22023';
-  end if;
+  v_refused := case when p_score > public.run_cap(v_secs) then 'cap'
+                    else public.run_consistent(p_score, p_stats, v_secs) end;
 
   update public.leaderboard_runs r
-     set submitted_at = now(), score = p_score
+     set submitted_at = now(), score = p_score, stats = p_stats, refused = v_refused
    where r.run_id = p_run_id;
+  if v_refused is not null then
+    return;  -- refused: no row
+  end if;
 
   new_name := adjectives[1 + floor(random() * array_length(adjectives, 1))::int]
     || ' ' || nouns[1 + floor(random() * array_length(nouns, 1))::int]
@@ -189,8 +302,8 @@ begin
 end;
 $$;
 
-revoke all on function public.submit_score(uuid, uuid, bigint) from public;
-grant execute on function public.submit_score(uuid, uuid, bigint) to anon, authenticated;
+revoke all on function public.submit_score(uuid, uuid, bigint, jsonb) from public;
+grant execute on function public.submit_score(uuid, uuid, bigint, jsonb) to anon, authenticated;
 
 -- Let the REST API see the new and changed functions straight away.
 notify pgrst, 'reload schema';

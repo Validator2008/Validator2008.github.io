@@ -6,9 +6,10 @@
  * may do is fixed on the server (see supabase/leaderboard.sql):
  *   - read display_name, score and updated_at;
  *   - call start_run(player_id) when a run starts, for its ticket;
- *   - call submit_score(player_id, run_id, score) when it ends: the server
- *     refuses a used or unknown ticket, and a score too high for the time
- *     since the ticket was issued;
+ *   - call submit_score(player_id, run_id, score, stats) when it ends: the
+ *     server refuses a used or unknown ticket, a score too high for the
+ *     time since the ticket was issued, and one that doesn't match what
+ *     it's made of (stats, see runStats());
  *   - call set_pilot_name(player_id, name) to rename its own row.
  *
  * Every call has a timeout and rejects on any failure, so the game can carry
@@ -84,19 +85,38 @@
     });
   }
 
-  // Records a finished run with its ticket. Resolves to { name, best,
-  // place }. Rejects with err.retry true when it's worth sending again
-  // later (network down, server error), false when the server refused it
-  // (ticket used, expired or unknown, or a score over the cap).
-  function submit(playerId, runId, score) {
+  // What a run's score is made of, in the form the server checks
+  // (run_consistent in supabase/leaderboard.sql). run: the sim's run state.
+  function runStats(run) {
+    var st = run.stats, n = function (x) { return Math.max(0, Math.floor(x) || 0); };
+    return {
+      wave: n(run.wave),
+      large: n(st.rocks.large), medium: n(st.rocks.medium), small: n(st.rocks.small),
+      diamond_large: n(st.diamonds.large), diamond_medium: n(st.diamonds.medium), diamond_small: n(st.diamonds.small),
+      aliens: n(st.aliens), buoys: n(st.buoys), pickups: n(st.pickups), bonuses: n(st.bonuses)
+    };
+  }
+
+  // Records a finished run with its ticket and stats (runStats()).
+  // Resolves to { name, best, place }. Rejects with err.retry true when
+  // it's worth sending again later (network down, server error), false
+  // when the server refused it (ticket used, expired or unknown, a score
+  // over the cap or one its stats don't add up to: the server then answers
+  // with no row).
+  function submit(playerId, runId, score, stats) {
     return request('/rest/v1/rpc/submit_score', {
       method: 'POST',
-      body: { p_player_id: playerId, p_run_id: runId, p_score: Math.max(0, Math.floor(score) || 0) }
+      body: { p_player_id: playerId, p_run_id: runId, p_score: Math.max(0, Math.floor(score) || 0), p_stats: stats || null }
     }).catch(function (err) {
       err.retry = !err.status || err.status >= 500;
       throw err;
     }).then(function (rows) {
       var r = Array.isArray(rows) ? rows[0] : rows;
+      if (Array.isArray(rows) && !rows.length) {
+        var refused = new Error('score refused');
+        refused.retry = false;
+        throw refused;
+      }
       if (!r || !r.pilot) throw new Error('unexpected response');
       return { name: String(r.pilot), best: Number(r.best) || 0, place: Number(r.place) || 0 };
     });
@@ -160,7 +180,7 @@
   }
 
   return {
-    top: top, startRun: startRun, submit: submit, rename: rename, cleanName: cleanName, nameMax: NAME_MAX,
+    top: top, startRun: startRun, submit: submit, runStats: runStats, rename: rename, cleanName: cleanName, nameMax: NAME_MAX,
     newPlayerId: newPlayerId, isPlayerId: isPlayerId, config: CONFIG
   };
 });

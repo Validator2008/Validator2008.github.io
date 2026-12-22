@@ -42,8 +42,8 @@ export function createLeaderboardUI(root, on, isDestroyed) {
     ticket = Board.startRun(playerId()).catch(function () { return null; });
   }
 
-  // A score that couldn't be sent (offline), with its ticket:
-  // { run, score }. It's sent with the next run. Only the higher of two is
+  // A score that couldn't be sent (offline), with its ticket and stats:
+  // { run, score, stats }. It's sent with the next run. Only the higher of two is
   // kept, since the board only keeps the best. (A bare number left by an
   // older version has no ticket and is dropped.)
   function readPending() {
@@ -51,9 +51,9 @@ export function createLeaderboardUI(root, on, isDestroyed) {
     try { p = JSON.parse(storage.get(STORAGE_KEYS.pending) || 'null'); } catch (e) { p = null; }
     return p && Board.isPlayerId(p.run) && p.score > 0 ? p : null;
   }
-  function keepPending(run, score) {
+  function keepPending(run, score, stats) {
     var p = readPending();
-    if (!p || score >= p.score) storage.set(STORAGE_KEYS.pending, JSON.stringify({ run: run, score: score }));
+    if (!p || score >= p.score) storage.set(STORAGE_KEYS.pending, JSON.stringify({ run: run, score: score, stats: stats }));
   }
   function dropPending(run) {
     var p = readPending();
@@ -66,8 +66,10 @@ export function createLeaderboardUI(root, on, isDestroyed) {
     refused: "The leaderboard didn't accept this score."
   };
 
-  function recordRun(score) {
+  // run: the sim's finished run (its score and what it's made of).
+  function recordRun(run) {
     if (!Board) return;
+    var score = run.score, stats = Board.runStats(run);
     var token = ++boardToken;
     var id = playerId();
     var runTicket = ticket || Promise.resolve(null);
@@ -78,7 +80,7 @@ export function createLeaderboardUI(root, on, isDestroyed) {
     boardList.textContent = '';
     var me = null, why = 'offline';
     // A score that couldn't be sent earlier goes first, with its own ticket.
-    var earlier = pending ? Board.submit(id, pending.run, pending.score).then(function (res) {
+    var earlier = pending ? Board.submit(id, pending.run, pending.score, pending.stats).then(function (res) {
       me = res;
       dropPending(pending.run);
     }, function (err) {
@@ -86,10 +88,10 @@ export function createLeaderboardUI(root, on, isDestroyed) {
     }) : Promise.resolve();
     earlier.then(function () {
       return runTicket;
-    }).then(function (run) {
-      if (!run) { why = 'noticket'; throw new Error('no ticket'); }
-      return Board.submit(id, run, score).catch(function (err) {
-        if (err.retry) keepPending(run, score);
+    }).then(function (runId) {
+      if (!runId) { why = 'noticket'; throw new Error('no ticket'); }
+      return Board.submit(id, runId, score, stats).catch(function (err) {
+        if (err.retry) keepPending(runId, score, stats);
         else why = 'refused';
         throw err;
       });
