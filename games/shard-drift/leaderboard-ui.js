@@ -32,48 +32,95 @@ export function createLeaderboardUI(root, on, isDestroyed) {
     return id;
   }
 
+  // Each run gets a ticket from the server when it starts; its score is
+  // sent with that ticket (the server refuses scores without one, see
+  // supabase/leaderboard.sql). ticket: a promise of the run's id, or of
+  // null if the server couldn't be reached.
+  var ticket = null;
+  function startRun() {
+    if (!Board) return;
+    ticket = Board.startRun(playerId()).catch(function () { return null; });
+  }
+
+  // A score that couldn't be sent (offline), with its ticket:
+  // { run, score }. It's sent with the next run. Only the higher of two is
+  // kept, since the board only keeps the best. (A bare number left by an
+  // older version has no ticket and is dropped.)
+  function readPending() {
+    var p = null;
+    try { p = JSON.parse(storage.get(STORAGE_KEYS.pending) || 'null'); } catch (e) { p = null; }
+    return p && Board.isPlayerId(p.run) && p.score > 0 ? p : null;
+  }
+  function keepPending(run, score) {
+    var p = readPending();
+    if (!p || score >= p.score) storage.set(STORAGE_KEYS.pending, JSON.stringify({ run: run, score: score }));
+  }
+  function dropPending(run) {
+    var p = readPending();
+    if (!p || p.run === run) storage.set(STORAGE_KEYS.pending, '');
+  }
+
+  var NOT_SAVED = {
+    offline: "Your score couldn't be saved right now. It will be sent after your next run.",
+    noticket: "Your score couldn't be saved: the leaderboard couldn't be reached when this run started.",
+    refused: "The leaderboard didn't accept this score."
+  };
+
   function recordRun(score) {
     if (!Board) return;
     var token = ++boardToken;
     var id = playerId();
-    // A run that couldn't be sent earlier (offline) rides along: the board
-    // only keeps the best, so sending the higher of the two is enough.
-    var pending = parseInt(storage.get(STORAGE_KEYS.pending), 10) || 0;
-    var send = Math.max(score, pending);
+    var runTicket = ticket || Promise.resolve(null);
+    ticket = null;
+    var pending = readPending();
     boardEl.hidden = false;
     boardYou.textContent = 'Saving your score…';
     boardList.textContent = '';
-    var me = null;
-    Board.submit(id, send).then(function (res) {
+    var me = null, why = 'offline';
+    // A score that couldn't be sent earlier goes first, with its own ticket.
+    var earlier = pending ? Board.submit(id, pending.run, pending.score).then(function (res) {
       me = res;
-      storage.set(STORAGE_KEYS.pilot, res.name);
-      storage.set(STORAGE_KEYS.pending, 0);
-      if (token === boardToken && !isDestroyed()) renderYou(me);
-    }, function () {
-      storage.set(STORAGE_KEYS.pending, send);
-    }).then(function () {
+      dropPending(pending.run);
+    }, function (err) {
+      if (!err.retry) dropPending(pending.run);
+    }) : Promise.resolve();
+    earlier.then(function () {
+      return runTicket;
+    }).then(function (run) {
+      if (!run) { why = 'noticket'; throw new Error('no ticket'); }
+      return Board.submit(id, run, score).catch(function (err) {
+        if (err.retry) keepPending(run, score);
+        else why = 'refused';
+        throw err;
+      });
+    }).then(function (res) {
+      me = res;
+    }, function () { /* me stays as it was; why says what happened */ }).then(function () {
+      if (me) storage.set(STORAGE_KEYS.pilot, me.name);
+      if (token === boardToken && !isDestroyed()) renderYou(me, why);
       return Board.top(10);
     }).then(function (rows) {
       if (token !== boardToken || isDestroyed()) return;
-      if (!me) renderYou(null);
       fillBoardList(boardList, rows, me ? me.name : storage.get(STORAGE_KEYS.pilot), false);
       loadTitleBoard(rows); // keep the title panel in step
     }, function () {
       if (token !== boardToken || isDestroyed()) return;
       if (me) boardStatus(boardList, 'The leaderboard is unavailable right now.');
-      else boardYou.textContent = 'The leaderboard is unavailable right now. Your score will be sent after your next run.';
+      else boardYou.textContent = why === 'offline'
+        ? 'The leaderboard is unavailable right now. Your score will be sent after your next run.'
+        : NOT_SAVED[why];
     });
   }
 
   // "You fly as <name> · best · #place", with Edit name. me is the result of
-  // the run's submit, or null if it couldn't be saved.
+  // the run's submit, or null if it couldn't be saved (why: a NOT_SAVED key).
   var current = null;
-  function renderYou(me) {
+  function renderYou(me, why) {
     current = me;
     boardYou.setAttribute('aria-live', 'polite');
     boardYou.textContent = '';
     if (!me) {
-      boardYou.textContent = "Your score couldn't be saved right now. It will be sent after your next run.";
+      boardYou.textContent = NOT_SAVED[why] || NOT_SAVED.offline;
       return;
     }
     boardYou.appendChild(document.createTextNode('You fly as '));
@@ -303,5 +350,5 @@ export function createLeaderboardUI(root, on, isDestroyed) {
   });
   loadTitleBoard();
 
-  return { recordRun: recordRun, open: openLeaderboard, close: closeLeaderboard };
+  return { startRun: startRun, recordRun: recordRun, open: openLeaderboard, close: closeLeaderboard };
 }

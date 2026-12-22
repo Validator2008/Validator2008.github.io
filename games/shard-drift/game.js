@@ -692,6 +692,7 @@ export function mount(root) {
     audio.ensure(); // inside the click gesture
     audio.musicStop(0.8); // title music fades out as the run begins
     run = Sim.createRun({ ship: shipId });
+    board.startRun(); // the leaderboard's ticket for this run (leaderboard-ui.js)
     audio.chronoStop();
     audio.crushStop();
     chrono.amt = 0; chrono.ghosts.length = 0; chrono.rings.length = 0; chrono.pre = 0; chrono.burst = null; chrono.enter = null;

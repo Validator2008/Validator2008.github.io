@@ -14,8 +14,9 @@
 --   * player_id is never readable. It is a random UUID kept in the player's
 --     browser and acts as the secret that identifies their row.
 --   * Nobody can insert, update or delete rows directly. Scores go through
---     submit_score(), which validates them, keeps each player's best and
---     picks a random pilot name on the server. Players can then rename
+--     submit_score(), which needs a ticket from start_run() (see "Run
+--     tickets"), validates the score, keeps each player's best and picks a
+--     random pilot name on the server. Players can then rename
 --     themselves only through set_pilot_name(), which allows letters, digits
 --     and single spaces.
 
@@ -35,9 +36,93 @@ grant select (display_name, score, updated_at)
 create index if not exists global_leaderboard_score_idx
   on public.global_leaderboard (score desc, updated_at asc);
 
+-- ── Run tickets ───────────────────────────────────────────────────────────
+-- A score can only be sent for a run the server saw start. Pressing Play
+-- calls start_run(), which records the start time (the server's clock) and
+-- returns a run id: the ticket. submit_score() needs an unused ticket of
+-- that player and refuses a score higher than a run of that length could
+-- earn: run_cap_base + run_cap_per_second × seconds since the start. A
+-- ticket is good for one score, within run_ticket_hours of its start.
+--
+-- This stops a score being made up and posted without playing: a cheater
+-- would have to wait out the time a real run takes and stay under the cap.
+--
+-- The cap's numbers live in run_cap(). Accepted runs stay in
+-- leaderboard_runs (score and length), so the cap can be tuned to real play:
+--   select score, extract(epoch from submitted_at - started_at)::int as secs,
+--          round(score / greatest(extract(epoch from submitted_at - started_at), 1)) as per_sec
+--     from public.leaderboard_runs where submitted_at is not null
+--    order by per_sec desc limit 20;
+
+create table if not exists public.leaderboard_runs (
+  run_id       uuid primary key default gen_random_uuid(),
+  player_id    uuid not null,
+  started_at   timestamptz not null default now(),
+  submitted_at timestamptz,
+  score        bigint
+);
+create index if not exists leaderboard_runs_player_idx
+  on public.leaderboard_runs (player_id, started_at desc);
+create index if not exists leaderboard_runs_started_idx
+  on public.leaderboard_runs (started_at);
+
+-- No policies: nobody reads or writes the tickets directly, only through
+-- the functions below.
+alter table public.leaderboard_runs enable row level security;
+revoke all on table public.leaderboard_runs from anon, authenticated;
+
+-- The most a run of p_seconds can score. Generous on purpose: the best real
+-- runs earn a few hundred points a second; the base covers a short, lucky
+-- first wave. Tighten from the query above once there's data.
+create or replace function public.run_cap(p_seconds double precision)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $$
+  select (25000 + 2000 * greatest(p_seconds, 0))::bigint;  -- run_cap_base, run_cap_per_second
+$$;
+
+revoke all on function public.run_cap(double precision) from public, anon, authenticated;
+
+-- Starts a run: returns its ticket. At most 60 tickets per player an hour.
+create or replace function public.start_run(p_player_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_run uuid;
+begin
+  if p_player_id is null then
+    raise exception 'invalid player' using errcode = '22023';
+  end if;
+  if (select count(*) from public.leaderboard_runs r
+       where r.player_id = p_player_id and r.started_at > now() - interval '1 hour') >= 60 then
+    raise exception 'too many runs' using errcode = '54000';
+  end if;
+
+  -- Housekeeping: unused tickets go after a day, finished runs after 90 days.
+  delete from public.leaderboard_runs r
+   where (r.submitted_at is null and r.started_at < now() - interval '1 day')
+      or r.started_at < now() - interval '90 days';
+
+  insert into public.leaderboard_runs (player_id) values (p_player_id)
+  returning run_id into v_run;
+  return v_run;
+end;
+$$;
+
+revoke all on function public.start_run(uuid) from public;
+grant execute on function public.start_run(uuid) to anon, authenticated;
+
 -- Records one finished run. Returns the player's pilot name, best score and
--- current place on the board (1 = top).
-create or replace function public.submit_score(p_player_id uuid, p_score bigint)
+-- current place on the board (1 = top). Errors: 'invalid score', 'invalid
+-- run' (unknown ticket, another player's, or already used), 'run expired'
+-- (older than 6 hours) and 'score not plausible' (over the cap).
+drop function if exists public.submit_score(uuid, bigint);
+create or replace function public.submit_score(p_player_id uuid, p_run_id uuid, p_score bigint)
 returns table (pilot text, best bigint, place bigint)
 language plpgsql
 security definer
@@ -53,10 +138,34 @@ declare
     'Nomad', 'Orbit', 'Pilot', 'Prospector', 'Ranger', 'Raven', 'Rocket',
     'Salvager', 'Scout', 'Shard', 'Spark', 'Voyager', 'Wrangler'];
   new_name text;
+  v_started timestamptz;
+  v_secs double precision;
 begin
-  if p_player_id is null or p_score is null or p_score < 0 or p_score > 100000000 then
+  if p_player_id is null or p_run_id is null or p_score is null
+     or p_score < 0 or p_score > 100000000 then
     raise exception 'invalid score' using errcode = '22023';
   end if;
+
+  -- The ticket: this player's, not used yet. Locked, so it can't be spent twice.
+  select r.started_at into v_started
+    from public.leaderboard_runs r
+   where r.run_id = p_run_id and r.player_id = p_player_id and r.submitted_at is null
+   for update;
+  if v_started is null then
+    raise exception 'invalid run' using errcode = '22023';
+  end if;
+
+  v_secs := extract(epoch from now() - v_started);
+  if v_secs > 6 * 3600 then  -- run_ticket_hours
+    raise exception 'run expired' using errcode = '22023';
+  end if;
+  if p_score > public.run_cap(v_secs) then
+    raise exception 'score not plausible' using errcode = '22023';
+  end if;
+
+  update public.leaderboard_runs r
+     set submitted_at = now(), score = p_score
+   where r.run_id = p_run_id;
 
   new_name := adjectives[1 + floor(random() * array_length(adjectives, 1))::int]
     || ' ' || nouns[1 + floor(random() * array_length(nouns, 1))::int]
@@ -80,8 +189,11 @@ begin
 end;
 $$;
 
-revoke all on function public.submit_score(uuid, bigint) from public;
-grant execute on function public.submit_score(uuid, bigint) to anon, authenticated;
+revoke all on function public.submit_score(uuid, uuid, bigint) from public;
+grant execute on function public.submit_score(uuid, uuid, bigint) to anon, authenticated;
+
+-- Let the REST API see the new and changed functions straight away.
+notify pgrst, 'reload schema';
 
 -- ── Custom pilot names ────────────────────────────────────────────────────
 -- Players may replace their random pilot name on the Run over screen.

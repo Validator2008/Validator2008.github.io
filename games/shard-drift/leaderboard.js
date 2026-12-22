@@ -5,7 +5,10 @@
  * project's publishable key, which is designed to be public. What that key
  * may do is fixed on the server (see supabase/leaderboard.sql):
  *   - read display_name, score and updated_at;
- *   - call submit_score(player_id, score);
+ *   - call start_run(player_id) when a run starts, for its ticket;
+ *   - call submit_score(player_id, run_id, score) when it ends: the server
+ *     refuses a used or unknown ticket, and a score too high for the time
+ *     since the ticket was issued;
  *   - call set_pilot_name(player_id, name) to rename its own row.
  *
  * Every call has a timeout and rejects on any failure, so the game can carry
@@ -43,7 +46,9 @@
       return res.json().catch(function () { return null; }).then(function (data) {
         if (!res.ok) {
           var msg = data && (data.message || data.error) ? (data.message || data.error) : 'HTTP ' + res.status;
-          throw new Error(msg);
+          var err = new Error(msg);
+          err.status = res.status; // the server answered (unlike a network failure)
+          throw err;
         }
         return data;
       });
@@ -67,11 +72,29 @@
       });
   }
 
-  // Records a finished run. Resolves to { name, best, place }.
-  function submit(playerId, score) {
+  // Starts a run on the server. Resolves to the run's ticket (a UUID), which
+  // its score must be sent with.
+  function startRun(playerId) {
+    return request('/rest/v1/rpc/start_run', {
+      method: 'POST',
+      body: { p_player_id: playerId }
+    }).then(function (id) {
+      if (!isPlayerId(id)) throw new Error('unexpected response');
+      return id;
+    });
+  }
+
+  // Records a finished run with its ticket. Resolves to { name, best,
+  // place }. Rejects with err.retry true when it's worth sending again
+  // later (network down, server error), false when the server refused it
+  // (ticket used, expired or unknown, or a score over the cap).
+  function submit(playerId, runId, score) {
     return request('/rest/v1/rpc/submit_score', {
       method: 'POST',
-      body: { p_player_id: playerId, p_score: Math.max(0, Math.floor(score) || 0) }
+      body: { p_player_id: playerId, p_run_id: runId, p_score: Math.max(0, Math.floor(score) || 0) }
+    }).catch(function (err) {
+      err.retry = !err.status || err.status >= 500;
+      throw err;
     }).then(function (rows) {
       var r = Array.isArray(rows) ? rows[0] : rows;
       if (!r || !r.pilot) throw new Error('unexpected response');
@@ -137,7 +160,7 @@
   }
 
   return {
-    top: top, submit: submit, rename: rename, cleanName: cleanName, nameMax: NAME_MAX,
+    top: top, startRun: startRun, submit: submit, rename: rename, cleanName: cleanName, nameMax: NAME_MAX,
     newPlayerId: newPlayerId, isPlayerId: isPlayerId, config: CONFIG
   };
 });

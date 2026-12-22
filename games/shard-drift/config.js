@@ -75,7 +75,7 @@ export const STORAGE_KEYS = {
   ship: 'shardDrift.ship',          // chosen player ship design (ships.js)
   player: 'shardDrift.playerId',     // random id for the global leaderboard
   pilot: 'shardDrift.pilotName',     // pilot name the leaderboard assigned
-  pending: 'shardDrift.boardPending' // best score not yet sent (offline)
+  pending: 'shardDrift.boardPending' // { run, score } not yet sent (offline)
 };
 
 // ── Rock materials: facet shading, seam and rim colours ──────────────────
