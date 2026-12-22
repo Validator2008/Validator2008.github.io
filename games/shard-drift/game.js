@@ -361,6 +361,12 @@ export function mount(root) {
       if (e.repeat) e.preventDefault();
       return; // otherwise menus keep native button behaviour
     }
+    // ↓ and S do nothing (there's no brake), but players reach for them:
+    // swallow them so the page doesn't scroll mid-run.
+    if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+      e.preventDefault();
+      return;
+    }
     var act = keyAction(e);
     if (!act) return;
     e.preventDefault();

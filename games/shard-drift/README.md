@@ -38,6 +38,8 @@ Break every rock fragment in the wave to move on to the next one. Score as many 
 | Switch all sound off / on | `M` | **Silent** (top-right corner of the arena) |
 | Full view on / off | `F` | **⛶** (top-left corner of the arena) |
 
+There's no brake: to slow down, turn and thrust the other way. `↓` and `S` do nothing in play, and the game swallows them so the page doesn't scroll under you.
+
 - **Keyboard focus:** the game only reads the keyboard while it has focus. Click the arena if you see the "Click the arena to use the keyboard" hint. Outside the game, Space and the arrow keys scroll the page as usual.
 - **Touch:** the touch buttons appear on touch screens. You can hold Left/Right, Thrust and Fire at the same time.
 
