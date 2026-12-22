@@ -31,6 +31,23 @@ export const TEMPLATE =
       '<button type="button" class="sd-btn sd-btn-small sd-ray-btn" data-action="deathray" aria-label="Fire death ray (key 3)" disabled>Ray</button>' +
       '<button type="button" class="sd-btn sd-btn-small sd-pause-btn" data-action="pause" aria-label="Pause">Pause</button>' +
     '</div>' +
+    // A key reminder, shown only when the score bar is the column beside
+    // the arena (index.html); the start screen has the full list.
+    '<div class="sd-keymap" aria-hidden="true">' +
+      '<span class="sd-label">Keys</span>' +
+      '<dl class="sd-keymap-list">' +
+        '<dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Rotate</dd>' +
+        '<dt><kbd>↑</kbd></dt><dd>Thrust</dd>' +
+        '<dt><kbd>Space</kbd></dt><dd>Fire</dd>' +
+        '<dt><kbd>1</kbd></dt><dd>Nuke</dd>' +
+        '<dt><kbd>2</kbd></dt><dd>Missile</dd>' +
+        '<dt><kbd>3</kbd></dt><dd>Death ray</dd>' +
+        '<dt><kbd>Q</kbd></dt><dd>Ship power</dd>' +
+        '<dt><kbd>Esc</kbd></dt><dd>Pause</dd>' +
+        '<dt><kbd>M</kbd></dt><dd>Sound</dd>' +
+        '<dt><kbd>F</kbd></dt><dd>Full view</dd>' +
+      '</dl>' +
+    '</div>' +
   '</div>' +
   '<div class="sd-play">' +
     '<div class="sd-touch sd-touch-left">' +

@@ -281,7 +281,45 @@
         margin: 4px 0 0;
       }
       #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-hud-actions .sd-btn { min-width: 0; padding-left: 6px; padding-right: 6px; }
+      /* The key reminder at the foot of the column. */
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-keymap {
+        display: block;
+        grid-column: 1 / -1;
+        order: 4;
+        margin-top: 2px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
+      }
       main > h1, main > .subtitle, main > .credits { width: min(100%, calc(200px + (100svh - 34px) * 10 / 9)); }
+    }
+    /* Window too short for the reminder under the score column: leave it out. */
+    @media (min-aspect-ratio: 3/2) and (min-width: 1000px) and (max-height: 679px) {
+      #shard-drift:not(.sd-full):not(.sd-touch-mode) .sd-keymap { display: none; }
+    }
+    .sd-keymap { display: none; }
+    .sd-keymap-list {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: baseline;
+      gap: 4px 10px;
+      margin: 6px 0 0;
+      font-size: 0.76rem;
+    }
+    .sd-keymap-list dt { margin: 0; white-space: nowrap; }
+    .sd-keymap-list dd { margin: 0; color: var(--text); opacity: 0.85; }
+    .sd-keymap kbd {
+      display: inline-block;
+      min-width: 1.6em;
+      padding: 0 4px;
+      margin-right: 2px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--card-strong);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      line-height: 1.5;
+      color: var(--accent-2);
+      text-align: center;
     }
     .sd-root :focus-visible {
       outline: 3px solid var(--accent-2);
@@ -1217,23 +1255,23 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-21-ray",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-21-ray",
-    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-21-ray",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-21-ray",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-21-ray",
-    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-21-ray",
-    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-21-ray",
-    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-21-ray",
-    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-21-ray",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-21-ray",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-21-ray",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-21-ray",
-    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-21-ray",
-    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-21-ray",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-21-ray",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-21-ray",
-    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-21-ray"
+    "/games/shard-drift/game.js": "/games/shard-drift/game.js?v=2026-12-22-keys",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-22-keys",
+    "/games/shard-drift/storage.js": "/games/shard-drift/storage.js?v=2026-12-22-keys",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-22-keys",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-22-keys",
+    "/games/shard-drift/template.js": "/games/shard-drift/template.js?v=2026-12-22-keys",
+    "/games/shard-drift/hud.js": "/games/shard-drift/hud.js?v=2026-12-22-keys",
+    "/games/shard-drift/leaderboard-ui.js": "/games/shard-drift/leaderboard-ui.js?v=2026-12-22-keys",
+    "/games/shard-drift/cockpit.js": "/games/shard-drift/cockpit.js?v=2026-12-22-keys",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-22-keys",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-22-keys",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-22-keys",
+    "/games/shard-drift/markdown.js": "/games/shard-drift/markdown.js?v=2026-12-22-keys",
+    "/games/shard-drift/leaderboard.js": "/games/shard-drift/leaderboard.js?v=2026-12-22-keys",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-22-keys",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-22-keys",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-22-keys"
   }
 }
 </script>
