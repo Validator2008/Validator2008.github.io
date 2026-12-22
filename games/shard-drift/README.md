@@ -454,7 +454,7 @@ Each ship design has its own super power. It charges while you play, and once it
 
 - **The meter:** in the score bar, the first word of the power's name over its charge and a cyan bar. In the cockpit view, the same bar sits bottom centre in ten segments with the full name.
 - **Start:** each run starts with the meter **half full (50%)**.
-- **Passive charge:** while your ship flies, it gains **0.5% a second**. On its own that fills the first charge in 100 seconds and every later one in 200 seconds.
+- **Passive charge:** while your ship flies, it gains **0.5% a second** (the Corsair **1% a second**). On its own that fills the first charge in 100 seconds and every later one in 200 seconds (the Corsair: 50 and 100).
 - **Energy shards (every ship):** a rock you destroy for points may leave an **energy shard**: 35% of large rocks, 25% of medium ones and 15% of small ones. It's a small spinning mint crystal that drifts off slowly, blinks once it's about to go, and fades after 7 seconds. Fly into it to collect it: **+3%** charge, with an "ENERGY +3%" popup in your power's colour. Shards score no points. (`power.shards.enabled` switches them off for every ship.)
 - **Your ship's own ways to charge it:** each design charges faster by playing to its style (see each ship below).
 - **Ready:** at 100% a glassy chime plays and a voice announces it ("Sentinels are ready.", "Chrono Drive ready.", "Gravity Crush is ready.", "Phantom Shift is ready."). The name in capitals ("SENTINELS READY" and so on) pops up over your ship, the meter reads **READY** and glows, and the button lights up.
@@ -470,12 +470,12 @@ Each ship design has its own super power. It charges while you play, and once it
 
   | Action | Charge |
   |---|---|
-  | Five gun shots in a row that hit something (a rock, the alien or a buoy) | +6% |
-  | Destroying a rock 260 units or more from your ship (its edge) | +4% |
+  | Five gun shots in a row that hit something (a rock, the alien or a buoy) | +4% |
+  | Destroying a rock 320 units or more from your ship (its edge) | +2% |
   | Shooting down the alien | +10% |
 
-  - **The chain:** each shot counts once, for the first thing it hits (a shot that ricochets doesn't count twice). A shot that flies out its lifetime without hitting anything **resets the chain** to zero. A chip on a tough rock counts as a hit.
-  - **Popups:** each reward shows in amber: "SHARPSHOOTER +6%" over your ship, "LONG SHOT +4%" or "ALIEN DOWN +10%" under the kill's points.
+  - **The chain:** each shot counts once, for the first thing it hits (a shot that ricochets doesn't count twice). A shot that flies out its lifetime without hitting anything **resets the chain** to zero. A chip on a tough rock counts as a hit. **Rapid-fire shots don't count:** they neither add to the chain nor break it.
+  - **Popups:** each reward shows in amber: "SHARPSHOOTER +4%" over your ship, "LONG SHOT +2%" or "ALIEN DOWN +10%" under the kill's points.
 - **What it does:**
   - **Deployment:** the moment you press `Q`, two sentinels launch from your ship and land **64 units to either side of it**, across its heading. They take 0.45 s to land and unfold before the first round.
   - **Autonomous fire:** each sentinel turns its turret (7 rad/s) towards the **target closest to it**: a rock or the alien on screen whose edge is within **520 units**. It **leads** a moving target, so the round meets it where it's going, and fires once it's on aim. Rounds leave every 0.4 s, from its two barrels in turn.
@@ -492,7 +492,7 @@ Each ship design has its own super power. It charges while you play, and once it
 
 *Dimensional stealth · scavenging.* The Corsair slips into a parallel dimension where time stands still, and its specter plants dimensional charges inside everything nearby.
 
-- **Charging it** (on top of the passive 0.5%/s):
+- **Charging it** (on top of its passive 1%/s, twice the other ships'):
 
   | Action | Charge |
   |---|---|
@@ -522,8 +522,8 @@ Each ship design has its own super power. It charges while you play, and once it
 
   | Action | Charge |
   |---|---|
-  | Flying above 80% of top speed | +0.5% a second |
-  | High-speed near miss: a rock, the alien or a bolt passes within 24 units of your hull while you fly at 60% of top speed or faster | +6% |
+  | Flying above 65% of top speed | +0.5% a second |
+  | High-speed near miss: a rock, the alien or a bolt passes within 36 units of your hull while you fly at 60% of top speed or faster | +6% |
   | Extremely close near miss: the same within 8 units | +12% (instead of 6%) |
   | Flying between two rocks: you pass through the gap between two rocks that are close to you and at most 80 units apart (each pair counts once every 2 seconds) | +10% |
   | Destroying a rock while at top speed (92% or more) | +3% |
@@ -547,14 +547,14 @@ Each ship design has its own super power. It charges while you play, and once it
 
   | Action | Charge |
   |---|---|
-  | Destroying a rock within 100 units | +5% |
-  | Destroying a rock within 50 units | +8% (instead of 5%) |
+  | Destroying a rock within 100 units | +3% |
+  | Destroying a rock within 50 units | +6% (instead of 3%) |
   | Your electric shield absorbs a hit (a rock, the alien, a bolt, a blast or a cloud) | +15% |
   | Your kinetic halo destroys a rock | +5% (instead of the distance reward) |
   | Surrounded: 4 or more rocks within 150 units | +1% a second |
 
   - Only a hit that **destroys** a rock counts: chipping a tough one doesn't, and ramming one doesn't either.
-  - **Popups:** each reward shows in magenta: "CLOSE KILL +5%" or "POINT BLANK +8%" or "HALO KILL +5%" under the kill's points, and "SHIELD SOAK +15%" over your ship.
+  - **Popups:** each reward shows in magenta: "CLOSE KILL +3%" or "POINT BLANK +6%" or "HALO KILL +5%" under the kill's points, and "SHIELD SOAK +15%" over your ship.
 - **What it does:**
   - **The pull:** the moment you press `Q`, up to **10 targets** are caught: the nearest rocks and the alien whose edge is within **200 units** of your ship. Over 0.7 s each is dragged onto a ring just outside your hull (its edge 10 units clear of it). Then the targets circle there and travel with you. Anything that enters the reach later in that second (a rock flying in, a fragment breaking off) is caught and pulled in too, faster, so it reaches the ring before the wave, with a lightning strike lashing out to it. At most 10 are held at once; a target destroyed during the pull frees its place. Held targets can't touch your hull, and the proximity alert ignores them.
   - **The shockwave:** **one second** after you pressed `Q`, it goes off. Each caught target takes **one hit**, like a shot, scored as usual. A plain rock breaks, a diamond is chipped and an alien is shot down. The survivors and all the fragments are **flung outwards at 380 units a second** and slow back to their own speed over a couple of seconds. Each target is hit only once, and nothing else in the arena is touched.
@@ -747,7 +747,7 @@ The design rests on a **strict split between rules and presentation**:
 | `rayCharge` / `rayFire` / `rayEnd` | the death ray starts charging (`deathRays` left) / the beam leaves the nose (`x`, `y` to `x1`, `y1`, `angle`) / the beam is over | charging buzz and announcement / beam drone, crack, flash, shake / – |
 | `rayHit` | the beam destroyed something (`target`: `rock`, `alien`, `buoy` or `pickup`; `kind` for loot) | sizzle, blue and white sparks, announcement for destroyed loot |
 | `deathRayLost` | death ray shots removed with the ship (`active` when a charge or beam was cut off) | ray sound stops |
-| `powerGain` | the ship power gains charge from one of the design's actions (`reason`: `chain`, `longKill` or `alienKill` for the Talon; `buoy`, `buoyLate`, `shield` or `halo` for the Corsair; `shard` for any ship; `nearMiss`, `closeMiss`, `thread` or `fastKill` for the Wraith; `nearKill`, `closeKill`, `haloKill` or `shieldAbsorb` for the Mantis; `amount` in %) | popup such as "LONG SHOT +4%" (amber), "NEAR MISS +6%" (cyan) or "POINT BLANK +8%" (magenta) |
+| `powerGain` | the ship power gains charge from one of the design's actions (`reason`: `chain`, `longKill` or `alienKill` for the Talon; `buoy`, `buoyLate`, `shield` or `halo` for the Corsair; `shard` for any ship; `nearMiss`, `closeMiss`, `thread` or `fastKill` for the Wraith; `nearKill`, `closeKill`, `haloKill` or `shieldAbsorb` for the Mantis; `amount` in %) | popup such as "LONG SHOT +2%" (amber), "NEAR MISS +6%" (cyan) or "POINT BLANK +6%" (magenta) |
 | `powerReady` | the meter reaches 100% (`id`, `name`) | chime, spoken "Sentinels are ready.", "Chrono Drive ready." or "Gravity Crush is ready.", popup, HUD flash, announcement |
 | `powerStart` / `powerEnd` | the power is set off (`duration`, `angle`; `targets`: the caught `{ kind, id }` list for Gravity Crush; `sentinels`: the `{ id, x, y, side }` posts for Sentinels) / its effect is over (`reason`: `expired`, `shipLost`, or `spent` when both sentinels are out of rounds) | Sentinels: launch, landing and unfolding / the rest fold away with a wind-down. Chrono Drive: black hole, slow-motion look / wormhole exit and sonic boom (when it expires), or a quick return to normal. Gravity Crush: open core, throb, lightning and warped space / silence (the wave has its own event) |
 | `phantomMark` | Phantom Shift's specter passes through a target (`kind`, `id`, `x`, `y`; `n`: its place on the route, `of`: how many) | rising crystal "ting", mint sparks |
@@ -1116,25 +1116,25 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Missiles | air push distance / time | 76 (two ship lengths) / 0.45 s |
 | Missiles | boost start speed / top speed / acceleration | 140 / 560 / 1,300 per s² |
 | Missiles | turn rate / lifetime / hit radius | 5.5 rad/s (doubled within 160 of the target) / 5 s / 5 |
-| Ship power | start of a run / passive charge | 50% / 0.5% per second while the ship flies |
+| Ship power | start of a run / passive charge | 50% / 0.5% per second while the ship flies (the Corsair 1%: `charge.passiveRate` in a design overrides `power.passiveRate`) |
 | Chrono Drive | duration / world speed | 10 s / 25% |
-| Chrono Drive | fast flight | +0.5%/s above 80% of top speed |
-| Chrono Drive | near miss / extremely close | +6% within a 24-unit gap / +12% within 8, at 60% of top speed or faster; scored once the gap opens past 32 |
+| Chrono Drive | fast flight | +0.5%/s above 65% of top speed |
+| Chrono Drive | near miss / extremely close | +6% within a 36-unit gap / +12% within 8, at 60% of top speed or faster; scored once the gap opens past 44 |
 | Chrono Drive | between two rocks | +10%: rocks within 70 of the hull and at most 80 apart; once per pair every 2 s |
 | Chrono Drive | top-speed kill | +3% at 92% of top speed or faster |
 | Sentinels | duration / count / spread | 8 s (ends early when both are out of rounds) / 2 / 64 units to each side of the ship |
 | Sentinels | rounds / interval / deploy | 10 each / 0.4 s / 0.45 s before the first round |
 | Sentinels | range / turn rate / on-aim tolerance | 520 units (sentinel centre to target edge) / 7 rad/s / 0.06 rad |
-| Sentinels | charge | +6% per 5 gun hits in a row / +4% gun kill 260+ units away / +10% alien shot down |
+| Sentinels | charge | +4% per 5 gun hits in a row (rapid-fire shots left out) / +2% gun kill 320+ units away / +10% alien shot down |
 | Phantom Shift | duration / targets / exit grace | 3 s of stopped time / the 10 nearest (rocks and the alien), nearest first, then clockwise / 0.6 s invulnerable |
 | Phantom Shift | specter timing | sets out at 0.25 s, back 0.3 s before the end, one steady speed |
-| Phantom Shift | charge | buoy +20% (+10% more under 3 s left) / shield +12% / halo +12% |
+| Phantom Shift | charge | passive 1%/s / buoy +20% (+10% more under 3 s left) / shield +12% / halo +12% |
 | Energy shards (`power.shards`) | enabled / charge / drop chance | true (every ship) / +3% / large 35%, medium 25%, small 15% of rocks destroyed for points |
 | Energy shards | life / pickup | 7 s / within 12 of the ship's hit radius |
 | Gravity Crush | compression / reach / targets | 1 s / 200 units (ship centre to target edge) / 10 held at most, nearest first; late arrivals caught too |
 | Gravity Crush | the ring / gathering / swirl | target edge 10 units outside the hull (`ship.radius`) / 0.7 s / 1.2 rad/s |
 | Gravity Crush | fling | 380 u/s outwards, fading back to the rock's own speed at a rate of 1.4 per second |
-| Gravity Crush | kills | +5% within 100 units / +8% within 50; halo kill +5% instead |
+| Gravity Crush | kills | +3% within 100 units / +6% within 50; halo kill +5% instead |
 | Gravity Crush | shield / crowd | +15% per absorbed hit / +1%/s with 4+ rocks within 150 |
 | Death ray | per pickup / most held | 1 / 2 |
 | Death ray | charge / beam time | 0.75 s / 0.8 s |

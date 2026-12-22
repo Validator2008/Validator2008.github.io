@@ -367,14 +367,14 @@
           duration: 10,        // seconds of slowed time
           worldScale: 0.25,
           charge: {
-            fastShare: 0.8,       // flying above this share of ship.maxSpeed…
+            fastShare: 0.65,      // flying above this share of ship.maxSpeed…
             fastRate: 0.5,        // …adds this %/s on top of the passive rate
             nearSpeedShare: 0.6,  // a near miss counts at this share of maxSpeed or faster
-            nearGap: 24,          // a pass with the hulls this close (gap between hit circles)…
+            nearGap: 36,          // a pass with the hulls this close (gap between hit circles)…
             nearMiss: 6,          // …adds this %
             closeGap: 8,          // this close…
             closeMiss: 12,        // …adds this % instead
-            clearGap: 32,         // the pass is over (and scored) once the gap opens past this
+            clearGap: 44,         // the pass is over (and scored) once the gap opens past this
             threadReach: 70,      // rocks within this gap of the ship form a gate…
             threadGap: 80,        // …when their own surfaces are at most this far apart
             thread: 10,           // % for flying through such a gate
@@ -400,9 +400,9 @@
           pushDecay: 1.4,       // …fading (per second) back to their own speed
           charge: {
             nearReach: 100,       // destroying a rock whose edge is this close to the ship's centre…
-            nearKill: 5,          // …adds this %
+            nearKill: 3,          // …adds this %
             closeReach: 50,       // this close…
-            closeKill: 8,         // …adds this % instead
+            closeKill: 6,         // …adds this % instead
             haloKill: 5,          // % when the kinetic halo destroys a rock (instead of the above)
             shieldAbsorb: 15,     // % when the electric shield absorbs a hit
             crowdReach: 150,      // rocks whose edge is this close to the ship's centre…
@@ -431,11 +431,12 @@
           muzzle: 15,           // rounds leave this far out from its centre…
           barrelGap: 3.5,       // …from barrels this far either side of its axis
           charge: {
-            longReach: 260,       // a rock the ship's gun destroys this far from the ship (edge)…
-            longKill: 4,          // …adds this %
+            longReach: 320,       // a rock the ship's gun destroys this far from the ship (edge)…
+            longKill: 2,          // …adds this %
             alienKill: 10,        // % for shooting the alien down with the gun
             chainHits: 5,         // this many gun shots in a row that hit something…
-            chainBonus: 6         // …add this % (a shot that runs out unspent breaks the chain)
+            chainBonus: 4         // …add this % (a shot that runs out unspent breaks the chain;
+                                  // rapid-fire shots neither add to it nor break it)
           }
         },
         // Corsair: Phantom Shift. The ship slips into a parallel dimension:
@@ -456,6 +457,7 @@
           settle: 0.3,          // …and it is back this long before the end
           exitGrace: 0.6,       // invulnerable seconds as the ship returns (it may be inside a rock)
           charge: {
+            passiveRate: 1,       // %/s while the ship flies, instead of power.passiveRate
             buoy: 20,             // % for collecting a buoy (any kind)…
             buoyLate: 10,         // …plus this with under lateTime seconds left on it
             lateTime: 3,
@@ -698,8 +700,9 @@
     var p = state.power, s = state.ship;
     if (!p || !s.alive) return;
     if (p.active > 0) return;
-    addCharge(state, TUNING.power.passiveRate * dt);
     var def = powerDef(p.design);
+    var passive = def && def.charge && def.charge.passiveRate != null ? def.charge.passiveRate : TUNING.power.passiveRate;
+    addCharge(state, passive * dt);
     if (p.design === 'wraith') chargeWraith(state, def.charge, dt);
     if (p.design === 'mantis') chargeMantis(state, def.charge, dt);
   }
@@ -956,10 +959,12 @@
 
   // Talon: marksmanship. A gun shot that hits something (the first thing
   // it hits) adds to the chain; chainHits in a row add chainBonus.
+  // Rapid-fire shots are left out: they neither add to it nor break it.
   function powerOnShot(state, shot) {
     var p = state.power;
     if (!p || p.design !== 'talon' || shot.sentinel || shot.scored) return;
     shot.scored = true;
+    if (shot.rapid) return;
     if (p.active > 0 || !state.ship.alive) return;
     var c = powerDef('talon').charge;
     p.chain += 1;
@@ -972,7 +977,7 @@
   // A gun shot that ran out without hitting anything breaks the chain.
   function powerOnMiss(state, shot) {
     var p = state.power;
-    if (p && p.design === 'talon' && !shot.sentinel && !shot.scored) p.chain = 0;
+    if (p && p.design === 'talon' && !shot.sentinel && !shot.scored && !shot.rapid) p.chain = 0;
   }
 
   // The gun shot the alien down (before it is removed).

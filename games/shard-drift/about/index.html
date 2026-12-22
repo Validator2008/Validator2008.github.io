@@ -272,10 +272,10 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-22-mines2",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-22-mines2",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-22-mines2",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-22-mines2"
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-22-charge4",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-22-charge4",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-22-charge4",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-22-charge4"
   }
 }
 </script>
@@ -448,7 +448,7 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
     { id: 'corsair', name: 'Corsair', role: 'Stealth raider', power: 'Phantom Shift', c: 'var(--corsair)', img: '/games/shard-drift/about/power-corsair.jpg',
       alt: 'The Corsair in a frozen, mint-tinted arena while its glowing specter sweeps between rocks, each marked with a burning sigil',
       text: 'Slips into a parallel dimension where time stands still. Your specter spirals through up to ten targets and plants a charge inside each one. When time snaps back, they all blow up from within.',
-      charge: 'Charges on <b>scavenging</b>: buoys (more for last-second grabs), shields and halos.' }
+      charge: 'Charges on <b>scavenging</b>: buoys (more for last-second grabs), shields and halos, and on its own twice as fast as the rest.' }
   ];
   document.getElementById('fleet').innerHTML = ships.map(s => `
     <article class="ship" style="--c:${s.c}">
