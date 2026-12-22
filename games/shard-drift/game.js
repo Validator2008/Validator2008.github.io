@@ -108,7 +108,8 @@ export function mount(root) {
   var lockFx = [];           // crosshair "lock-on" zoom per missile
   var missileTrailCarry = {};
   var lastAcid = -1e9;        // performance.now() of the last cloud hiss
-  var blastFx = [];          // buoy blasts drawn as fireballs (nuke.js); each has .st, this frame's state
+  var blastFx = [];          // buoy and mine blasts drawn as fireballs (nuke.js); each has .st (this frame's state), .radius, .grow
+  var shockRings = [];       // mine explosions' shock rings and flashes: { x, y, t, life, R, big }
   var nukeFx = null;
   var exhaustCarry = 0;
   // Chrono Drive's look: amt eases 0–1 with the effect (desaturation, star
@@ -705,6 +706,7 @@ export function mount(root) {
     rockShapes.clear();
     rockFlash.clear();
     blastFx.length = 0;
+    shockRings.length = 0;
     missileBooms.length = 0;
     lockFx.length = 0;
     missileTrailCarry = {};
@@ -1107,10 +1109,7 @@ export function mount(root) {
           audio.blast();
           addShake(FX.shake.ship * 0.7);
           burst(e.x, e.y, 0, 0, FX.debris.alien, 'alien');
-          var bf = createBlastFire(e.x, e.y);
-          bf.fireColor = fireColor;
-          bf.st = blastFireState(bf, T.buoy.blastRadius, T.buoy.blastDuration, reducedMotion);
-          blastFx.push(bf);
+          addBlastFire(e.x, e.y, T.buoy.blastRadius, T.buoy.blastDuration);
           break;
         case 'nuke':
           audio.nuke();
@@ -1159,19 +1158,19 @@ export function mount(root) {
           break;
         case 'mineEnd':
           if (e.reason === 'ship' || e.reason === 'shield' || e.reason === 'grace') {
-            // On the ship: a real blast (the ship's own loss or the shield's
-            // absorb plays on top).
-            audio.blast();
-            addShake(FX.shake.ship * 0.6);
-            sparks(e.x, e.y, 22, '#ffb347');
-            sparks(e.x, e.y, 12, '#ff4040');
+            // On the ship: a full explosion (the ship's own loss or the
+            // shield's absorb plays on top).
+            audio.mineBlast();
+            addShake(FX.shake.ship);
+            mineExplosion(e.x, e.y, true);
             if (e.reason === 'shield') announce('A mine went off on your shield. The shield is gone.');
           } else if (e.reason === 'expired') {
-            sparks(e.x, e.y, 6, '#9aa3ae');
+            sparks(e.x, e.y, 6, '#a27e76');
           } else {
+            // Destroyed at a distance: a small one.
             audio.minePop();
-            sparks(e.x, e.y, 14, '#ffb347');
-            sparks(e.x, e.y, 6, '#ffffff');
+            addShake(FX.shake.rock * 0.5);
+            mineExplosion(e.x, e.y, false);
             if (e.reason === 'halo') announce('Halo destroyed a mine.');
           }
           break;
@@ -1383,6 +1382,76 @@ export function mount(root) {
     }
   }
 
+  // A fireball (nuke.js) whose edge grows to radius over grow seconds, then
+  // cools to smoke.
+  function addBlastFire(x, y, radius, grow) {
+    var bf = createBlastFire(x, y);
+    bf.fireColor = fireColor;
+    bf.radius = radius;
+    bf.grow = grow;
+    bf.st = blastFireState(bf, radius, grow, reducedMotion);
+    blastFx.push(bf);
+    return bf;
+  }
+
+  // Burning embers flung out of an explosion, slowing as they cool.
+  function embers(x, y, count, speed) {
+    var colors = ['#fff4d6', '#ffd27a', '#ff9a3c', '#ff5a2a'];
+    var n = particleBudget(count);
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, sp = speed * (0.35 + Math.random() * 0.65), life = 0.35 + Math.random() * 0.6;
+      addParticle({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: life, max: life,
+        size: 1 + Math.random() * 1.3, shard: false, rot: 0, spin: 0, color: colors[i % colors.length], drag: 2.2 });
+    }
+  }
+
+  // A mine exploding. big: it went off on the ship (a full blast: flash,
+  // shock ring, fireball, hull plates and embers); otherwise it was
+  // destroyed at a distance (the same, much smaller).
+  var MINE_DEBRIS = { body: '#54434a', light: '#ff6946', core: '#ffe5ab' };
+  function mineExplosion(x, y, big) {
+    addBlastFire(x, y, big ? 60 : 24, big ? 0.3 : 0.16);
+    shockRings.push({ x: x, y: y, t: 0, life: big ? 0.5 : 0.3, R: big ? 130 : 48, big: big });
+    burst(x, y, 0, 0, big ? 26 : 10, 'alien', MINE_DEBRIS);
+    embers(x, y, big ? 46 : 16, big ? 420 : 220);
+    sparks(x, y, big ? 14 : 6, '#ffffff');
+  }
+
+  // The shock rings: a thin bright ring racing out and fading, over a brief
+  // white-orange flash at the centre.
+  function drawShockRings() {
+    for (var i = 0; i < shockRings.length; i++) {
+      var r = shockRings[i], u = r.t / r.life;
+      var R = r.R * (1 - Math.pow(1 - u, 2.2));
+      forWrapped(r.x, r.y, r.R + 8, function (x, y) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        if (u < 0.35) {
+          var fa = (1 - u / 0.35) * (reducedMotion ? 0.35 : 0.8), fr = r.R * (r.big ? 0.45 : 0.4);
+          var fl = ctx.createRadialGradient(x, y, 0, x, y, fr);
+          fl.addColorStop(0, 'rgba(255, 250, 235, ' + fa + ')');
+          fl.addColorStop(0.4, 'rgba(255, 190, 110, ' + (fa * 0.6) + ')');
+          fl.addColorStop(1, 'rgba(255, 120, 60, 0)');
+          ctx.fillStyle = fl;
+          ctx.beginPath(); ctx.arc(x, y, fr, 0, Math.PI * 2); ctx.fill();
+        }
+        // The pressure front: a soft band, brightest at its leading edge,
+        // thinning and fading as it spreads.
+        var a = Math.pow(1 - u, 1.4), th = (r.big ? 0.32 : 0.38) * R + 2, out = R + 1.5;
+        if (R > 2 && a > 0.01) {
+          var sg = ctx.createRadialGradient(x, y, Math.max(0, out - th), x, y, out);
+          sg.addColorStop(0, 'rgba(255, 150, 90, 0)');
+          sg.addColorStop(0.7, 'rgba(255, 170, 110, ' + (0.16 * a) + ')');
+          sg.addColorStop(0.93, 'rgba(255, 236, 210, ' + (0.55 * a) + ')');
+          sg.addColorStop(1, 'rgba(255, 236, 210, 0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath(); ctx.arc(x, y, out, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      });
+    }
+  }
+
   function burst(x, y, vx, vy, count, kind, material) {
     var mat = MATERIALS[material] || MATERIALS.stone;
     var n = particleBudget(count);
@@ -1547,7 +1616,11 @@ export function mount(root) {
     }
     for (i = blastFx.length - 1; i >= 0; i--) {
       blastFx[i].t += dt;
-      if (blastFx[i].t > T.buoy.blastDuration + BLAST.cool) blastFx.splice(i, 1);
+      if (blastFx[i].t > blastFx[i].grow + BLAST.cool) blastFx.splice(i, 1);
+    }
+    for (i = shockRings.length - 1; i >= 0; i--) {
+      shockRings[i].t += dt;
+      if (shockRings[i].t > shockRings[i].life) shockRings.splice(i, 1);
     }
     if (nukeFx) {
       nukeFx.t += dt;
@@ -2006,7 +2079,7 @@ export function mount(root) {
     if (!canvas.width) return;
     nukeNow = nukeFx ? nukeState(nukeFx, reducedMotion) : null;
     for (var bi = 0; bi < blastFx.length; bi++) {
-      blastFx[bi].st = blastFireState(blastFx[bi], T.buoy.blastRadius, T.buoy.blastDuration, reducedMotion);
+      blastFx[bi].st = blastFireState(blastFx[bi], blastFx[bi].radius, blastFx[bi].grow, reducedMotion);
     }
     var k = scale * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2076,6 +2149,7 @@ export function mount(root) {
       drawMines();
       drawShards();
       drawBlasts();
+      drawShockRings();
       drawClouds();
       if (run.alien) drawAlien(run.alien);
       drawBolts();
@@ -3759,15 +3833,69 @@ export function mount(root) {
   }
   function drawMines() {
     var list = run.mines || [];
+    var s = run.ship;
     for (var i = 0; i < list.length; i++) {
       var m = list[i];
       forWrapped(m.x, m.y, T.alien.mines.wakeRadius + 2, function (x, y) {
+        // Locked on: the magnet's lightning reaches for the ship.
+        if (s.alive && Sim.mineAwake(m)) {
+          mineLightning(m, x, y, x + Sim.wrapDelta(s.x - m.x, W), y + Sim.wrapDelta(s.y - m.y, H), m.mode === 'pull');
+        }
         ctx.save();
         ctx.translate(x, y);
         paintMineAt(m);
         ctx.restore();
       });
     }
+  }
+
+  // A jagged arc of lightning from a mine (x0, y0) to the ship (x1, y1):
+  // a red-orange glow round a white-hot core, with a fork or two, redrawn
+  // with new kinks every frame. strong: the pull (two strands, bright);
+  // otherwise the moment it wakes (one thin, flickering strand). Under
+  // reduced motion the shape holds still and doesn't flicker.
+  function mineLightning(m, x0, y0, x1, y1, strong) {
+    var dx = x1 - x0, dy = y1 - y0, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 4) return;
+    var rnd = reducedMotion ? Sim.mulberry32(m.id * 7919) : Math.random;
+    var flicker = reducedMotion ? 0.8 : strong ? 0.75 + 0.25 * rnd() : (rnd() < 0.55 ? 0.7 : 0.15);
+    var nx = -dy / d, ny = dx / d, segs = Math.max(4, Math.round(d / 11)), amp = Math.min(11, 3 + d * 0.08);
+    function strand(spread) {
+      var pts = [[x0, y0]];
+      for (var k = 1; k < segs; k++) {
+        var u = k / segs, off = (rnd() * 2 - 1) * amp * spread * Math.sin(Math.PI * u);
+        pts.push([x0 + dx * u + nx * off, y0 + dy * u + ny * off]);
+      }
+      pts.push([x1, y1]);
+      return pts;
+    }
+    function stroke(pts, width, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    var n = strong ? 2 : 1;
+    for (var j = 0; j < n; j++) {
+      var pts = strand(j ? 0.7 : 1);
+      stroke(pts, strong ? 7 : 4, 'rgba(255, 90, 50, ' + (0.22 * flicker) + ')');
+      stroke(pts, strong ? 3 : 2, 'rgba(255, 150, 90, ' + (0.55 * flicker) + ')');
+      stroke(pts, strong ? 1.2 : 0.8, 'rgba(255, 245, 230, ' + (0.95 * flicker) + ')');
+      // A fork off a kink near the middle.
+      if (strong && pts.length > 4) {
+        var f = pts[1 + Math.floor(rnd() * (pts.length - 3))], fl = 8 + rnd() * 10, fa = Math.atan2(dy, dx) + (rnd() < 0.5 ? 0.8 : -0.8);
+        var fork = [f, [f[0] + Math.cos(fa) * fl * 0.5 + nx * 2, f[1] + Math.sin(fa) * fl * 0.5 + ny * 2], [f[0] + Math.cos(fa) * fl, f[1] + Math.sin(fa) * fl]];
+        stroke(fork, 2, 'rgba(255, 150, 90, ' + (0.4 * flicker) + ')');
+        stroke(fork, 0.7, 'rgba(255, 245, 230, ' + (0.8 * flicker) + ')');
+      }
+    }
+    ctx.restore();
   }
 
   function drawBolts() {

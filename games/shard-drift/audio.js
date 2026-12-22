@@ -1907,6 +1907,17 @@ export function createAudio(initiallyMuted) {
       tone(t, 'sawtooth', 300, 1500, 0.05, 0.32);
       tone(t, 'sine', 600, 2400, 0.06, 0.32);
     },
+    // A mine going off on the ship: a hard crack, a deep boom with a
+    // sub-bass punch, and debris rattling away.
+    mineBlast: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'highpass', 1800, 0.7, 0.5, 0.07);
+      var f = noiseBurst(t, 'lowpass', 2600, 0.8, 0.85, 0.9);
+      f.frequency.exponentialRampToValueAtTime(120, t + 0.8);
+      sub(t, 70, 28, 0.65, 0.01, 0.9);
+      noiseBurst(t + 0.12, 'bandpass', 3200, 2, 0.12, 0.35);
+    },
     // A mine destroyed at a distance (shot, ray, blast, halo): a sharp pop.
     minePop: function () {
       if (!live()) return;

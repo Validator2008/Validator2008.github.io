@@ -397,12 +397,12 @@ export function createCockpit(opts) {
       p = camera.sphere(bo.x, bo.y, 0, 8);
       if (p) items.push({ d: p.dist, kind: 'bolt', o: bo, p: p, R: 8 });
     }
-    // The Saboteur's mines (drawn with their horns, so a little wider).
+    // The Saboteur's mines (drawn with their claw plates, so wider than they hit).
     var mines = run.mines || [];
     for (i = 0; i < mines.length; i++) {
       var mn = mines[i];
-      p = camera.sphere(mn.x, mn.y, 0, 11);
-      if (p && !p.inside) items.push({ d: p.dist, kind: 'mine', o: mn, p: p, R: 11 });
+      p = camera.sphere(mn.x, mn.y, 0, 14);
+      if (p && !p.inside) items.push({ d: p.dist, kind: 'mine', o: mn, p: p, R: 14 });
     }
     var clouds = run.clouds || [];
     for (i = 0; i < clouds.length; i++) {

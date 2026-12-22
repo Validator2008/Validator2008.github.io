@@ -223,7 +223,7 @@
         radius: 7,            // drawn size
         hitRadius: 8,         // collision radius (ship, shots, halo, ray, blasts)
         armTime: 1.0,         // seconds after planting before it can wake
-        wakeRadius: 75,       // wakes when the ship comes this close (centre to centre)
+        wakeRadius: 100,      // wakes when the ship comes this close (centre to centre)
         wakeTime: 0.35,       // seconds it blinks red before the pull starts
         pullAccel: 900,       // u/s² towards the ship
         pullSpeed: 520,       // u/s top speed (the ship's top speed is 430)

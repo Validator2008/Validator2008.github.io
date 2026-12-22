@@ -253,8 +253,10 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 The Saboteur flies across like the others, but it leaves **proximity mines** behind.
 
 - **Planting:** on its pass it drops **5 mines** along its path, one every 120 units it travels, and only where it's at least 60 units inside the arena. Each drop makes a dull clunk, and the first is announced. The mines stay after the Saboteur has gone, whether it flew off or was shot down, and they carry over to later waves. They don't hold up the end of a wave.
-- **Asleep:** a mine sits still, **blinking yellow** with a **soft beep once a second**. All mines blink and beep together, so you hear one beep a second however many there are. On each blink a faint dashed circle shows how close you can get. A new mine needs 1 second before it can wake.
-- **Waking:** fly within **75 units** and it wakes with a rising electric whine: its lamp turns **red** and blinks fast, and the beeps get **louder and faster**. A third of a second later its magnet switches on (red rings draw in round it) and it **pulls itself at your ship**, faster than your ship can fly (up to 520 u/s), over the edges if that's shorter.
+- **Look:** a spider-like mine: six angular, dark mauve claw plates with glowing red seams round a domed hub, in a soft red haze, with a lamp at its heart.
+- **Asleep:** a mine sits still, its claws turning slowly, its lamp **blinking yellow** with a **soft beep once a second**. All mines blink and beep together, so you hear one beep a second however many there are. On each blink a faint dashed circle shows how close you can get. A new mine needs 1 second before it can wake.
+- **Waking:** fly within **100 units** and it wakes with a rising electric whine: its lamp turns **red** and blinks fast, its claw plates spin up, and the beeps get **louder and faster**. A flickering thread of lightning reaches out to your ship as it locks on. A third of a second later its magnet switches on: the lightning turns into a bright, forked double arc and the mine **pulls itself at your ship**, faster than your ship can fly (up to 520 u/s), over the edges if that's shorter.
+- **The explosion:** a mine that reaches your ship goes off in a full explosion: a white flash, a shock ring racing out, a fireball that cools to smoke, hull plates and burning embers thrown out, a hard crack and a deep boom, and the screen shakes. A mine destroyed at a distance goes off the same way, much smaller, with a sharp pop.
 - **When it reaches you:**
   - **Electric shield:** the blast is absorbed. You're unharmed, but the shield is gone.
   - **Kinetic halo:** a halo diamond that touches the mine destroys it and is used up. You're unharmed. The diamonds orbit, so a mine can slip between them.
@@ -730,8 +732,8 @@ The design rests on a **strict split between rules and presentation**:
 | `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `ray`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
 | `minePlanted` | a Saboteur drops a mine (`first`: the first of its pass) | clunk, orange sparks, announcement for the first |
 | `mineBeep` | one beat of the mines' shared clock (`loud` while any is awake) | one soft or loud beep for all of them |
-| `mineWake` / `minePull` | a mine wakes (ship within 75) / its magnet switches on | rising whine, red sparks, "Mine activated!" |
-| `mineEnd` | a mine is gone (`reason`: `ship`, `shield`, `grace`, `halo`, `shot`, `ray`, `nuke`, `blast` or `expired`) | blast and shake on the ship, otherwise a pop and sparks |
+| `mineWake` / `minePull` | a mine wakes (ship within 100) / its magnet switches on | rising whine, red sparks, "Mine activated!" (the lightning is drawn from the mine's mode) |
+| `mineEnd` | a mine is gone (`reason`: `ship`, `shield`, `grace`, `halo`, `shot`, `ray`, `nuke`, `blast` or `expired`) | on the ship: a full explosion (`mineExplosion()`: fireball, shock ring and flash, plates, embers), boom and shake; otherwise the same, small, with a pop; `expired` just fizzles |
 | `alienLeaving` | a Hunter starts withdrawing, or a Scavenger gives up with no loot left in reach | announcement |
 | `tractorBeam` / `tractorLost` | a Scavenger starts pulling loot (`buoyId` is its id, `kind`, `source` is `buoy` or `pickup`) / what it pulled is gone | tractor hum and announcement / hum stops |
 | `buoyStolen` | a Scavenger takes loot aboard (`kind`, `source`); a stolen pickup returns with `shieldDrop` (`stolen: true`) when it's shot down | sucking blip, "STOLEN" popup, red sparks, announcement |
@@ -1103,7 +1105,7 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Hunter | charge / first-shot delay / cooldown / shots | 0.35 s / 1.2 s / 1.6 s / 2 |
 | Hunter bolt | speed / radius / life | 210 u/s / 4 / 3 s |
 | Saboteur mines (`alien.mines`) | per pass / first drop / spacing / edge margin | 5 / after 60 u / every 120 u / 60 u inside |
-| Saboteur mines | arming / wake radius / red warning / max live | 1 s / 75 u / 0.35 s / 12 |
+| Saboteur mines | arming / wake radius / red warning / max live | 1 s / 100 u / 0.35 s / 12 |
 | Saboteur mines | pull acceleration / top speed / hit radius | 900 u/s² / 520 u/s / 8 |
 | Saboteur mines | beat asleep / awake / lamp flash | 1 s / 0.2 s / 0.15 s |
 | Buoy | lifetime / warning | 20 s / last 5 s |

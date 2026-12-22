@@ -216,66 +216,71 @@ export function paintBolt(g, b, t, rm) {
 }
 
 // ── The Saboteur's proximity mine ───────────────────────────────────────────
-// A dark gunmetal sphere with six stubby contact horns, an orange band (the
-// Saboteur's colour) and a lamp on top. m: the sim's mine; lit: its lamp is
-// on this instant (the sim's mineLit, on the shared clock); awake: woken
-// (red) rather than asleep (yellow); wake: the wake radius, drawn faintly
-// round a sleeping mine while its lamp flashes; t: seconds; rm: reduced
-// motion (the lamp then glows steadily and nothing spins).
+// A spider-like mine: six angular, dark mauve claw plates with red seams
+// round a domed hub, and a lamp at its heart. Drawn from a 140-unit design
+// (legs reach 51 from the centre), scaled down to MINE_SCALE.
+// m: the sim's mine; lit: its lamp is on this instant (the sim's mineLit,
+// on the shared clock); awake: woken (red) rather than asleep (yellow);
+// wake: the wake radius, drawn as a faint dashed circle round a sleeping
+// mine while its lamp flashes; t: seconds; rm: reduced motion (the lamp
+// then glows steadily and nothing turns).
+var MINE_SCALE = 0.28;                 // legs reach about 14 units
+var MINE_LEG = [[-9, -17], [-16, -32], [-8, -47], [0, -51], [-2, -34], [7, -23], [9, -17]];
+var MINE_SEAM = [[-6, -23], [-10, -32], [-5, -39]];
+function polyPath(g, pts, close) {
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (var i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  if (close) g.closePath();
+}
 export function paintMine(g, m, lit, awake, wake, t, rm) {
-  var lamp = awake ? '255, 50, 50' : '255, 210, 60';
-  var on = rm ? 0.75 : lit ? 1 : 0.18;
+  var on = rm ? 0.75 : lit ? 1 : 0.2;
+  // Lamp colours: [glow rgb, core, centre].
+  var lamp = awake ? ['255, 84, 54', '#ff5436', '#ffe5ab'] : ['255, 205, 60', '#ffc73a', '#fff6cf'];
   g.save();
   // The wake ring: a faint dashed circle on each yellow flash.
   if (!awake && on > 0.5 && wake) {
-    g.strokeStyle = 'rgba(255, 210, 60, ' + (rm ? 0.07 : 0.12) + ')';
+    g.strokeStyle = 'rgba(247, 121, 77, ' + (rm ? 0.12 : 0.22) + ')';
     g.lineWidth = 1;
-    g.setLineDash([4, 6]);
+    g.setLineDash([3, 6]);
     circle(g, 0, 0, wake); g.stroke();
     g.setLineDash([]);
   }
-  // Awake: the magnet's field, red rings drawn in towards the mine.
-  if (awake) {
-    for (var k = 0; k < 3; k++) {
-      var u = rm ? (k + 0.5) / 3 : ((t * 2.4 + k / 3) % 1);
-      g.strokeStyle = 'rgba(255, 70, 70, ' + (0.35 * u) + ')';
-      g.lineWidth = 1.2;
-      circle(g, 0, 0, 9 + (1 - u) * 18); g.stroke();
-    }
-  }
-  // The mine itself, drawn a little larger than its hit radius so it reads
-  // next to the ship.
-  g.scale(1.25, 1.25);
-  // Lamp glow under the body.
-  glow(g, 2, awake ? 20 : 15, lamp, 0.55 * on);
-  g.rotate(rm ? 0 : t * (awake ? 6 : 0.6));
-  // Horns.
-  g.lineCap = 'round';
+  g.scale(MINE_SCALE, MINE_SCALE);
+  // Glow: the design's red haze, brightened by the lamp.
+  var haze = g.createRadialGradient(0, 0, 0, 0, 0, 63);
+  haze.addColorStop(0, 'rgba(255, 97, 59, ' + (0.3 * (0.5 + 0.5 * on)) + ')');
+  haze.addColorStop(1, 'rgba(255, 97, 59, 0)');
+  g.fillStyle = haze;
+  circle(g, 0, 0, 63); g.fill();
+  if (on > 0.5) glow(g, 10, awake ? 70 : 52, lamp[0], 0.45 * on);
+  // Claw plates, turning slowly (fast once awake).
+  g.save();
+  g.rotate(rm ? 0 : t * (awake ? 4 : 0.35) + m.id);
+  g.lineJoin = 'round';
   for (var i = 0; i < 6; i++) {
-    var a = i * TAU / 6, c = Math.cos(a), s = Math.sin(a);
-    g.strokeStyle = '#3a3f48';
-    g.lineWidth = 2.2;
-    g.beginPath(); g.moveTo(c * 5, s * 5); g.lineTo(c * 9.5, s * 9.5); g.stroke();
-    g.fillStyle = '#9aa3ae';
-    circle(g, c * 9.8, s * 9.8, 1.4); g.fill();
+    g.save();
+    g.rotate(i * TAU / 6);
+    g.fillStyle = '#54434a';
+    g.strokeStyle = '#a27e76';
+    g.lineWidth = 1.5;
+    polyPath(g, MINE_LEG, true); g.fill(); g.stroke();
+    g.strokeStyle = awake && on > 0.5 ? '#ffb08a' : '#ff6946';
+    g.lineWidth = 2;
+    polyPath(g, MINE_SEAM, false); g.stroke();
+    g.restore();
   }
-  // Body.
-  var b = g.createRadialGradient(-2.2, -2.4, 0.5, 0, 0, 7);
-  b.addColorStop(0, '#8e96a3');
-  b.addColorStop(0.55, '#454b55');
-  b.addColorStop(1, '#1d2026');
-  g.fillStyle = b;
-  circle(g, 0, 0, 7); g.fill();
-  g.strokeStyle = '#f4a12a';
-  g.lineWidth = 1.3;
-  circle(g, 0, 0, 5.2); g.stroke();
-  // Lamp.
-  g.fillStyle = 'rgba(' + lamp + ', ' + (0.35 + 0.65 * on) + ')';
-  circle(g, 0, 0, 2.4); g.fill();
-  if (on > 0.5) {
-    g.fillStyle = 'rgba(255, 255, 240, ' + (0.9 * on) + ')';
-    circle(g, -0.5, -0.5, 1); g.fill();
-  }
+  g.restore();
+  // Hub and lamp.
+  g.fillStyle = '#392f35'; g.strokeStyle = '#a08075'; g.lineWidth = 2;
+  circle(g, 0, 0, 24); g.fill(); g.stroke();
+  g.fillStyle = '#601f26'; g.strokeStyle = awake ? '#ff643e' : '#e0a040'; g.lineWidth = 2;
+  circle(g, 0, 0, 16); g.fill(); g.stroke();
+  g.globalAlpha = 0.3 + 0.7 * on;
+  g.fillStyle = lamp[1];
+  circle(g, 0, 0, 10); g.fill();
+  g.fillStyle = lamp[2];
+  circle(g, 0, 0, 5); g.fill();
   g.restore();
 }
 
