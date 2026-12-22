@@ -36,8 +36,8 @@ export const TEMPLATE =
     '<div class="sd-keymap" aria-hidden="true">' +
       '<span class="sd-label">Keys</span>' +
       '<dl class="sd-keymap-list">' +
-        '<dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Rotate</dd>' +
-        '<dt><kbd>↑</kbd></dt><dd>Thrust</dd>' +
+        '<dt><kbd>←</kbd><kbd>→</kbd><span class="sd-or">/</span><kbd>A</kbd><kbd>D</kbd></dt><dd>Rotate</dd>' +
+        '<dt><kbd>↑</kbd><span class="sd-or">/</span><kbd>W</kbd></dt><dd>Thrust</dd>' +
         '<dt><kbd>Space</kbd></dt><dd>Fire</dd>' +
         '<dt><kbd>1</kbd></dt><dd>Nuke</dd>' +
         '<dt><kbd>2</kbd></dt><dd>Missile</dd>' +
