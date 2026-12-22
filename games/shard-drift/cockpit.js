@@ -372,7 +372,7 @@ export function createCockpit(opts) {
       p = camera.sphere(sp.x, sp.y, bob, T.shield.radius);
       if (p) items.push({ d: p.dist, kind: 'pickup', o: sp, p: p, R: T.shield.radius });
     }
-    // The Corsair's energy shards.
+    // Energy shards (every ship's runs).
     var shards = run.shards || [];
     for (i = 0; i < shards.length; i++) {
       p = camera.sphere(shards[i].x, shards[i].y, 0, 6);

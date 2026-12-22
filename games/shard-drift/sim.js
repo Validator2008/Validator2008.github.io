@@ -460,20 +460,22 @@
             buoyLate: 10,         // …plus this with under lateTime seconds left on it
             lateTime: 3,
             shield: 12,           // % for collecting an electric shield
-            halo: 12,             // % for collecting a kinetic halo
-            shard: 3              // % for collecting an energy shard (see shards)
-          },
-          // Energy shards: on the Corsair's runs a destroyed rock may leave
-          // one, a small glowing crystal that drifts, slows and fades.
-          shards: {
-            chance: { large: 0.5, medium: 0.35, small: 0.25 },
-            life: 7,              // seconds before it fades away
-            speed: 40,            // u/s it drifts off at, at most…
-            drag: 0.6,            // …slowing at this rate per second
-            radius: 5,
-            pickupRadius: 12      // added to the ship's hit radius
+            halo: 12              // % for collecting a kinetic halo
           }
         }
+      },
+      // Energy shards: a rock destroyed for points may leave one, a small
+      // glowing crystal that drifts, slows and fades. Flying into it charges
+      // the ship's power, whichever ship it is.
+      shards: {
+        enabled: true,        // dropped on every ship's runs (false: none at all)
+        chance: { large: 0.35, medium: 0.25, small: 0.15 },
+        charge: 3,            // % of the power meter per shard collected
+        life: 7,              // seconds before it fades away
+        speed: 40,            // u/s it drifts off at, at most…
+        drag: 0.6,            // …slowing at this rate per second
+        radius: 5,
+        pickupRadius: 12      // added to the ship's hit radius
       }
     },
 
@@ -558,7 +560,7 @@
       buoys: [],
       blasts: [],
       clouds: [],
-      shards: [],             // energy shards (Corsair runs): { id, x, y, vx, vy, life }
+      shards: [],             // energy shards (power.shards): { id, x, y, vx, vy, life }
       nukes: 0,
       shieldPickups: [],
       missiles: [],          // homing missiles in flight
@@ -1126,7 +1128,7 @@
   }
 
   // Corsair: the scavenger. Collecting buoys (more when nearly gone),
-  // shields, halos and energy shards.
+  // shields and halos. (Energy shards charge every ship: pickUpShards.)
   function powerOnPickup(state, kind, x, y, timer) {
     var p = state.power;
     if (!p || p.design !== 'corsair') return;
@@ -1135,12 +1137,11 @@
     if (kind === 'buoy' && timer < c.lateTime) addCharge(state, c.buoyLate, 'buoyLate', x, y);
   }
 
-  // Energy shards (only on the Corsair's runs): a destroyed rock may leave
-  // one, drifting off slowly.
+  // Energy shards (any ship with a power): a destroyed rock may leave one,
+  // drifting off slowly.
   function dropShard(state, rock) {
-    var p = state.power;
-    if (!p || p.design !== 'corsair') return;
-    var sd = powerDef('corsair').shards;
+    var sd = TUNING.power.shards;
+    if (!sd.enabled || !state.power) return;
     if (state.rng() >= (sd.chance[rock.size] || 0)) return;
     var a = state.rng() * Math.PI * 2, sp = sd.speed * (0.4 + 0.6 * state.rng());
     var o = { id: state.nextId++, x: rock.x, y: rock.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: sd.life };
@@ -1149,7 +1150,7 @@
   }
   function updateShards(state, dt) {
     if (!state.shards.length) return;
-    var sd = powerDef('corsair').shards, k = Math.exp(-sd.drag * dt);
+    var sd = TUNING.power.shards, k = Math.exp(-sd.drag * dt);
     for (var i = 0; i < state.shards.length; i++) {
       var o = state.shards[i];
       o.vx *= k; o.vy *= k;
@@ -1162,13 +1163,13 @@
   function pickUpShards(state) {
     var s = state.ship;
     if (!s.alive || !state.shards.length) return;
-    var r = TUNING.ship.hitRadius + powerDef('corsair').shards.pickupRadius;
+    var sd = TUNING.power.shards, r = TUNING.ship.hitRadius + sd.pickupRadius;
     for (var i = 0; i < state.shards.length; i++) {
       var o = state.shards[i];
       if (o.dead || wrappedDist2(s.x, s.y, o.x, o.y) > r * r) continue;
       o.dead = true;
       state.events.push({ type: 'shardPicked', id: o.id, x: o.x, y: o.y });
-      powerOnPickup(state, 'shard', o.x, o.y);
+      addCharge(state, sd.charge, 'shard', o.x, o.y);
     }
   }
 
