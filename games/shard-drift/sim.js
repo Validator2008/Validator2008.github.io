@@ -133,13 +133,15 @@
         // How it moves and fights: 'flyby' weaves across once and leaves;
         // 'stalk' hunts the ship and fires bolts (settings in alien.stalk).
         // 'scavenge' steals buoys (settings in alien.scavenge).
+        // 'sabotage' weaves across like a flyby and plants proximity mines
+        // along its way (settings in alien.mines).
         behavior: 'flyby'
       },
       types: {
         architect: {},
         hunter:    { behavior: 'stalk', dwell: 1, maxLifetime: 45 },
         specter:   {},
-        saboteur:  {},
+        saboteur:  { behavior: 'sabotage' },
         scavenger: { behavior: 'scavenge' }
       },
 
@@ -198,6 +200,38 @@
         loadTime: 0.4,        // seconds the hull takes to turn red
         dropMinTimer: 8,      // a dropped stolen buoy has at least this long left
         dropSpread: 16        // the two dropped buoys sit this far either side
+      },
+
+      // Sabotage behaviour (the Saboteur): its usual weaving pass, planting
+      // proximity mines along the way. The mines stay after it has gone
+      // (flown off or shot down) until they go off or are destroyed.
+      // Asleep, a mine blinks yellow and beeps softly once a second, all
+      // mines together (one beep, however many there are). Within wakeRadius
+      // of the ship it wakes: for wakeTime it blinks red, then its magnet
+      // pulls it at the ship, faster than the ship can fly, beeping louder
+      // and faster. Touching the ship it goes off: an electric shield
+      // absorbs it (and is used up), otherwise the ship is lost (no harm
+      // during the post-respawn grace). A halo diamond that touches a mine
+      // is used up and destroys it. Shots, the death ray, the nuke and buoy
+      // blasts destroy mines (no points); rocks pass over them.
+      mines: {
+        perPass: 5,           // mines a Saboteur plants on one pass
+        firstDrop: 60,        // units it travels inside the arena before the first
+        spacing: 120,         // units it travels between drops
+        edgeMargin: 60,       // drops only this far inside the arena's edges
+        max: 12,              // live at once; past it, the oldest sleeping mine fizzles out
+        radius: 7,            // drawn size
+        hitRadius: 8,         // collision radius (ship, shots, halo, ray, blasts)
+        armTime: 1.0,         // seconds after planting before it can wake
+        wakeRadius: 75,       // wakes when the ship comes this close (centre to centre)
+        wakeTime: 0.35,       // seconds it blinks red before the pull starts
+        pullAccel: 900,       // u/s² towards the ship
+        pullSpeed: 520,       // u/s top speed (the ship's top speed is 430)
+        coastDrag: 2.5,       // per second, slowing it when the ship is gone
+        sleepSpeed: 8,        // u/s: slower than this with no ship, it falls asleep again
+        beepPeriod: 1.0,      // seconds between the sleeping mines' blink and beep
+        alarmPeriod: 0.2,     // seconds between an awake mine's blink and beep
+        blink: 0.15           // seconds a sleeping mine's lamp stays lit on each beat
       }
     },
 
@@ -529,6 +563,8 @@
       shieldPickups: [],
       missiles: [],          // homing missiles in flight
       bolts: [],             // alien bolts in flight
+      mines: [],             // the Saboteur's proximity mines (see alien.mines)
+      mineClock: 0,          // world seconds, shared by every mine's blink and beep
       repair: { value: 0, target: TUNING.repair.firstTarget, earned: 0 },
       gameOverTimer: -1,
       design: opts.ship || null, // the ship design flown (ships.js id)
@@ -1453,6 +1489,11 @@
       a.shotsFired = 0;
       a.boltsOut = 0;
     }
+    if (def.behavior === 'sabotage') {
+      a.minesLeft = ac.mines.perPass;
+      a.travel = 0;           // units flown inside the drop area
+      a.nextDrop = ac.mines.firstDrop;
+    }
     if (def.behavior === 'scavenge') {
       a.mode = 'seek';        // 'seek' | 'beam' | 'flee' | 'flyby'
       a.beamId = null;        // buoy in its tractor beam
@@ -1651,6 +1692,7 @@
       }
       // Alien (counts as shot down) and other buoys (chain reaction).
       if (alienHits(state, bl.x, bl.y, bl.radius)) destroyAlien(state, true);
+      minesInCircle(state, bl.x, bl.y, bl.radius, 'blast');
       for (j = 0; j < state.buoys.length; j++) {
         var ob = state.buoys[j];
         if (ob.dead) continue;
@@ -1717,6 +1759,9 @@
     var s = state.ship;
     var targets = state.rocks.slice();
     state.events.push({ type: 'nuke', x: s.x, y: s.y, rocks: targets.length, nukes: state.nukes });
+    // Every mine goes off harmlessly.
+    for (var mi = 0; mi < state.mines.length; mi++) endMine(state, state.mines[mi], 'nuke');
+    state.mines = state.mines.filter(function (o) { return !o.dead; });
     for (var i = 0; i < targets.length; i++) {
       var rock = targets[i];
       hitRock(state, rock, Math.atan2(wrapDelta(rock.y - s.y, H), wrapDelta(rock.x - s.x, W)), rock.x, rock.y);
@@ -1833,6 +1878,11 @@
     for (i = 0; i < state.bolts.length; i++) {
       var bo = state.bolts[i];
       if (!bo.dead && (hit = rayTouches(g, bo.x, bo.y, TUNING.alien.bolt.radius))) endBolt(state, bo, 'ray');
+    }
+    // Mines.
+    for (i = 0; i < state.mines.length; i++) {
+      var mn = state.mines[i];
+      if (!mn.dead && (hit = rayTouches(g, mn.x, mn.y, TUNING.alien.mines.hitRadius))) endMine(state, mn, 'ray');
     }
     if (ray.t >= dc.fireTime) {
       s.ray = null;
@@ -2010,6 +2060,7 @@
     if (a.held) return; // caught by Gravity Crush: holdCrush moves it
     if (a.behavior === 'stalk') { updateStalker(state, a, dt); return; }
     if (a.behavior === 'scavenge' && updateScavenger(state, a, dt)) return;
+    if (a.behavior === 'sabotage') plantMines(state, a, dt);
     flyAlien(state, a, dt);
   }
 
@@ -2028,6 +2079,168 @@
       state.events.push({ type: 'alienLeft', alienType: a.type });
       state.alien = null;
       scheduleAlien(state);
+    }
+  }
+
+  // ── Saboteur and its mines ───────────────────────────────────────────────
+  function inDropArea(x, y) {
+    var e = TUNING.alien.mines.edgeMargin;
+    return x >= e && x <= W - e && y >= e && y <= H - e;
+  }
+
+  // Counts the Saboteur's travel inside the drop area and plants a mine
+  // every 'spacing' units of it, until its mines are spent.
+  function plantMines(state, a, dt) {
+    var mc = TUNING.alien.mines;
+    if (a.minesLeft <= 0 || !inDropArea(a.x, a.y)) return;
+    a.travel += a.speed * dt;
+    if (a.travel < a.nextDrop) return;
+    a.nextDrop = a.travel + mc.spacing;
+    a.minesLeft -= 1;
+    plantMine(state, a.x, a.y, a.type, a.minesLeft === mc.perPass - 1);
+  }
+
+  // A new mine at x, y (also used by the lab). by: the alien type that
+  // planted it; first: the first of its pass. Returns it.
+  function plantMine(state, x, y, by, first) {
+    var mc = TUNING.alien.mines;
+    var m = { id: state.nextId++, x: wrapCoord(x, W), y: wrapCoord(y, H), vx: 0, vy: 0,
+      mode: 'sleep',          // 'sleep' | 'wake' (blinking red) | 'pull' (flying at the ship)
+      arm: mc.armTime,        // seconds before it can wake
+      t: 0,                   // seconds in its current mode
+      dead: false };
+    state.mines.push(m);
+    state.events.push({ type: 'minePlanted', id: m.id, x: m.x, y: m.y, alienType: by || null, first: !!first });
+    // Too many: the oldest sleeping one fizzles out.
+    var live = state.mines.filter(function (o) { return !o.dead; });
+    if (live.length > mc.max) {
+      for (var i = 0; i < live.length; i++) {
+        if (live[i].mode === 'sleep' && live[i] !== m) { endMine(state, live[i], 'expired'); break; }
+      }
+    }
+    return m;
+  }
+
+  // A mine is gone. reason: 'ship' (cost a life), 'shield' (took the
+  // shield), 'grace' (went off on a ship in its respawn grace), 'halo',
+  // 'shot', 'ray', 'nuke', 'blast' or 'expired' (fizzled out, too many).
+  function endMine(state, m, reason) {
+    if (m.dead) return;
+    m.dead = true;
+    state.events.push({ type: 'mineEnd', id: m.id, x: m.x, y: m.y, reason: reason });
+  }
+
+  function mineAwake(m) { return m.mode === 'wake' || m.mode === 'pull'; }
+
+  // Moves the mines, wakes them, and keeps the shared beat: one 'mineBeep'
+  // event per beat for all of them (loud and fast while any is awake).
+  function updateMines(state, dt) {
+    var mc = TUNING.alien.mines, s = state.ship;
+    var before = state.mineClock;
+    state.mineClock += dt;
+    var asleep = false, awake = false;
+    for (var i = 0; i < state.mines.length; i++) {
+      var m = state.mines[i];
+      if (m.dead) continue;
+      m.t += dt;
+      if (m.arm > 0) m.arm = Math.max(0, m.arm - dt);
+      var dx = s.alive ? wrapDelta(s.x - m.x, W) : 0, dy = s.alive ? wrapDelta(s.y - m.y, H) : 0;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (m.mode === 'sleep') {
+        if (s.alive && m.arm <= 0 && d <= mc.wakeRadius) {
+          m.mode = 'wake'; m.t = 0;
+          state.events.push({ type: 'mineWake', id: m.id, x: m.x, y: m.y });
+        }
+      } else if (m.mode === 'wake' && m.t >= mc.wakeTime) {
+        m.mode = 'pull'; m.t = 0;
+        state.events.push({ type: 'minePull', id: m.id, x: m.x, y: m.y });
+      }
+      if (m.mode === 'pull' && s.alive) {
+        // The magnet: straight at the ship (over an edge if that's shorter).
+        if (d > 0.01) {
+          m.vx += dx / d * mc.pullAccel * dt;
+          m.vy += dy / d * mc.pullAccel * dt;
+        }
+        var sp = Math.sqrt(m.vx * m.vx + m.vy * m.vy);
+        if (sp > mc.pullSpeed) { m.vx *= mc.pullSpeed / sp; m.vy *= mc.pullSpeed / sp; }
+      } else if (m.vx || m.vy) {
+        // Nothing to pull towards: it coasts to a stop and falls asleep again.
+        var k = Math.exp(-mc.coastDrag * dt);
+        m.vx *= k; m.vy *= k;
+        if (Math.sqrt(m.vx * m.vx + m.vy * m.vy) < mc.sleepSpeed) {
+          m.vx = 0; m.vy = 0;
+          if (mineAwake(m)) { m.mode = 'sleep'; m.t = 0; m.arm = mc.armTime; }
+        }
+      }
+      if (mineAwake(m) && !s.alive && m.mode === 'wake') { m.mode = 'sleep'; m.t = 0; m.arm = mc.armTime; }
+      m.x = wrapCoord(m.x + m.vx * dt, W);
+      m.y = wrapCoord(m.y + m.vy * dt, H);
+      if (mineAwake(m)) awake = true; else asleep = true;
+    }
+    // The beat: on the shared clock, so every mine blinks together.
+    if (awake && Math.floor(state.mineClock / mc.alarmPeriod) > Math.floor(before / mc.alarmPeriod)) {
+      state.events.push({ type: 'mineBeep', loud: true });
+    } else if (!awake && asleep && Math.floor(state.mineClock / mc.beepPeriod) > Math.floor(before / mc.beepPeriod)) {
+      state.events.push({ type: 'mineBeep', loud: false });
+    }
+  }
+
+  // Is a mine's lamp lit now? Asleep: a short yellow flash on each beat.
+  // Awake: red, on for half of each fast beat.
+  function mineLit(state, m) {
+    var mc = TUNING.alien.mines, c = state.mineClock;
+    if (mineAwake(m)) return (c % mc.alarmPeriod) < mc.alarmPeriod / 2;
+    return (c % mc.beepPeriod) < mc.blink;
+  }
+
+  // Halo diamonds stop mines: each diamond that touches one is used up and
+  // destroys it.
+  function haloBlocksMines(state) {
+    var s = state.ship, hc = TUNING.halo, mc = TUNING.alien.mines;
+    var pos = haloPositions(s);
+    for (var i = 0; i < pos.length; i++) {
+      var d = pos[i];
+      for (var j = 0; j < state.mines.length; j++) {
+        var m = state.mines[j];
+        if (m.dead) continue;
+        var rr = hc.hitRadius + mc.hitRadius;
+        if (wrappedDist2(d.x, d.y, m.x, m.y) > rr * rr) continue;
+        s.halo.slots[d.slot] = false;
+        var left = s.halo.slots.filter(Boolean).length;
+        state.events.push({ type: 'haloHit', x: d.x, y: d.y, rockId: null, mine: true, left: left });
+        endMine(state, m, 'halo');
+        break;
+      }
+    }
+    if (s.halo && !s.halo.slots.some(Boolean)) {
+      s.halo = null;
+      state.events.push({ type: 'haloLost', reason: 'spent' });
+    }
+  }
+
+  // A mine touching the ship goes off: the shield takes it, or the ship is
+  // lost (unless it's in its respawn grace).
+  function minesHitShip(state) {
+    var s = state.ship, mc = TUNING.alien.mines;
+    var rr = TUNING.ship.hitRadius + mc.hitRadius;
+    for (var i = 0; i < state.mines.length; i++) {
+      var m = state.mines[i];
+      if (m.dead || wrappedDist2(s.x, s.y, m.x, m.y) > rr * rr) continue;
+      if (s.invulnerable > 0) { endMine(state, m, 'grace'); continue; }
+      var died = hurtShip(state, 'mine');
+      endMine(state, m, died ? 'ship' : 'shield');
+      if (died) return;
+    }
+  }
+
+  // Mines caught in a circle (buoy blasts) go off harmlessly.
+  function minesInCircle(state, x, y, r, reason) {
+    var mc = TUNING.alien.mines;
+    for (var i = 0; i < state.mines.length; i++) {
+      var m = state.mines[i];
+      if (m.dead) continue;
+      var rr = r + mc.hitRadius;
+      if (wrappedDist2(x, y, m.x, m.y) <= rr * rr) endMine(state, m, reason);
     }
   }
 
@@ -2618,6 +2831,10 @@
       var c = state.clouds[i];
       check('cloud', c.x, c.y, 0, 0, c.radius);
     }
+    for (i = 0; i < state.mines.length; i++) {
+      var mn = state.mines[i];
+      if (!mn.dead) check('mine', mn.x, mn.y, mn.vx, mn.vy, TUNING.alien.mines.hitRadius);
+    }
     out.level = out.ttc <= pc.collisionTime ? 3 : out.gap < pc.redGap ? 2 : out.gap < pc.yellowGap ? 1 : 0;
     return out;
   }
@@ -2902,6 +3119,11 @@
       var bo = state.bolts[i];
       if (!bo.dead && wrappedDist2(x, y, bo.x, bo.y) < safe * safe) return false;
     }
+    // Not where a mine would wake straight away.
+    for (i = 0; i < state.mines.length; i++) {
+      var mn = state.mines[i], needM = TUNING.alien.mines.wakeRadius + 30;
+      if (!mn.dead && wrappedDist2(x, y, mn.x, mn.y) < needM * needM) return false;
+    }
     for (i = 0; i < state.clouds.length; i++) {
       var cl = state.clouds[i], needC = cl.radius + safe;
       if (wrappedDist2(x, y, cl.x, cl.y) < needC * needC) return false;
@@ -3047,6 +3269,7 @@
     // Alien and bolts on the world's clock (slowed under Chrono Drive).
     updateAlien(state, wdt);
     updateBolts(state, wdt);
+    updateMines(state, wdt);
     holdCrush(state, dt);
     updateBuoys(state, dt);
 
@@ -3080,6 +3303,20 @@
         }
       }
       if (buoyHit) continue;
+      var mineHit = false;
+      for (var mi = 0; mi < state.mines.length; mi++) {
+        var mine = state.mines[mi];
+        if (mine.dead) continue;
+        var mr = cfg.alien.mines.hitRadius + cfg.shots.radius;
+        if (wrappedDist2(shot.x, shot.y, mine.x, mine.y) <= mr * mr) {
+          shot.dead = true;
+          powerOnShot(state, shot);
+          endMine(state, mine, 'shot');
+          mineHit = true;
+          break;
+        }
+      }
+      if (mineHit) continue;
       if (shot.passing) clearPassing(state, shot);
       for (var j = 0; j < rockCount; j++) {
         var rock = state.rocks[j];
@@ -3111,6 +3348,7 @@
     // Kinetic halo vs rocks and bolts (before the ship, so it can protect it).
     if (s.alive && s.halo) haloHits(state, rockCount);
     if (s.alive && s.halo) haloBlocksBolts(state);
+    if (s.alive && s.halo) haloBlocksMines(state);
 
     // Ship vs bolts: a shield absorbs one, otherwise it costs a life.
     if (s.alive && s.invulnerable <= 0) {
@@ -3125,6 +3363,9 @@
         }
       }
     }
+
+    // Ship vs mines: a shield takes the blast, otherwise it costs a life.
+    if (s.alive) minesHitShip(state);
 
     // Ship vs rocks.
     if (s.alive && s.invulnerable <= 0) {
@@ -3159,6 +3400,7 @@
 
     // Cull.
     cullBolts(state);
+    state.mines = state.mines.filter(function (o) { return !o.dead; });
     state.shots = state.shots.filter(function (o) { return !o.dead; });
     state.rocks = state.rocks.filter(function (o) { return !o.dead; });
     state.shieldPickups = state.shieldPickups.filter(function (o) { return !o.dead; }); // a stolen one, too
@@ -3226,6 +3468,9 @@
     advance: advance,
     startWave: startWave,
     spawnAlien: spawnAlien,
+    plantMine: plantMine,
+    mineLit: mineLit,
+    mineAwake: mineAwake,
     useNuke: useNuke,
     launchMissile: launchMissile,
     fireDeathRay: fireDeathRay,

@@ -116,7 +116,8 @@ There's no brake: to slow down, turn and thrust the other way. `↓` and `S` do 
 - **Rapid fire:** 10 seconds goes fast, and it ends with the wave. Grab it when there are plenty of rocks left, and sweep the stream across clusters.
 - **Death ray:** line up first. It charges for three quarters of a second, during which you can still turn to aim, then locks your heading while it fires. A line of rocks, or an alien behind a rock, is the best use of it.
 - **Homing missiles:** launch one the moment an alien appears. It goes for the alien first and flies over any rocks in the way. With no alien, it takes out the biggest rock nearby, so it's a quick way to break up a crowded screen.
-- **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once.
+- **Nukes:** save them for a crowded screen. A nuke hits every rock on screen once, and clears every mine.
+- **Saboteur mines:** listen for the soft beep once a second: it means mines are out. Shoot them from a distance, because once one wakes it's faster than you. A shield or a halo diamond will save you from one.
 - **Repair meter:** kills during a streak fill it up to three times faster, and diamonds and aliens fill it fastest. Play carefully when it's nearly full: a crash drains half of it.
 - **Kinetic halo:** its diamonds sweep round you once every 2 seconds. Drift close to a rock to let a diamond smash it, but don't count on it as armour, because rocks can slip between the diamonds.
 - **Power-ups carry over:** clear a wave and you keep everything you're holding, so a shield or halo saved for later is worth having. Losing your ship is what costs you the halo, missiles, death ray and rapid fire.
@@ -229,7 +230,7 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
   - The first one comes 6–14 seconds into a wave, then again 12–24 seconds after the previous one leaves or is destroyed.
   - Only one is on screen at a time.
   - None appear while your ship is down or between waves.
-- **Five types:** each appearance is one of five ships, picked at random with equal odds. The **Hunter** and the **Scavenger** have their own behaviour (below). The other three behave the same and differ only in look:
+- **Five types:** each appearance is one of five ships, picked at random with equal odds. The **Hunter**, the **Scavenger** and the **Saboteur** have their own behaviour (below). The other two behave the same and differ only in look:
 
   | Type | Look |
   |---|---|
@@ -246,6 +247,24 @@ Each large rock gets a material when its wave spawns. Its fragments inherit that
 - **Shooting it:** a single shot destroys it for a flat **+1,000** points. The streak doesn't multiply this bonus, and it doesn't extend the streak.
 - **Being rammed:** you lose a life and the alien is destroyed without points.
 - **Buoy drop:** however it's destroyed, the alien leaves a **buoy** where it was.
+
+#### The Saboteur
+
+The Saboteur flies across like the others, but it leaves **proximity mines** behind.
+
+- **Planting:** on its pass it drops **5 mines** along its path, one every 120 units it travels, and only where it's at least 60 units inside the arena. Each drop makes a dull clunk, and the first is announced. The mines stay after the Saboteur has gone, whether it flew off or was shot down, and they carry over to later waves. They don't hold up the end of a wave.
+- **Asleep:** a mine sits still, **blinking yellow** with a **soft beep once a second**. All mines blink and beep together, so you hear one beep a second however many there are. On each blink a faint dashed circle shows how close you can get. A new mine needs 1 second before it can wake.
+- **Waking:** fly within **75 units** and it wakes with a rising electric whine: its lamp turns **red** and blinks fast, and the beeps get **louder and faster**. A third of a second later its magnet switches on (red rings draw in round it) and it **pulls itself at your ship**, faster than your ship can fly (up to 520 u/s), over the edges if that's shorter.
+- **When it reaches you:**
+  - **Electric shield:** the blast is absorbed. You're unharmed, but the shield is gone.
+  - **Kinetic halo:** a halo diamond that touches the mine destroys it and is used up. You're unharmed. The diamonds orbit, so a mine can slip between them.
+  - **No protection:** your ship is destroyed.
+  - In the moments after a respawn (while you flash), a mine that touches you goes off harmlessly.
+- **Destroying mines:** shots (yours, ricochets and the Talon's sentinels), the death ray, a nuke and buoy blasts all destroy mines. They score nothing. **Rocks pass over mines** without harming them.
+- **Getting away:** shoot a mine before you get close, or as it comes at you. If your ship is lost to something else, a pulling mine coasts to a stop and falls asleep again.
+- **Respawning:** your ship never respawns within reach of a mine.
+- **Too many:** at most 12 mines can be in the arena. Past that, the oldest sleeping one fizzles out.
+- **Points, ramming and the buoy:** the same as every other alien: +1,000 for shooting the Saboteur down, and it drops a buoy.
 
 #### The Scavenger
 
@@ -679,11 +698,11 @@ The design rests on a **strict split between rules and presentation**:
 2. Ship flight (rotate, thrust, drag, speed cap, move, wrap) and invulnerability countdown.
 3. Firing: a new press of Fire (detected against the previous step) queues one shot that fires once the cooldown allows. With rapid fire, holding Fire fires at the higher rate, and the cooldown carries its remainder so the rate is exact for any step size.
 4. **Sentinels** (`updateSentinels()`, the Talon's power): each one with rounds left turns towards its target's lead and fires a round into the shot list. Then move shots (expire after their lifetime; an unspent gun shot resets the Talon's chain) and rocks (wrap, spin; on the world's clock).
-5. Alien update (on the world's clock) (spawn timer, weave or stalk, charge and fire, leave), bolt flight (rocks stop bolts, timeout), and buoy timers (ticks, detonation).
-6. **Death ray** (`updateDeathRay()`): charge countdown, then the beam's hits on rocks (two hits each), the alien, buoys, pickups and bolts. While it fires, step 2 ignores turning.
-7. **Shots versus targets:** alien first, then buoys, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
+5. Alien update (on the world's clock) (spawn timer, weave or stalk, charge and fire, plant mines, leave), bolt flight (rocks stop bolts, timeout), mines (`updateMines()`: arming, waking, the pull, and the shared beat on `mineClock`), and buoy timers (ticks, detonation).
+6. **Death ray** (`updateDeathRay()`): charge countdown, then the beam's hits on rocks (two hits each), the alien, buoys, pickups, bolts and mines. While it fires, step 2 ignores turning.
+7. **Shots versus targets:** alien first, then buoys, then mines, then rocks. Each shot stops at its first hit, except on a ricochet rock (diamond), where it is reflected off the struck face and flies on.
 8. **Homing missiles:** air push, lock-on (alien first), steering and hits on the locked target.
-9. Halo diamonds versus bolts, ship versus bolts, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
+9. Halo diamonds versus bolts and mines, ship versus bolts, ship versus mines, ship versus rocks, then ship versus alien. Any lethal contact goes through `hurtShip()`, which spends a shield if there is one and otherwise costs a life.
 10. **Ship power charge** (`chargePower()`): the passive rate, then the design's own rules (the Wraith's speed, near misses and gaps between rocks, the Mantis's crowd of rocks). It runs after the hits, so a pass only scores with the ship still in one piece. Kills (top speed, close, halo, long shot) are counted in `destroyRock()` through `powerOnKill()`, and the shield's absorb in `hurtShip()` through `powerOnAbsorb()`. The Talon's hits are counted in step 7: `powerOnShot()` (the chain) and `powerOnAlienShot()`.
 11. Buoy and shield pickup, then shockwave growth and its hits, then radioactive clouds and their hits (including clouds born this step).
 12. Remove dead shots, rocks and buoys.
@@ -709,6 +728,10 @@ The design rests on a **strict split between rules and presentation**:
 | `alienSpawn` (Hunter) | the Hunter appears | radio alert and spoken "Warning. Hunter inbound." |
 | `alienCharge` / `boltFired` | the Hunter charges / fires a bolt | rising whine / plasma snap, sparks, announcement |
 | `boltEnd` | a bolt is gone (`reason`: `ship`, `shield`, `halo`, `missile`, `ray`, `rock` or `expired`) | pop and red sparks (unless it hit the ship or shield), announcement for a missile or halo save |
+| `minePlanted` | a Saboteur drops a mine (`first`: the first of its pass) | clunk, orange sparks, announcement for the first |
+| `mineBeep` | one beat of the mines' shared clock (`loud` while any is awake) | one soft or loud beep for all of them |
+| `mineWake` / `minePull` | a mine wakes (ship within 75) / its magnet switches on | rising whine, red sparks, "Mine activated!" |
+| `mineEnd` | a mine is gone (`reason`: `ship`, `shield`, `grace`, `halo`, `shot`, `ray`, `nuke`, `blast` or `expired`) | blast and shake on the ship, otherwise a pop and sparks |
 | `alienLeaving` | a Hunter starts withdrawing, or a Scavenger gives up with no loot left in reach | announcement |
 | `tractorBeam` / `tractorLost` | a Scavenger starts pulling loot (`buoyId` is its id, `kind`, `source` is `buoy` or `pickup`) / what it pulled is gone | tractor hum and announcement / hum stops |
 | `buoyStolen` | a Scavenger takes loot aboard (`kind`, `source`); a stolen pickup returns with `shieldDrop` (`stolen: true`) when it's shot down | sucking blip, "STOLEN" popup, red sparks, announcement |
@@ -1079,6 +1102,10 @@ The key values from `TUNING` in `sim.js`. Distances are in arena units (960 × 7
 | Hunter | fire range / keep-away / ambush point / sight cone | 400 / 120 / 192 behind your tail / ±0.42 rad |
 | Hunter | charge / first-shot delay / cooldown / shots | 0.35 s / 1.2 s / 1.6 s / 2 |
 | Hunter bolt | speed / radius / life | 210 u/s / 4 / 3 s |
+| Saboteur mines (`alien.mines`) | per pass / first drop / spacing / edge margin | 5 / after 60 u / every 120 u / 60 u inside |
+| Saboteur mines | arming / wake radius / red warning / max live | 1 s / 75 u / 0.35 s / 12 |
+| Saboteur mines | pull acceleration / top speed / hit radius | 900 u/s² / 520 u/s / 8 |
+| Saboteur mines | beat asleep / awake / lamp flash | 1 s / 0.2 s / 0.15 s |
 | Buoy | lifetime / warning | 20 s / last 5 s |
 | Buoy | pickup distance | ship hit radius + 13 |
 | Buoy | kinds (weights) | nuke 1 / rapid fire 1 / missiles 1 / death ray 1 |

@@ -175,13 +175,18 @@ export function predictShotTarget(run, T, wrapDelta) {
     var b = run.buoys[i];
     if (!b.dead) test('buoy', b, 0, 0, T.buoy.hitRadius);
   }
+  var mines = run.mines || [];
+  for (i = 0; i < mines.length; i++) {
+    var mn = mines[i];
+    if (!mn.dead) test('mine', mn, mn.vx, mn.vy, T.alien.mines.hitRadius);
+  }
   return best;
 }
 
 // ── The view ─────────────────────────────────────────────────────────────
 // opts: canvas, W, H, T (sim tuning), wrapDelta, haloPositions, COLORS,
 // MATERIALS (rock types; their dot colour), ALIEN_LOOKS (alien types; their dot colour),
-// art: { rock(g, rock, light), alien(g, a), bolt(g, b), cloud(g, c), buoy(g, b), pickup(g, p),
+// art: { rock(g, rock, light), alien(g, a), bolt(g, b), mine(g, m), cloud(g, c), buoy(g, b), pickup(g, p),
 //        gem(g, size), missile(g, flame) }. Each art function draws at the
 // origin of g in arena units; the view sets up position and scale.
 export function createCockpit(opts) {
@@ -392,6 +397,13 @@ export function createCockpit(opts) {
       p = camera.sphere(bo.x, bo.y, 0, 8);
       if (p) items.push({ d: p.dist, kind: 'bolt', o: bo, p: p, R: 8 });
     }
+    // The Saboteur's mines (drawn with their horns, so a little wider).
+    var mines = run.mines || [];
+    for (i = 0; i < mines.length; i++) {
+      var mn = mines[i];
+      p = camera.sphere(mn.x, mn.y, 0, 11);
+      if (p && !p.inside) items.push({ d: p.dist, kind: 'mine', o: mn, p: p, R: 11 });
+    }
     var clouds = run.clouds || [];
     for (i = 0; i < clouds.length; i++) {
       var cl = clouds[i];
@@ -461,6 +473,7 @@ export function createCockpit(opts) {
       case 'rock':
       case 'alien':
       case 'bolt':
+      case 'mine':
       case 'cloud':
       case 'buoy':
       case 'pickup': {
@@ -468,6 +481,7 @@ export function createCockpit(opts) {
           : it.kind === 'buoy' ? (o.kind === 'rapid' ? COLORS.rapid : o.kind === 'missiles' ? COLORS.missile : o.kind === 'deathray' ? '#58b8ff' : COLORS.buoyLight)
           : it.kind === 'alien' ? ((o.cargo && (ALIEN_LOOKS[o.type] || {}).loaded || ALIEN_LOOKS[o.type] || {}).dot || DOT.alien)
           : it.kind === 'bolt' ? '#ff4b5a'
+          : it.kind === 'mine' ? (o.mode === 'sleep' ? '#ffd23c' : '#ff3232')
           : it.kind === 'cloud' ? COLORS.cloudSpeck
           : it.kind === 'pickup' && o.kind === 'halo' ? COLORS.halo : DOT[it.kind];
         if (p.r < 1.6) {
@@ -484,6 +498,7 @@ export function createCockpit(opts) {
         if (it.kind === 'rock') art.rock(g, o, lightFor(camera.state.a + p.theta));
         else if (it.kind === 'alien') art.alien(g, o);
         else if (it.kind === 'bolt') art.bolt(g, o);
+        else if (it.kind === 'mine') art.mine(g, o);
         else if (it.kind === 'cloud') art.cloud(g, o);
         else if (it.kind === 'buoy') art.buoy(g, o);
         else art.pickup(g, o);

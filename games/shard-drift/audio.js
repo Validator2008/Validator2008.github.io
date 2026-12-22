@@ -1885,6 +1885,35 @@ export function createAudio(initiallyMuted) {
       noiseBurst(t, 'highpass', 2200, 0.9, 0.22, 0.09);
       tone(t, 'triangle', 900, 300, 0.07, 0.12);
     },
+    // The Saboteur's mines. All of them share one beat, so the game calls
+    // this once per beat. Asleep: a soft, low beep. Awake: louder, higher.
+    mineBeep: function (loud) {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      if (loud) beep(t, 'square', 1320, 0.11, 0.07, 3200);
+      else beep(t, 'sine', 620, 0.035, 0.09, 1600);
+    },
+    // A mine dropped: a dull metallic clunk.
+    minePlant: function () {
+      if (!live() || alienHush) return;
+      var t = ctx.currentTime;
+      tone(t, 'triangle', 210, 120, 0.12, 0.12);
+      noiseBurst(t, 'bandpass', 900, 2.5, 0.08, 0.05);
+    },
+    // A mine waking: a rising electric whine as its magnet comes on.
+    mineWake: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      tone(t, 'sawtooth', 300, 1500, 0.05, 0.32);
+      tone(t, 'sine', 600, 2400, 0.06, 0.32);
+    },
+    // A mine destroyed at a distance (shot, ray, blast, halo): a sharp pop.
+    minePop: function () {
+      if (!live()) return;
+      var t = ctx.currentTime;
+      noiseBurst(t, 'lowpass', 2600, 0.8, 0.3, 0.18);
+      tone(t, 'sine', 240, 60, 0.22, 0.2);
+    },
     setAlien: function (on) {
       if (!ctx || !alienGain) return;
       alienGain.gain.setTargetAtTime(on && !alienHush ? 0.07 : 0, ctx.currentTime, alienHush ? 0.03 : 0.08);

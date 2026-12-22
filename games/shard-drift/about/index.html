@@ -220,9 +220,13 @@ p{margin:0}
   border:1px solid color-mix(in srgb,var(--a) 45%,transparent);border-radius:999px;padding:3px 10px;margin-top:4px;white-space:nowrap;width:max-content;max-width:100%}
 .foe .tag.soon{color:var(--dim);border-color:var(--line)}
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:clamp(16px,2.4vw,28px)}
+.duo.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.duo.three .foe{grid-template-columns:80px minmax(0,1fr)}
+.duo.three .foe .pic{width:80px;height:80px}
+.trio.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
 .trio .foe .pic{width:80px;height:80px}
 .trio .foe .tag{font-size:11.5px;letter-spacing:.04em}
-@media (max-width:1000px){.trio{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1000px){.trio,.trio.pair,.duo.three{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.foe{grid-template-columns:minmax(0,1fr)}.foe .pic{grid-row:auto}.foe .tag{white-space:normal}}
 
 /* Arsenal */
@@ -268,10 +272,10 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
 <script type="importmap">
 {
   "imports": {
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-22-wad",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-22-wad",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-22-wad",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-22-wad"
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-22-mines",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-22-mines",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-22-mines",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-22-mines"
   }
 }
 </script>
@@ -356,8 +360,8 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
 <section class="band threats">
   <div class="wrap">
     <h2>From wave 2, something is watching you</h2>
-    <p class="lede">Five alien ships cut across the arena. Shoot one down for a 1,000-point bonus, and it leaves behind a buoy packed with gear. Two of them already play by their own rules, and the other three are getting theirs soon.</p>
-    <div class="duo">
+    <p class="lede">Five alien ships cut across the arena. Shoot one down for a 1,000-point bonus, and it leaves behind a buoy packed with gear. Three of them already play by their own rules, and the other two are getting theirs soon.</p>
+    <div class="duo three">
       <div class="foe" style="--a:#ff6b76">
         <div class="pic"><canvas data-alien="hunter" role="img" aria-label="The Hunter: a black dagger hull with pincer blades and red slit eyes"></canvas></div>
         <h3>The Hunter</h3>
@@ -370,8 +374,14 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
         <p>It doesn't want you, it wants your loot. It flies straight for any buoy or shield on screen, locks on with a tractor beam and reels it in. Shoot it down before it escapes, and it drops everything it stole.</p>
         <span class="tag">Steals your loot</span>
       </div>
+      <div class="foe" style="--a:#ffae3a">
+        <div class="pic"><canvas data-alien="saboteur" role="img" aria-label="The Saboteur: an orange four-armed cross round a domed hub"></canvas></div>
+        <h3>The Saboteur</h3>
+        <p>It weaves across the arena, dropping proximity mines behind it. They blink and beep softly, and they stay long after it's gone. Fly too close and a mine wakes, flashes red and throws itself at you. Shoot them from a distance, or let a shield or halo take the hit.</p>
+        <span class="tag">Mines your path</span>
+      </div>
     </div>
-    <div class="trio">
+    <div class="trio pair">
       <div class="foe" style="--a:#8fe6ff">
         <div class="pic"><canvas data-alien="architect" role="img" aria-label="The Architect: a cluster of dark drum modules with broken cyan rings"></canvas></div>
         <h3>The Architect</h3>
@@ -382,12 +392,6 @@ footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:cent
         <div class="pic"><canvas data-alien="specter" role="img" aria-label="The Specter: a glowing violet dart with a forked tail"></canvas></div>
         <h3>The Specter</h3>
         <p>A glowing violet dart with a forked tail that wavers like a mirage as it slips across the arena.</p>
-        <span class="tag soon">Special ability: coming soon</span>
-      </div>
-      <div class="foe" style="--a:#ffae3a">
-        <div class="pic"><canvas data-alien="saboteur" role="img" aria-label="The Saboteur: an orange four-armed cross round a domed hub"></canvas></div>
-        <h3>The Saboteur</h3>
-        <p>An orange four-armed cross spinning round a domed hub, with red warning marks and green eyes.</p>
         <span class="tag soon">Special ability: coming soon</span>
       </div>
     </div>

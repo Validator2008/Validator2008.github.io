@@ -215,6 +215,70 @@ export function paintBolt(g, b, t, rm) {
   g.restore();
 }
 
+// ── The Saboteur's proximity mine ───────────────────────────────────────────
+// A dark gunmetal sphere with six stubby contact horns, an orange band (the
+// Saboteur's colour) and a lamp on top. m: the sim's mine; lit: its lamp is
+// on this instant (the sim's mineLit, on the shared clock); awake: woken
+// (red) rather than asleep (yellow); wake: the wake radius, drawn faintly
+// round a sleeping mine while its lamp flashes; t: seconds; rm: reduced
+// motion (the lamp then glows steadily and nothing spins).
+export function paintMine(g, m, lit, awake, wake, t, rm) {
+  var lamp = awake ? '255, 50, 50' : '255, 210, 60';
+  var on = rm ? 0.75 : lit ? 1 : 0.18;
+  g.save();
+  // The wake ring: a faint dashed circle on each yellow flash.
+  if (!awake && on > 0.5 && wake) {
+    g.strokeStyle = 'rgba(255, 210, 60, ' + (rm ? 0.07 : 0.12) + ')';
+    g.lineWidth = 1;
+    g.setLineDash([4, 6]);
+    circle(g, 0, 0, wake); g.stroke();
+    g.setLineDash([]);
+  }
+  // Awake: the magnet's field, red rings drawn in towards the mine.
+  if (awake) {
+    for (var k = 0; k < 3; k++) {
+      var u = rm ? (k + 0.5) / 3 : ((t * 2.4 + k / 3) % 1);
+      g.strokeStyle = 'rgba(255, 70, 70, ' + (0.35 * u) + ')';
+      g.lineWidth = 1.2;
+      circle(g, 0, 0, 9 + (1 - u) * 18); g.stroke();
+    }
+  }
+  // The mine itself, drawn a little larger than its hit radius so it reads
+  // next to the ship.
+  g.scale(1.25, 1.25);
+  // Lamp glow under the body.
+  glow(g, 2, awake ? 20 : 15, lamp, 0.55 * on);
+  g.rotate(rm ? 0 : t * (awake ? 6 : 0.6));
+  // Horns.
+  g.lineCap = 'round';
+  for (var i = 0; i < 6; i++) {
+    var a = i * TAU / 6, c = Math.cos(a), s = Math.sin(a);
+    g.strokeStyle = '#3a3f48';
+    g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(c * 5, s * 5); g.lineTo(c * 9.5, s * 9.5); g.stroke();
+    g.fillStyle = '#9aa3ae';
+    circle(g, c * 9.8, s * 9.8, 1.4); g.fill();
+  }
+  // Body.
+  var b = g.createRadialGradient(-2.2, -2.4, 0.5, 0, 0, 7);
+  b.addColorStop(0, '#8e96a3');
+  b.addColorStop(0.55, '#454b55');
+  b.addColorStop(1, '#1d2026');
+  g.fillStyle = b;
+  circle(g, 0, 0, 7); g.fill();
+  g.strokeStyle = '#f4a12a';
+  g.lineWidth = 1.3;
+  circle(g, 0, 0, 5.2); g.stroke();
+  // Lamp.
+  g.fillStyle = 'rgba(' + lamp + ', ' + (0.35 + 0.65 * on) + ')';
+  circle(g, 0, 0, 2.4); g.fill();
+  if (on > 0.5) {
+    g.fillStyle = 'rgba(255, 255, 240, ' + (0.9 * on) + ')';
+    circle(g, -0.5, -0.5, 1); g.fill();
+  }
+  g.restore();
+}
+
 // ── Specter: a glowing violet dart, forked tail, wavering like a mirage ────
 function paintSpecter(g, a, t, rm) {
   var shimmer = rm ? 1 : 0.72 + 0.28 * Math.sin(t * 2.3) * Math.sin(t * 5.1 + 1);

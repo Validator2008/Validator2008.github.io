@@ -30,7 +30,7 @@ import { createLeaderboardUI } from './leaderboard-ui.js';
 import { createCockpit } from './cockpit.js';
 import { NUKE, createNuke, nukeState, fireColor, BLAST, createBlastFire, blastFireState, PLASMA, createPlasma, plasmaState, plasmaColor } from './nuke.js';
 import { createSky } from './sky.js';
-import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintTractorBeam } from './aliens.js';
+import { ALIEN_LOOKS, alienLook, paintAlienShip, paintBolt, paintMine, paintTractorBeam } from './aliens.js';
 import { SHIP_ORDER, DEFAULT_SHIP, shipDesign, paintPlayerShip, paintMissile, paintSentinel } from './ships.js';
 import { RAY_COLORS, paintRayCharge, paintRayBeam, paintRayEmblem, beamLevel, chargeShape } from './deathray.js';
 
@@ -1142,6 +1142,39 @@ export function mount(root) {
           else if (e.reason === 'ray') announce('The death ray burned the bolt.');
           else if (e.reason === 'halo') announce('Halo blocked the bolt.');
           break;
+        case 'minePlanted':
+          audio.minePlant();
+          sparks(e.x, e.y, 5, '#f4a12a');
+          if (e.first) announce('The Saboteur is laying mines. Keep clear, or shoot them.');
+          break;
+        case 'mineBeep':
+          audio.mineBeep(e.loud);
+          break;
+        case 'mineWake':
+          audio.mineWake();
+          sparks(e.x, e.y, 6, '#ff4040');
+          announce('Mine activated!');
+          break;
+        case 'minePull':
+          break;
+        case 'mineEnd':
+          if (e.reason === 'ship' || e.reason === 'shield' || e.reason === 'grace') {
+            // On the ship: a real blast (the ship's own loss or the shield's
+            // absorb plays on top).
+            audio.blast();
+            addShake(FX.shake.ship * 0.6);
+            sparks(e.x, e.y, 22, '#ffb347');
+            sparks(e.x, e.y, 12, '#ff4040');
+            if (e.reason === 'shield') announce('A mine went off on your shield. The shield is gone.');
+          } else if (e.reason === 'expired') {
+            sparks(e.x, e.y, 6, '#9aa3ae');
+          } else {
+            audio.minePop();
+            sparks(e.x, e.y, 14, '#ffb347');
+            sparks(e.x, e.y, 6, '#ffffff');
+            if (e.reason === 'halo') announce('Halo destroyed a mine.');
+          }
+          break;
         case 'tractorBeam':
           audio.tractor();
           announce('Scavenger is stealing the ' + lootName(e.kind) + '!');
@@ -2040,6 +2073,7 @@ export function mount(root) {
       for (var i = 0; i < run.rocks.length; i++) drawRock(run.rocks[i]);
       for (i = 0; i < run.buoys.length; i++) drawBuoy(run.buoys[i]);
       for (i = 0; i < run.shieldPickups.length; i++) drawShieldPickup(run.shieldPickups[i]);
+      drawMines();
       drawShards();
       drawBlasts();
       drawClouds();
@@ -2104,6 +2138,11 @@ export function mount(root) {
       },
       alien: function (g, a) { paintOn(g, function () { paintAlien(a); }); },
       bolt: function (g, b) { paintOn(g, function () { paintBolt(ctx, b, performance.now() / 1000, reducedMotion); }); },
+      mine: function (g, m) {
+        paintOn(g, function () {
+          paintMine(ctx, m, Sim.mineLit(run, m), Sim.mineAwake(m), 0, performance.now() / 1000, reducedMotion);
+        });
+      },
       cloud: function (g, c) { paintOn(g, function () { paintCloud(c, performance.now() / 1000); }); },
       buoy: function (g, b) { paintOn(g, function () { paintBuoy(b); }); },
       pickup: function (g, p) {
@@ -3712,6 +3751,23 @@ export function mount(root) {
       ctx.fillRect(Math.cos(sa) * sd - 0.8, Math.sin(sa) * sd - 0.8, 1.6, 1.6);
     }
     ctx.globalAlpha = 1;
+  }
+
+  // The Saboteur's mines: every lamp blinks on the sim's shared clock.
+  function paintMineAt(m) {
+    paintMine(ctx, m, Sim.mineLit(run, m), Sim.mineAwake(m), T.alien.mines.wakeRadius, performance.now() / 1000, reducedMotion);
+  }
+  function drawMines() {
+    var list = run.mines || [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      forWrapped(m.x, m.y, T.alien.mines.wakeRadius + 2, function (x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        paintMineAt(m);
+        ctx.restore();
+      });
+    }
   }
 
   function drawBolts() {
