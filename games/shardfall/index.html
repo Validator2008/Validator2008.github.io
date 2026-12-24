@@ -237,6 +237,39 @@
     .sf-hint { margin-top: 10px; font-size: 0.78rem; opacity: 0.85; }
     .sf-list { padding-left: 16px; display: grid; gap: 8px; }
     .sf-list b { color: var(--text); font-weight: 600; }
+    .sf-panel { max-height: 100%; overflow-y: auto; }
+    .sf-board { margin: 0 0 12px; text-align: left; }
+    .sf-board[hidden] { display: none; }
+    .sf-board-you { font-size: 0.85rem; color: var(--muted); margin-bottom: 8px; text-align: center; }
+    .sf-board-you strong { color: var(--text); }
+    .sf-name-edit, .sf-link { font: 600 0.78rem 'Inter', sans-serif; color: var(--accent); background: none; border: 0; padding: 2px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    .sf-link { display: inline-block; margin-top: 6px; }
+    .sf-name-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+    .sf-name-label { width: 100%; font-size: 0.78rem; color: var(--muted); }
+    .sf-name-input { flex: 1 1 160px; min-width: 0; font: 500 0.9rem 'Inter', sans-serif; color: var(--text); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+    .sf-name-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .sf-small-btn { font: 600 0.8rem 'Inter', sans-serif; color: var(--text); background: var(--card-strong); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+    .sf-name-save { background: var(--accent); color: #04110c; border-color: transparent; }
+    .sf-small-btn:disabled { opacity: 0.5; cursor: default; }
+    .sf-name-hint { width: 100%; font-size: 0.75rem; color: var(--muted); }
+    .sf-name-hint.is-error { color: #ff8a7a; }
+    .sf-board-list { list-style: none; display: grid; gap: 2px; font-size: 0.82rem; }
+    .sf-board-list li { display: grid; grid-template-columns: 2.2em 1fr auto; gap: 8px; padding: 4px 8px; border-radius: 6px; }
+    .sf-board-list li:nth-child(odd) { background: rgba(255, 255, 255, 0.03); }
+    .sf-board-list li.is-you { background: rgba(16, 217, 161, 0.14); color: var(--text); }
+    .sf-board-list li.sf-board-empty { display: block; color: var(--muted); background: none; text-align: center; }
+    .sf-rank { color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+    .sf-pilot { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sf-score { font-family: 'JetBrains Mono', monospace; color: var(--text); }
+    .sf-lb-list li { grid-template-columns: 2.6em 1fr auto 4.2em; }
+    .sf-date { color: var(--muted); text-align: right; font-size: 0.75rem; }
+    .sf-lb { margin: auto; width: min(520px, calc(100vw - 24px)); max-height: min(80vh, 720px); color: var(--text); background: #0d1526; border: 1px solid rgba(16, 217, 161, 0.25); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); }
+    .sf-lb::backdrop { background: rgba(3, 6, 14, 0.7); backdrop-filter: blur(3px); }
+    .sf-lb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .sf-lb-head h3 { font-family: 'Space Grotesk', sans-serif; font-size: 1.1rem; }
+    .sf-lb-x { font-size: 1.4rem; line-height: 1; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 2px 8px; }
+    .sf-lb-you { font-size: 0.85rem; color: var(--muted); margin-bottom: 10px; }
+    .sf-side .sf-link { margin: 6px 0 0 4px; }
     @media (max-width: 900px) {
       .sf-side { display: none; }
       main { padding: 16px 8px 40px; }
@@ -331,16 +364,18 @@
 <script type="importmap">
 {
   "imports": {
-    "/games/shardfall/game.js": "/games/shardfall/game.js?v=2026-12-24-sf3",
-    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-24-sf3",
-    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-24-sf3",
-    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-24-sf3",
-    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-24-sf3",
-    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-24-sf3",
-    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-24-sf3",
-    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-24-sf3",
-    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-24-sf3",
-    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-24-sf3"
+    "/games/shardfall/game.js": "/games/shardfall/game.js?v=2026-12-24-lb1",
+    "/games/shardfall/leaderboard.js": "/games/shardfall/leaderboard.js?v=2026-12-24-lb1",
+    "/games/shardfall/leaderboard-ui.js": "/games/shardfall/leaderboard-ui.js?v=2026-12-24-lb1",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-24-lb1",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-24-lb1",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-24-lb1",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-24-lb1",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-24-lb1",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-24-lb1",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-24-lb1",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-24-lb1",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-24-lb1"
   }
 }
 </script>

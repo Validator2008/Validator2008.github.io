@@ -18,7 +18,31 @@ Play it at `/games/shardfall/`.
 - **Sectors:** each sector lasts 40 seconds of rocks. When they've passed or been cleared, you get a bonus of 500 × the sector number, and the next sector starts with a new planet or star in the backdrop. Rocks fall faster and come more often each sector.
 - **Lives:** three, plus one every 20,000 points. After a crash you return at the bottom with 2 seconds of invulnerability.
 - **Streaks:** kills within 2 seconds of each other raise the multiplier by 0.5 every 4 kills, up to ×3.
-- **Best score** is kept in the browser. There's no online leaderboard yet.
+- **Best score** is kept in the browser. Every finished run also goes to Shardfall's own global leaderboard (see below).
+
+## Leaderboard
+
+Shardfall has its own board, separate from Shard Drift's: its own table, scores, pilot names and player ids. It works the same way:
+
+- **Your pilot:** your first accepted run gives you a random pilot name, such as "Falling Spark 17". The browser keeps a random player id for Shardfall (`shardfall.player`), apart from Shard Drift's, and it's never shown.
+- **The game-over screen** sends your score, then shows "You fly as … · best · #place" with **Edit name** and the top 5. A score that couldn't be sent because you were offline is kept and sent after your next run.
+- **Renaming:** letters of any script and digits, single spaces, 1–20 characters, using the same rule as Shard Drift. Names are unique on this board, ignoring case. The same name may also be used on Shard Drift's board.
+- **The top 10** is beside the arena on wide screens. **Leaderboard** on the title and game-over screens, and **Full leaderboard** beside the arena, open the top 100.
+- **Protection against made-up scores** works as in Shard Drift:
+  - **Run tickets:** a run gets a ticket from the server when it launches, and a score is only accepted with an unused ticket.
+  - **Points cap:** the score must be under 25,000 + 3,000 points per second since the ticket was issued. A bot that can't die makes about 1,000 a second.
+  - **Consistency checks:** the score has to match what it's made of. The run sends `stats`: the sector reached and sectors cleared, rocks and diamonds by size, each alien type shot down, mines and buoys shot. The server checks:
+    - the points against the kills at ×1 to ×3;
+    - 40 seconds per sector cleared;
+    - no more rocks, aliens, mines or buoys than the run's length allows.
+
+    A refused run is kept with its reason for review.
+- **Backend:** [supabase/leaderboard.sql](supabase/leaderboard.sql), run once in the same Supabase project, after Shard Drift's script. It creates:
+  - the tables `shardfall_leaderboard` and `shardfall_runs`;
+  - the functions `shardfall_start_run`, `shardfall_submit_score`, `shardfall_set_pilot_name`, `shardfall_run_cap` and `shardfall_run_consistent`.
+
+  It reuses `clean_pilot_name()`. The file has queries for tuning the cap and reviewing refused runs.
+- **Keeping it in step:** if the scoring in `game.js` changes, update `shardfall_run_consistent()` to match: points, sector bonus, streak, spawn gaps, alien timing, mines per pass and buoy timing.
 
 ## What's in the belt
 
@@ -75,5 +99,6 @@ Each reward shows as a popup in the power's colour, as in Shard Drift. The Wrait
 
   Shardfall never writes to any of them.
 - **Copied and adapted** from Shard Drift's `game.js`: drawing rocks (texture, lighting and glow), shield, halo, buoys, pickups, shards, the fire ring and fireball, and particles.
-- **[index.html](index.html)**: the page, with the site nav and an import map. The map pins Shardfall's `game.js` and the shared Shard Drift modules to one `?v=` stamp. **Bump it whenever `game.js` or any shared Shard Drift module changes**, because Shard Drift's own stamp doesn't cover this page.
+- **[leaderboard.js](leaderboard.js)** is the Supabase client: plain `fetch`, the publishable key, and `runStats()`. **[leaderboard-ui.js](leaderboard-ui.js)** holds the game-over board, the name editor, the top 10 beside the arena and the top-100 dialog. Both are ES modules and put nothing on `window`.
+- **[index.html](index.html)**: the page, with the site nav and an import map. The map pins Shardfall's own modules and the shared Shard Drift modules to one `?v=` stamp. **Bump it whenever any Shardfall module or shared Shard Drift module changes**, because Shard Drift's own stamp doesn't cover this page.
 - **Icon:** `/images/shardfall-icon.svg`. It's in the Utils menu of every page and in `sitemap.xml`.

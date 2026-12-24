@@ -17,6 +17,7 @@ import { createSky } from '/games/shard-drift/sky.js';
 import { alienLook, paintAlienShip, paintBolt, paintMine, paintTractorBeam } from '/games/shard-drift/aliens.js';
 import { SHIP_ORDER, shipDesign, paintPlayerShip, paintMissile, paintSentinel } from '/games/shard-drift/ships.js';
 import { RAY_COLORS, paintRayCharge, paintRayBeam, paintRayEmblem } from '/games/shard-drift/deathray.js';
+import { createLeaderboardUI } from '/games/shardfall/leaderboard-ui.js';
 import { createNuke, nukeState, fireColor, createBlastFire, blastFireState, createPlasma, plasmaState, plasmaColor } from '/games/shard-drift/nuke.js';
 
 // ── Tuning ──────────────────────────────────────────────────────────────
@@ -122,10 +123,15 @@ var TEMPLATE =
   '      <div class="sf-panel">' +
   '        <h2 class="sf-logo">SHARDFALL</h2>' +
   '        <p class="sf-tag">Fly up through the falling belt. Break everything in your way.</p>' +
+  '        <div class="sf-board" data-board hidden>' +
+  '          <p class="sf-board-you" data-board-you></p>' +
+  '          <ol class="sf-board-list" data-board-list></ol>' +
+  '        </div>' +
   '        <div class="sf-ships" role="radiogroup" aria-label="Choose your ship"></div>' +
   '        <p class="sf-power-note"></p>' +
   '        <button class="sf-btn sf-launch" type="button">Launch</button>' +
   '        <p class="sf-best"></p>' +
+  '        <button type="button" class="sf-link" data-open-board>Leaderboard</button>' +
   '      </div>' +
   '    </div>' +
   '    <div class="sf-touch" aria-hidden="true">' +
@@ -137,6 +143,9 @@ var TEMPLATE =
   '    </div>' +
   '  </div>' +
   '  <aside class="sf-side">' +
+  '    <h3>Top pilots</h3>' +
+  '    <ol class="sf-board-list sf-side-board" data-title-board-list></ol>' +
+  '    <button type="button" class="sf-link" data-open-board>Full leaderboard</button>' +
   '    <h3>Controls</h3>' +
   '    <dl class="sf-keys">' +
   '      <dt><kbd>←↑↓→</kbd> / <kbd>WASD</kbd></dt><dd>Fly</dd>' +
@@ -156,6 +165,12 @@ var TEMPLATE =
   '      <li><b>Energy shards</b> from broken rocks charge your power +3%.</li>' +
   '    </ul>' +
   '  </aside>' +
+  '  <dialog class="sf-lb" aria-labelledby="sf-lb-title">' +
+  '    <div class="sf-lb-head"><h3 id="sf-lb-title">Shardfall leaderboard</h3>' +
+  '      <button type="button" class="sf-lb-x" data-lb-close aria-label="Close">×</button></div>' +
+  '    <p class="sf-lb-you" data-lb-you></p>' +
+  '    <ol class="sf-board-list sf-lb-list" data-lb-list></ol>' +
+  '  </dialog>' +
   '</div>';
 
 export function mount(root) {
@@ -170,6 +185,11 @@ export function mount(root) {
   var logoEl = root.querySelector('.sf-logo');
   var tagEl = root.querySelector('.sf-tag');
   var touchEl = root.querySelector('.sf-touch');
+  var board = createLeaderboardUI(root);
+  // Opening the full board mid-run pauses the game first.
+  root.querySelectorAll('[data-open-board]').forEach(function (b) {
+    b.addEventListener('click', function () { if (mode === 'playing') pause(); });
+  });
 
   var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var muted = store(KEYS.muted) === '1';
@@ -269,6 +289,7 @@ export function mount(root) {
       launchBtn.textContent = 'Resume';
     }
     shipsEl.hidden = powerNote.hidden = screen === 'paused';
+    if (screen !== 'over') board.hide();
     bestEl.textContent = best > 0 ? 'Best: ' + best.toLocaleString('en') : '';
   }
   launchBtn.addEventListener('click', function () {
@@ -296,13 +317,17 @@ export function mount(root) {
       power: { id: shipId, charge: TUNE.power.first, active: 0, chain: 0, ready: false,
         crush: null, phantom: null },
       overTimer: 0,
-      time: 0
+      time: 0,
+      // What the score is made of, for the leaderboard's checks (see leaderboard.js runStats).
+      stats: { cleared: 0, rocks: { large: 0, medium: 0, small: 0 }, diamonds: { large: 0, medium: 0, small: 0 },
+        aliens: { hunter: 0, scavenger: 0, saboteur: 0 }, mines: 0, buoys: 0 }
     };
   }
 
   function startRun() {
     audio.ensure();
     run = newRun();
+    board.startRun();
     particles = []; popups = []; blasts = []; plasmas = []; nukeFx = null; nukeNow = null;
     rockShapes.clear(); rockFlash.clear();
     mode = 'playing';
@@ -332,6 +357,7 @@ export function mount(root) {
     audio.setShield(false);
     if (run.score > best) { best = run.score; store(KEYS.best, best); }
     showScreen('over');
+    board.recordRun(run);
   }
 
   // World clock: Chrono Drive slows it, Phantom Shift stops it.
@@ -392,6 +418,7 @@ export function mount(root) {
       var onScreen = run.rocks.some(function (r) { return r.y < H + r.radius; });
       if (!onScreen || s.t > cfg.length + cfg.clearWait) {
         s.done = true;
+        run.stats.cleared++;
         var bonus = cfg.bonus * s.n;
         addScore(bonus);
         banner = { text: 'Sector ' + s.n + ' clear', sub: '+' + bonus.toLocaleString('en') + ' bonus', t: 0, max: 2 };
@@ -510,8 +537,9 @@ export function mount(root) {
     r.dead = true;
     var sz = TUNE.rocks.sizes[r.size], mat = TUNE.rocks.materials[r.material];
     var mult = bumpStreak();
-    var pts = sz.points * mat.pts * mult;
+    var pts = Math.round(sz.points * mat.pts * mult);
     addScore(pts);
+    (r.material === 'diamond' ? run.stats.diamonds : run.stats.rocks)[r.size]++;
     popups.push({ x: r.x, y: r.y, t: 0, text: String(Math.round(pts)) + (mult > 1 ? ' ×' + mult : '') });
     var look = MATERIALS[r.material] || MATERIALS.stone;
     debris(r.x, r.y, FX.debris[r.size], [look.spark, look.seam, '#9aa0ad'], r.size === 'large' ? 150 : 190);
@@ -572,6 +600,7 @@ export function mount(root) {
     shake = Math.max(shake, 5);
     var pts = TUNE.aliens.points[a.type] * bumpStreak();
     addScore(pts);
+    run.stats.aliens[a.type]++;
     popups.push({ x: a.x, y: a.y, t: 0, text: String(Math.round(pts)), hot: true });
     if (a.cargo) {
       // Dropped back: shot-proof for a moment, so held fire doesn't set it off at once.
@@ -588,7 +617,7 @@ export function mount(root) {
     sparks(m.x, m.y, big ? 24 : 12, '#ff6946', 220);
     debris(m.x, m.y, 8, ['#54434a', '#a27e76', '#ff6946'], 160);
     if (big) { audio.mineBlast(); shake = Math.max(shake, 9); } else audio.minePop();
-    if (reason !== 'ship' && reason !== 'shield' && reason !== 'halo') addScore(50);
+    if (reason !== 'ship' && reason !== 'shield' && reason !== 'halo') { addScore(50); run.stats.mines++; }
   }
   function popBolt(b) {
     b.dead = true;
@@ -1354,7 +1383,7 @@ export function mount(root) {
       }
       for (j = 0; j < run.buoys.length && !hit; j++) {
         var b = run.buoys[j];
-        if (!b.dead && !b.safe && dist(sh.x, sh.y, b.x, b.y) < TUNE.buoy.hitRadius + 2) { hit = true; addScore(25); explodeBuoy(b); }
+        if (!b.dead && !b.safe && dist(sh.x, sh.y, b.x, b.y) < TUNE.buoy.hitRadius + 2) { hit = true; addScore(25); run.stats.buoys++; explodeBuoy(b); }
       }
       // The Talon's chain: gun hits in a row (rapid fire left out).
       if (p.id === 'talon' && !sh.sentinel && !sh.rapid && p.active === 0 && run.ship.alive) {
