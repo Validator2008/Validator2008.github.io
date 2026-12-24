@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About Shardfall — Ilya Sakharov</title>
+<meta name="description" content="Shardfall is a free vertical-scrolling space shooter in your browser: fly up through a falling asteroid belt with four fighters and four super powers.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Shardfall: the belt is falling, and you fly straight up into it">
+<meta property="og:description" content="A free vertical shooter in your browser. Four fighters, four super powers, rocks raining down and aliens coming in from above.">
+<meta property="og:url" content="https://www.ilyasakharov.com/games/shardfall/about/">
+<meta property="og:image" content="https://www.ilyasakharov.com/games/shardfall/about/hero.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://www.ilyasakharov.com/games/shardfall/about/">
+<link rel="icon" type="image/svg+xml" href="/images/shardfall-icon.svg">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#05070f;--bg2:#0a1020;--ink:#eef2fa;--dim:#a9b3c6;--ice:#7cf4ff;--mint:#10d9a1;--line:#1a2540;
+  --talon:#ffb347;--wraith:#5ef0ff;--mantis:#ff5af0;--corsair:#7affd9;--max:1240px}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+footer a{color:var(--ice)}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.05;margin:0;font-weight:700}
+h2{font-size:clamp(30px,4vw,46px);max-width:22ch}
+h3{font-size:22px}
+p{margin:0}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:var(--max);margin:0 auto}
+.lede{color:var(--dim);font-size:17px;max-width:62ch;margin-top:14px}
+
+/* Site header (as on the other pages) */
+/* Site header (as on the other pages) */
+:root{--text:#f4f6fb;--accent:#10d9a1;--border:rgba(255,255,255,.12)}
+    /* ── Nav ── */
+    header {
+      position: relative;
+      z-index: 10;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 16, 33, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+    nav {
+      max-width: 1480px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    nav a {
+      color: var(--text);
+      text-decoration: none;
+      margin-left: 18px;
+      font-size: 0.95rem;
+      opacity: 0.82;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    nav a:hover { opacity: 1; color: var(--accent); }
+
+    /* ── Utils dropdown ── */
+    .nav-utils-wrap {
+      position: relative;
+      display: inline-block;
+      margin-left: 18px;
+    }
+    .nav-utils-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      opacity: 0.82;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    .nav-utils-wrap:hover .nav-utils-btn,
+    .nav-utils-wrap.open .nav-utils-btn { opacity: 1; color: var(--accent); }
+    .nav-utils-caret { transition: transform 0.2s ease; }
+    .nav-utils-wrap:hover .nav-utils-caret,
+    .nav-utils-wrap.open .nav-utils-caret { transform: rotate(180deg); }
+    .nav-dropdown {
+      position: absolute;
+      top: 100%;
+      right: 0;
+      min-width: 210px;
+      background: #0d1526;
+      border: 1px solid rgba(16, 217, 161, 0.22);
+      border-radius: 12px;
+      padding: 8px;
+      padding-top: 20px;
+      box-shadow: 0 20px 56px rgba(0,0,0,0.6), 0 0 0 1px rgba(16,217,161,0.07);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-6px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 200;
+    }
+    .nav-dropdown::before {
+      content: '';
+      position: absolute;
+      top: -7px;
+      right: 18px;
+      width: 12px;
+      height: 12px;
+      background: #0d1526;
+      border-left: 1px solid rgba(16, 217, 161, 0.22);
+      border-top: 1px solid rgba(16, 217, 161, 0.22);
+      transform: rotate(45deg);
+    }
+    .nav-utils-wrap:hover .nav-dropdown,
+    .nav-utils-wrap.open .nav-dropdown { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      margin-left: 0;
+      opacity: 1;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-dropdown a:hover { background: rgba(16, 217, 161, 0.1); color: var(--accent); }
+    .nav-dropdown-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: rgba(16, 217, 161, 0.1);
+      border: 1px solid rgba(16, 217, 161, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.9rem;
+      line-height: 1;
+    }
+@media (max-width:520px){nav a{margin-left:12px;font-size:.88rem}}
+
+/* Hero: text beside a portrait screenshot of the arena */
+.hero{position:relative;background:
+  radial-gradient(ellipse 50% 70% at 75% 40%,rgba(124,244,255,.16),transparent 70%),
+  radial-gradient(ellipse 50% 60% at 15% 15%,rgba(16,217,161,.14),transparent 70%),var(--bg);
+  padding-top:clamp(28px,4vw,56px)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:clamp(24px,5vw,72px);align-items:center}
+.mark{font-size:clamp(52px,8.5vw,104px);color:var(--ice);letter-spacing:-.02em;text-shadow:0 0 40px rgba(124,244,255,.35)}
+.tag{font-size:clamp(20px,2.3vw,26px);font-family:'Space Grotesk',sans-serif;font-weight:500;margin-top:16px;max-width:26ch;line-height:1.25}
+.hero .lede{margin-top:16px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:12px;font-weight:600;text-decoration:none;font-size:17px}
+.btn.go{background:linear-gradient(180deg,#a6f8ff,#3fd8e6);color:#03141a;box-shadow:0 10px 30px rgba(124,244,255,.3)}
+.btn.go:hover{filter:brightness(1.08)}
+.btn.alt{border:1px solid #2c3a5c;color:var(--ink)}
+.btn.alt:hover{border-color:var(--ice)}
+.btn:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:26px;color:var(--dim);font-size:15px}
+.facts span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ice);margin-right:9px;vertical-align:2px}
+.screen{border-radius:16px;overflow:hidden;border:1px solid #26375a;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 60px rgba(124,244,255,.16)}
+.hero figure{margin:0;justify-self:center;max-width:420px;width:100%}
+.hero figcaption{color:var(--dim);font-size:14px;margin-top:10px}
+.sibling{margin-top:22px;color:var(--dim);font-size:15px}
+.sibling a{color:var(--ice)}
+
+/* Ships: portrait screenshot beside the card text */
+.ships{background:var(--bg2)}
+.fleet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:36px}
+.ship{background:#0c1222;border:1px solid var(--line);border-radius:18px;overflow:hidden;display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1fr)}
+.ship:hover{border-color:var(--c)}
+.ship img{width:100%;height:100%;object-fit:cover;aspect-ratio:2/3}
+.ship .body{padding:20px 22px 22px;display:flex;flex-direction:column;gap:10px}
+.ship .head{display:flex;align-items:center;gap:14px}
+.ship .plate{flex:none;width:64px;height:64px;border-radius:14px;overflow:hidden;
+  background:radial-gradient(120% 90% at 50% 45%,color-mix(in srgb,var(--c) 22%,#0b1020) 0%,#070a12 70%);
+  border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
+.ship .plate canvas{display:block;width:100%;height:100%}
+.ship .who span{display:block;color:var(--dim);font-size:14px}
+.power{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:24px;color:var(--c)}
+.ship p{color:#d4dbe8;font-size:15.5px}
+.ship .charge{color:var(--dim);font-size:14.5px;border-top:1px solid var(--line);padding-top:12px;margin-top:auto}
+.ship .charge b{color:var(--c);font-weight:600}
+@media (max-width:1000px){.fleet{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.ship{grid-template-columns:minmax(0,1fr)}.ship img{aspect-ratio:4/3;object-position:50% 70%}}
+
+/* Belt */
+.rocks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:28px}
+.rock{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:12px;background:#0b1120;border:1px solid var(--line)}
+.rock i{flex:none;width:26px;height:26px;border-radius:40% 55% 45% 60%;background:var(--r);box-shadow:0 0 14px var(--g,transparent);margin-top:2px}
+.rock b{display:block;font-family:'Space Grotesk',sans-serif;font-size:17px}
+.rock span{color:var(--dim);font-size:14.5px;line-height:1.45}
+
+/* Threats */
+.threats{background:linear-gradient(180deg,#070a18,#05070f)}
+.duo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,28px);margin-top:32px}
+.foe{padding:24px;border-radius:18px;border:1px solid color-mix(in srgb,var(--a) 28%,#1c2233);background:color-mix(in srgb,var(--a) 5%,#0b0e16);
+  display:grid;grid-template-columns:80px minmax(0,1fr);gap:6px 20px;align-items:start}
+.foe .pic{grid-row:span 3;width:80px;height:80px;border-radius:16px;overflow:hidden;
+  background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--a) 20%,#0b1020),#06080e 72%);border:1px solid color-mix(in srgb,var(--a) 45%,transparent)}
+.foe .pic canvas{display:block;width:100%;height:100%}
+.foe h3{color:var(--a)}
+.foe p{color:#d4dbe8}
+.foe .tag{justify-self:start;font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--a);
+  border:1px solid color-mix(in srgb,var(--a) 45%,transparent);border-radius:999px;padding:3px 10px;margin-top:4px;white-space:nowrap;width:max-content;max-width:100%}
+@media (max-width:1000px){.duo{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.foe{grid-template-columns:minmax(0,1fr)}.foe .pic{grid-row:auto}.foe .tag{white-space:normal}}
+
+/* Arsenal */
+.kit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:32px}
+.item{padding:18px;border-radius:14px;background:#0b1120;border:1px solid var(--line)}
+.item b{display:block;font-family:'Space Grotesk',sans-serif;font-size:18px;color:var(--k,var(--ink))}
+.item span{display:block;color:var(--dim);font-size:14.5px;margin-top:6px;line-height:1.45}
+
+/* Points */
+.more{background:var(--bg2)}
+.points{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:30px}
+.points b{display:block;font-family:'Space Grotesk',sans-serif;font-size:19px;margin-bottom:6px}
+.points p{color:var(--dim)}
+
+/* Close */
+.close{text-align:center;background:
+  radial-gradient(ellipse 60% 90% at 50% 100%,rgba(124,244,255,.18),transparent 70%),var(--bg)}
+.close h2{margin:0 auto;max-width:20ch}
+.close .lede{margin:14px auto 0}
+.close .cta{justify-content:center}
+.url{margin-top:18px;color:var(--dim);font-size:15px}
+footer{padding:22px max(5vw,16px);color:#6f7a90;font-size:13.5px;text-align:center;border-top:1px solid var(--line)}
+
+@media (max-width:900px){
+  .hero .wrap{grid-template-columns:minmax(0,1fr)}
+  .rocks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kit{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .points{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:640px){
+  .rocks,.kit{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-KYGHJ618TV"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-KYGHJ618TV');
+  </script>
+<script type="importmap">
+{
+  "imports": {
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-24-lb1",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-24-lb1",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-24-lb1",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-24-lb1"
+  }
+}
+</script>
+</head>
+<body>
+
+<header>
+  <nav>
+    <div><a href="https://www.ilyasakharov.com/">Ilya Sakharov</a></div>
+    <div>
+      <a href="/#experience">Experience</a>
+      <a href="/#companies">Companies</a>
+      <a href="/#writing">Writing</a>
+      <a href="/#contact">Contact</a>
+      <a href="/music.html">Music</a>
+      <div class="nav-utils-wrap" id="nav-utils-wrap">
+        <button class="nav-utils-btn" id="nav-utils-btn" aria-haspopup="true" aria-expanded="false">
+          Utils
+          <svg class="nav-utils-caret" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l4 4 4-4"/></svg>
+        </button>
+        <div class="nav-dropdown" role="menu">
+          <a href="/notepad.html" role="menuitem">
+            <span class="nav-dropdown-icon">🧹</span>
+            Clean Notepad
+          </a>
+          <a href="/tetris.html" role="menuitem">
+            <span class="nav-dropdown-icon">🟦</span>
+            Tetris
+          </a>
+          <a href="/games/shard-drift/" role="menuitem">
+            <span class="nav-dropdown-icon" style="padding:0;overflow:hidden;background:none;border:0"><img src="/images/shard-drift-icon.svg" alt="" width="28" height="28" style="display:block;width:28px;height:28px"></span>
+            Shard Drift
+          </a>
+          <a href="/games/shardfall/" role="menuitem" class="active-item">
+            <span class="nav-dropdown-icon" style="padding:0;overflow:hidden;background:none;border:0"><img src="/images/shardfall-icon.svg" alt="" width="28" height="28" style="display:block;width:28px;height:28px"></span>
+            Shardfall
+          </a>
+          <a href="/pdf-editor.html" role="menuitem">
+            <span class="nav-dropdown-icon">📄</span>
+            PDF Editor
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+</header>
+
+<section class="band hero">
+  <div class="wrap">
+    <div>
+      <h1 class="mark">Shardfall</h1>
+      <p class="tag">The belt is falling, and you're flying straight up into it.</p>
+      <p class="lede">A vertical shooter where rocks rain down from the top of the screen and everything comes at you head-on. Blast your way through sector after sector, grab the gear tumbling past, dodge alien raiders and charge up a super power that can stop time, crush gravity or deploy a pair of turrets.</p>
+      <div class="cta">
+        <a class="btn go" href="/games/shardfall/">Play free in your browser</a>
+        <a class="btn alt" href="#ships">Meet the fleet</a>
+      </div>
+      <div class="facts"><span>Free, no download</span><span>Keyboard or touch</span><span>Its own global leaderboard</span></div>
+      <p class="sibling">Shardfall is the vertical sibling of <a href="/games/shard-drift/about/">Shard Drift</a>: the same fleet, rocks and aliens, now coming at you head-on.</p>
+    </div>
+    <figure>
+      <img class="screen" src="/games/shardfall/about/hero.jpg" alt="The Wraith at the bottom of the arena firing a death ray straight up through the falling rocks, with a missile buoy ticking down nearby and a uranium rock glowing green" width="800" height="1200">
+      <figcaption>Death ray: a beam straight up that burns through everything in its column.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band ships" id="ships">
+  <div class="wrap">
+    <h2>Four fighters, four super powers</h2>
+    <p class="lede">All four fly and shoot the same, so the choice comes down to the power you want in your pocket. Each one charges faster when you play to that ship's style, and every ship tops it up with the energy shards that broken rocks drop. It goes off at the press of a key.</p>
+    <div class="fleet" id="fleet"></div>
+  </div>
+</section>
+
+<section class="band belt">
+  <div class="wrap">
+    <h2>Rocks that come down hard</h2>
+    <p class="lede">Each sector lasts forty seconds of falling rock, in front of a new planet, moon or black hole. Clear it for a bonus, and the next one falls faster and thicker. Large rocks split in two, and the halves split again, each piece worth more than the last.</p>
+    <div class="rocks" id="rocks"></div>
+  </div>
+</section>
+
+<section class="band threats">
+  <div class="wrap">
+    <h2>From sector 2, they come in from above</h2>
+    <p class="lede">Alien ships drop into the arena one at a time. Each plays by its own rules, and each is worth hundreds of points if you can bring it down.</p>
+    <div class="duo">
+      <div class="foe" style="--a:#ff6b76">
+        <div class="pic"><canvas data-alien="hunter" role="img" aria-label="The Hunter: a black dagger hull with pincer blades and red slit eyes"></canvas></div>
+        <h3>The Hunter</h3>
+        <p>It swoops down, strafes across your path and fires bolts aimed right at you. It takes three hits to bring down, so keep moving while you work on it.</p>
+        <span class="tag">Hunts you</span>
+      </div>
+      <div class="foe" style="--a:#d6ff4a">
+        <div class="pic"><canvas data-alien="scavenger" role="img" aria-label="The Scavenger: a saucer with a glass dome, a green pilot and two claw arms"></canvas></div>
+        <h3>The Scavenger</h3>
+        <p>It's after your loot. It heads for a buoy, reels it in with a tractor beam and flees, its hull glowing red with the haul. Shoot it down and the buoy drops back for you to grab.</p>
+        <span class="tag">Steals your loot</span>
+      </div>
+      <div class="foe" style="--a:#ffae3a">
+        <div class="pic"><canvas data-alien="saboteur" role="img" aria-label="The Saboteur: an orange four-armed cross round a domed hub"></canvas></div>
+        <h3>The Saboteur</h3>
+        <p>From sector 3 it crosses the screen planting five proximity mines. Come close and a mine wakes, blinks red and throws itself at your ship. Shoot them early, or let a shield or halo take the hit.</p>
+        <span class="tag">Mines your path</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band arsenal">
+  <div class="wrap">
+    <h2>Gear that falls your way</h2>
+    <p class="lede">Buoys drift down packed with weapons: fly into one to collect it, but don't shoot it, or it blows up. What you collect stays with you from sector to sector.</p>
+    <div class="kit" id="kit"></div>
+  </div>
+</section>
+
+<section class="band more">
+  <div class="wrap">
+    <h2>Made for a quick run</h2>
+    <div class="points">
+      <div><b>Sound that reacts</b><p>Every effect is synthesised live, the same as in Shard Drift: rocks ring differently by material, time slows into deep echoes, and a voice calls out when your power is ready.</p></div>
+      <div><b>Play anywhere</b><p>Arrow keys or WASD on a laptop. On a phone or tablet, drag anywhere and your ship follows your finger while it fires on its own, with buttons for your power and weapons.</p></div>
+      <div><b>Climb its own board</b><p>Shardfall keeps its own global leaderboard, apart from Shard Drift's. You get a pilot name on your first flight, and can change it to your own.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band close">
+  <div class="wrap">
+    <h2>Pick a ship and fly into the fall</h2>
+    <p class="lede">No account, no download, no waiting. Open the page and press Launch.</p>
+    <div class="cta"><a class="btn go" href="/games/shardfall/">Play Shardfall</a></div>
+    <p class="url">ilyasakharov.com/games/shardfall</p>
+  </div>
+</section>
+
+<footer>All artwork in Shardfall is drawn in code and every sound is generated as you play. Screenshots are from the game. <a href="/games/shardfall/">Play Shardfall</a></footer>
+
+<script>
+{
+  const ships = [
+    { id: 'talon', name: 'Talon', role: 'Strike fighter', power: 'Sentinels', c: 'var(--talon)', img: '/games/shardfall/about/power-talon.jpg',
+      alt: 'The Talon at the bottom of the arena between its two sentinel turrets, each tracing a dashed sight line up to a rock',
+      text: 'Lands two auto-turrets either side of your ship. They pick off whatever falls closest for eight seconds, ten rounds each.',
+      charge: 'Charges on <b>accurate shooting</b>: hits in a row, long-range kills and downed aliens.' },
+    { id: 'wraith', name: 'Wraith', role: 'Needle interceptor', power: 'Chrono Drive', c: 'var(--wraith)', img: '/games/shardfall/about/power-wraith.jpg',
+      alt: 'The Wraith flying through a slowed, greyed-out arena, the falling stars stretched into streaks',
+      text: 'Slows the world to a quarter speed for ten seconds. Rocks and aliens crawl, while you, your shots and your missiles keep full pace.',
+      charge: 'Charges on <b>speed and nerve</b>: flying fast, near misses and kills at top speed.' },
+    { id: 'mantis', name: 'Mantis', role: 'Heavy brawler', power: 'Gravity Crush', c: 'var(--mantis)', img: '/games/shardfall/about/power-mantis.jpg',
+      alt: 'The Mantis in a violet glow, purple lightning dragging nearby rocks onto a ring around its hull',
+      text: 'Drags up to ten nearby targets onto a ring around the hull for a second, then a plasma shockwave hits each one and flings the rest away.',
+      charge: 'Charges on <b>brawling up close</b>: point-blank kills, halo kills, shield hits and being surrounded.' },
+    { id: 'corsair', name: 'Corsair', role: 'Stealth raider', power: 'Phantom Shift', c: 'var(--corsair)', img: '/games/shardfall/about/power-corsair.jpg',
+      alt: 'The Corsair in a frozen, mint-tinted arena while its specter marks falling rocks with glowing sigils',
+      text: 'Stops time for three seconds. You pass through everything while your specter marks the ten nearest targets, and each takes a hit when time returns.',
+      charge: 'Charges on <b>scavenging</b>: buoys (more for last-second grabs), shields and halos, and on its own twice as fast as the rest.' }
+  ];
+  document.getElementById('fleet').innerHTML = ships.map(s => `
+    <article class="ship" style="--c:${s.c}">
+      <img src="${s.img}" alt="${s.alt}" width="800" height="1200" loading="lazy">
+      <div class="body">
+        <div class="head">
+          <div class="plate"><canvas data-ship="${s.id}" role="img" aria-label="The ${s.name}"></canvas></div>
+          <div class="who"><h3>${s.name}</h3><span>${s.role}</span></div>
+        </div>
+        <div class="power">${s.power}</div>
+        <p>${s.text}</p>
+        <p class="charge">${s.charge}</p>
+      </div>
+    </article>`).join('');
+
+  const rocks = [
+    ['Stone', '#55524f', 'rgba(255,170,80,.35)', 'Charcoal with glowing amber seams. The most common rock in the belt.'],
+    ['Iron', '#6b6f78', '', 'Polished meteoritic iron, dimpled and spotted with rust.'],
+    ['Copper', '#e2906f', '', 'Bright salmon copper with malachite-green patches.'],
+    ['Diamond', '#bfe9f5', 'rgba(150,230,255,.6)', 'The rarest, with at least one every sector. Takes two hits and scores half as much again.'],
+    ['Uranium', '#3aa64a', 'rgba(90,255,110,.6)', 'From sector 2. Break it and a radioactive cloud drifts down for five seconds, deadly to touch.'],
+    ['Obsidian', '#24202c', 'rgba(197,140,255,.55)', 'From sector 3. Black glass crackling with violet light.']
+  ];
+  document.getElementById('rocks').innerHTML = rocks.map(r =>
+    `<div class="rock"><i style="--r:${r[1]};--g:${r[2] || 'transparent'}"></i><div><b>${r[0]}</b><span>${r[3]}</span></div></div>`).join('');
+
+  const kit = [
+    ['Nuke', '#ffb347', 'A fire ring sweeps the screen from your ship and destroys everything it reaches. Hold up to three.'],
+    ['Homing missiles', '#ff8a2a', 'A pair at a time, each locked on one of the two nearest targets.'],
+    ['Death ray', '#58b8ff', 'Charges for a moment, then burns straight up through a whole column.'],
+    ['Rapid fire', '#ff6bd6', 'Ten seconds of a three-way spread at twenty shots a second.'],
+    ['Electric shield', '#7ab8ff', 'Crackles around your hull and soaks up one hit.'],
+    ['Kinetic halo', '#9fe8ff', 'Three diamonds orbit your ship and smash any rock, bolt or mine they touch.'],
+    ['Streaks', '#7cf4ff', 'Chain kills within two seconds to multiply your score up to three times.'],
+    ['Extra ships', '#57ff8a', 'Three ships to start, and one more every 20,000 points.']
+  ];
+  document.getElementById('kit').innerHTML = kit.map(k =>
+    `<div class="item" style="--k:${k[1]}"><b>${k[0]}</b><span>${k[2]}</span></div>`).join('');
+}
+</script>
+<script>
+(function () {
+  var wrap = document.getElementById('nav-utils-wrap');
+  var btn  = document.getElementById('nav-utils-btn');
+  if (wrap && btn) {
+    btn.addEventListener('click', function () {
+      var open = wrap.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open);
+    });
+    document.addEventListener('click', function (e) {
+      if (!wrap.contains(e.target)) {
+        wrap.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+})();
+</script>
+<script type="module">
+// Each card's plate shows its ship nose up (and each alien tile its alien) as
+// the game draws it: engines lit, nav lights blinking, gently bobbing. Plates
+// draw only while on screen, and hold still for reduced motion.
+import { paintPlayerShip } from '/games/shard-drift/ships.js';
+import { paintAlienShip } from '/games/shard-drift/aliens.js';
+const rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const plates = [...document.querySelectorAll('.plate canvas, .foe canvas')].map((cv, i) => ({ cv, id: cv.dataset.ship, alien: cv.dataset.alien, seed: i * 1.7, on: false }));
+function draw(p, t) {
+  const cv = p.cv, w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  // Stars falling past, as in the game.
+  g.fillStyle = 'rgba(255,255,255,.5)';
+  for (let k = 0; k < 12; k++) {
+    const y = ((k * 23.7 + p.seed * 5) % h + (rm ? 0 : (t * 14 + k * 13) % h)) % h;
+    g.fillRect((k * 37.1 + p.seed * 9) % w, y, 1, 1);
+  }
+  g.save();
+  g.translate(w / 2 + (rm ? 0 : Math.sin(t * 0.9 + p.seed) * 1.2), h / 2 + (rm ? 0 : Math.sin(t * 1.3 + p.seed) * 1.2));
+  g.rotate(-Math.PI / 2);
+  if (p.alien) {
+    const k = Math.min(w, h) / 38; g.scale(k, k);
+    paintAlienShip(g, { type: p.alien, age: t, heading: 0, x: 0, y: 0 }, t, rm);
+  } else {
+    const k = Math.min(w, h) / 44; g.scale(k, k);
+    paintPlayerShip(g, p.id, { thrusting: true, rapidFire: 0, missiles: 2 }, { t, rm });
+  }
+  g.restore();
+}
+const io = new IntersectionObserver(es => es.forEach(e => { plates.find(p => p.cv === e.target).on = e.isIntersecting; }));
+plates.forEach(p => { io.observe(p.cv); draw(p, 0); });
+function frame(now) { for (const p of plates) if (p.on) draw(p, now / 1000); if (!rm) requestAnimationFrame(frame); }
+if (rm) addEventListener('resize', () => plates.forEach(p => draw(p, 0))); else requestAnimationFrame(frame);
+</script>
+</body>
+</html>

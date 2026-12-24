@@ -2,7 +2,7 @@
 
 A vertical-scrolling sibling of [Shard Drift](../shard-drift/README.md). You fly up through a falling mineral belt with the same four fighters, super powers, rocks, aliens, buoys and pickups. Everything falls towards you, and you shoot it head-on.
 
-Play it at `/games/shardfall/`.
+Play it at `/games/shardfall/`. The about page, `/games/shardfall/about/`, introduces the game before you play. It's where the home page's "Current vibe project" card leads, and its **Play** buttons open the game, as with Shard Drift.
 
 ## How to play
 
@@ -102,3 +102,8 @@ Each reward shows as a popup in the power's colour, as in Shard Drift. The Wrait
 - **[leaderboard.js](leaderboard.js)** is the Supabase client: plain `fetch`, the publishable key, and `runStats()`. **[leaderboard-ui.js](leaderboard-ui.js)** holds the game-over board, the name editor, the top 10 beside the arena and the top-100 dialog. Both are ES modules and put nothing on `window`.
 - **[index.html](index.html)**: the page, with the site nav and an import map. The map pins Shardfall's own modules and the shared Shard Drift modules to one `?v=` stamp. **Bump it whenever any Shardfall module or shared Shard Drift module changes**, because Shard Drift's own stamp doesn't cover this page.
 - **Icon:** `/images/shardfall-icon.svg`. It's in the Utils menu of every page and in `sitemap.xml`.
+- **[about/index.html](about/index.html)**: the about page, built like Shard Drift's.
+  - It has the hero, the four ships and their powers, the rocks, the aliens, the gear, and a closing **Play** button.
+  - Its screenshots (`about/hero.jpg`, `about/power-*.jpg`) are taken from the game.
+  - Its ship and alien tiles are drawn live by `ships.js` and `aliens.js`, through an import map on Shardfall's stamp, so bump that too.
+  - **Keep it in step with game changes,** like this README.
