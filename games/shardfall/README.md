@@ -17,6 +17,7 @@ Play it at `/games/shardfall/`. The about page, `/games/shardfall/about/`, intro
 
 - **Sectors:** each sector lasts 40 seconds of rocks. When they've passed or been cleared, you get a bonus of 500 × the sector number, and the next sector starts with a new planet or star in the backdrop. Rocks fall faster and come more often each sector.
 - **Lives:** three, plus one every 20,000 points. After a crash you return at the bottom with 2 seconds of invulnerability.
+- **Starting kit:** every run starts with one nuke and a pair of homing missiles. Shard Drift starts with neither. More come from buoys as usual.
 - **Streaks:** kills within 2 seconds of each other raise the multiplier by 0.5 every 4 kills, up to ×3.
 - **Best score** is kept in the browser. Every finished run also goes to Shardfall's own global leaderboard (see below).
 
