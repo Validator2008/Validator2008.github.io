@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Shardfall — Ilya Sakharov</title>
+  <meta name="description" content="A free vertical-scrolling space shooter in your browser: fly up through a falling asteroid belt with four fighters and four super powers.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="/images/shardfall-icon.svg">
+  <link rel="canonical" href="https://www.ilyasakharov.com/games/shardfall/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ilya Sakharov">
+  <meta property="og:title" content="Shardfall: a vertical shooter through a falling belt">
+  <meta property="og:description" content="A free vertical-scrolling space shooter in your browser: fly up through a falling asteroid belt with four fighters and four super powers.">
+  <meta property="og:url" content="https://www.ilyasakharov.com/games/shardfall/">
+  <meta name="twitter:card" content="summary">
+  <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "Shardfall",
+    "url": "https://www.ilyasakharov.com/games/shardfall/",
+    "description": "A free vertical-scrolling space shooter in your browser: fly up through a falling asteroid belt with four fighters and four super powers.",
+    "genre": ["Arcade", "Shooter"],
+    "playMode": "SinglePlayer",
+    "gamePlatform": "Web browser",
+    "applicationCategory": "Game",
+    "operatingSystem": "Any",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "author": { "@type": "Person", "name": "Ilya Sakharov", "url": "https://www.ilyasakharov.com/" }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b1021;
+      --bg-2: #0f172a;
+      --card: rgba(255, 255, 255, 0.04);
+      --card-strong: rgba(255, 255, 255, 0.08);
+      --accent: #10d9a1;
+      --accent-2: #7cf4ff;
+      --text: #f4f6fb;
+      --muted: #c8d0e0;
+      --border: rgba(255, 255, 255, 0.12);
+      --shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(16, 217, 161, 0.08), transparent 30%),
+                  radial-gradient(circle at 80% 0%, rgba(124, 244, 255, 0.12), transparent 35%),
+                  linear-gradient(160deg, var(--bg), var(--bg-2));
+      background-attachment: fixed;
+      min-height: 100vh;
+      color: var(--text);
+    }
+
+    /* ── Nav ── */
+    /* Not sticky on this page: scrolled away, it leaves the arena more room. */
+    header {
+      position: relative;
+      z-index: 10;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 16, 33, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+    nav {
+      max-width: 1480px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    nav a {
+      color: var(--text);
+      text-decoration: none;
+      margin-left: 18px;
+      font-size: 0.95rem;
+      opacity: 0.82;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    nav a:hover { opacity: 1; color: var(--accent); }
+
+    /* ── Utils dropdown ── */
+    .nav-utils-wrap {
+      position: relative;
+      display: inline-block;
+      margin-left: 18px;
+    }
+    .nav-utils-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      opacity: 0.82;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    .nav-utils-wrap:hover .nav-utils-btn,
+    .nav-utils-wrap.open .nav-utils-btn { opacity: 1; color: var(--accent); }
+    .nav-utils-caret { transition: transform 0.2s ease; }
+    .nav-utils-wrap:hover .nav-utils-caret,
+    .nav-utils-wrap.open .nav-utils-caret { transform: rotate(180deg); }
+    .nav-dropdown {
+      position: absolute;
+      top: 100%;
+      right: 0;
+      min-width: 210px;
+      background: #0d1526;
+      border: 1px solid rgba(16, 217, 161, 0.22);
+      border-radius: 12px;
+      padding: 8px;
+      padding-top: 20px;
+      box-shadow: 0 20px 56px rgba(0,0,0,0.6), 0 0 0 1px rgba(16,217,161,0.07);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-6px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 200;
+    }
+    .nav-dropdown::before {
+      content: '';
+      position: absolute;
+      top: -7px;
+      right: 18px;
+      width: 12px;
+      height: 12px;
+      background: #0d1526;
+      border-left: 1px solid rgba(16, 217, 161, 0.22);
+      border-top: 1px solid rgba(16, 217, 161, 0.22);
+      transform: rotate(45deg);
+    }
+    .nav-utils-wrap:hover .nav-dropdown,
+    .nav-utils-wrap.open .nav-dropdown { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      margin-left: 0;
+      opacity: 1;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-dropdown a:hover { background: rgba(16, 217, 161, 0.1); color: var(--accent); }
+    .nav-dropdown-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: rgba(16, 217, 161, 0.1);
+      border: 1px solid rgba(16, 217, 161, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.9rem;
+      line-height: 1;
+    }
+    /* ── Layout ── */
+    main {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+    h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, var(--text) 0%, #efa673 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+    }
+    .credits {
+      margin-top: 18px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      opacity: 0.75;
+    }
+    .credits a { color: var(--accent); }
+    /* ── Shardfall ── */
+    .sf-wrap { display: flex; gap: 24px; align-items: flex-start; justify-content: center; }
+    .sf-stage { position: relative; flex: 0 1 600px; min-width: 0; display: flex; justify-content: center; }
+    .sf-canvas { display: block; border-radius: 14px; border: 1px solid var(--border); box-shadow: var(--shadow); background: #05070d; touch-action: none; outline: none; }
+    .sf-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; pointer-events: none; }
+    .sf-overlay[hidden] { display: none; }
+    .sf-panel { pointer-events: auto; width: min(460px, 100%); text-align: center; background: rgba(8, 12, 24, 0.82); border: 1px solid var(--border); border-radius: 16px; padding: 22px 18px; backdrop-filter: blur(6px); }
+    .sf-logo { font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.8rem, 6vw, 2.6rem); letter-spacing: 0.08em; background: linear-gradient(180deg, #ffffff 0%, #7cf4ff 55%, #10d9a1 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .sf-tag { color: var(--muted); font-size: 0.9rem; margin: 6px 0 14px; }
+    .sf-new { color: #c6ff6b; }
+    .sf-ships { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    .sf-ships[hidden], .sf-power-note[hidden] { display: none; }
+    .sf-ship { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+    .sf-ship:hover { background: var(--card-strong); }
+    .sf-ship.on { border-color: var(--accent); background: rgba(16, 217, 161, 0.1); }
+    .sf-ship canvas { width: 64px; height: 64px; }
+    .sf-ship-name { font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 0.9rem; }
+    .sf-ship-power { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; }
+    .sf-power-note { font-size: 0.8rem; color: var(--muted); min-height: 2.6em; margin-bottom: 14px; }
+    .sf-power-note span { opacity: 0.8; }
+    .sf-btn { font: 600 1rem 'Space Grotesk', sans-serif; color: #04110c; background: var(--accent); border: 0; border-radius: 999px; padding: 11px 34px; cursor: pointer; box-shadow: 0 8px 24px rgba(16, 217, 161, 0.3); }
+    .sf-btn:hover { filter: brightness(1.08); }
+    .sf-best { margin-top: 10px; font: 500 0.8rem 'JetBrains Mono', monospace; color: var(--muted); min-height: 1em; }
+    .sf-touch { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 10px); justify-content: center; gap: 8px; pointer-events: none; }
+    .sf-is-touch .sf-touch { display: flex; }
+    .sf-is-touch .sf-stage { margin-bottom: 58px; }
+    .sf-touch button { pointer-events: auto; font: 600 0.75rem 'Inter', sans-serif; color: var(--text); background: rgba(8, 12, 24, 0.7); border: 1px solid var(--border); border-radius: 999px; padding: 9px 12px; touch-action: none; }
+    .sf-side { flex: 0 0 260px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; font-size: 0.85rem; color: var(--muted); }
+    .sf-side h3 { font-family: 'Space Grotesk', sans-serif; color: var(--text); font-size: 1rem; margin: 4px 0 10px; }
+    .sf-side h3:not(:first-child) { margin-top: 18px; }
+    .sf-keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
+    .sf-keys dt { white-space: nowrap; }
+    .sf-keys kbd { font: 500 0.72rem 'JetBrains Mono', monospace; color: var(--text); background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+    .sf-hint { margin-top: 10px; font-size: 0.78rem; opacity: 0.85; }
+    .sf-list { padding-left: 16px; display: grid; gap: 8px; }
+    .sf-list b { color: var(--text); font-weight: 600; }
+    @media (max-width: 900px) {
+      .sf-side { display: none; }
+      main { padding: 16px 8px 40px; }
+    }
+  </style>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-KYGHJ618TV"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-KYGHJ618TV');
+  </script>
+</head>
+<body>
+
+<header>
+  <nav>
+    <div><a href="https://www.ilyasakharov.com/">Ilya Sakharov</a></div>
+    <div>
+      <a href="/#experience">Experience</a>
+      <a href="/#companies">Companies</a>
+      <a href="/#writing">Writing</a>
+      <a href="/#contact">Contact</a>
+      <a href="/music.html">Music</a>
+      <div class="nav-utils-wrap" id="nav-utils-wrap">
+        <button class="nav-utils-btn" id="nav-utils-btn" aria-haspopup="true" aria-expanded="false">
+          Utils
+          <svg class="nav-utils-caret" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l4 4 4-4"/></svg>
+        </button>
+        <div class="nav-dropdown" role="menu">
+          <a href="/notepad.html" role="menuitem">
+            <span class="nav-dropdown-icon">🧹</span>
+            Clean Notepad
+          </a>
+          <a href="/tetris.html" role="menuitem">
+            <span class="nav-dropdown-icon">🟦</span>
+            Tetris
+          </a>
+          <a href="/games/shard-drift/" role="menuitem">
+            <span class="nav-dropdown-icon" style="padding:0;overflow:hidden;background:none;border:0"><img src="/images/shard-drift-icon.svg" alt="" width="28" height="28" style="display:block;width:28px;height:28px"></span>
+            Shard Drift
+          </a>
+          <a href="/games/shardfall/" role="menuitem" class="active-item">
+            <span class="nav-dropdown-icon" style="padding:0;overflow:hidden;background:none;border:0"><img src="/images/shardfall-icon.svg" alt="" width="28" height="28" style="display:block;width:28px;height:28px"></span>
+            Shardfall
+          </a>
+          <a href="/pdf-editor.html" role="menuitem">
+            <span class="nav-dropdown-icon">📄</span>
+            PDF Editor
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <h1>Shardfall</h1>
+  <p class="subtitle">Fly up through a falling mineral belt. Same fleet, same powers as <a href="/games/shard-drift/" style="color:var(--accent)">Shard Drift</a>, now head-on.</p>
+
+  <div id="shardfall">
+    <noscript><p class="subtitle">Shardfall needs JavaScript to run.</p></noscript>
+  </div>
+
+  <p class="credits">All ship, rock and effect artwork is drawn in code and every sound is synthesised in the browser, with no third-party assets. Ships, rocks, aliens and sounds are shared with Shard Drift.</p>
+</main>
+
+<script>
+(function () {
+  var wrap = document.getElementById('nav-utils-wrap');
+  var btn  = document.getElementById('nav-utils-btn');
+  if (wrap && btn) {
+    btn.addEventListener('click', function () {
+      var open = wrap.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open);
+    });
+    document.addEventListener('click', function (e) {
+      if (!wrap.contains(e.target)) {
+        wrap.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+})();
+</script>
+<!-- Shardfall loads as ES modules: its own game.js plus Shard Drift's shared
+     art and sound modules. The import map pins every module to one version
+     stamp, so a browser never mixes fresh and cached files. When you publish
+     a change to either game's modules, replace the ?v= value below (all
+     lines at once). -->
+<script type="importmap">
+{
+  "imports": {
+    "/games/shardfall/game.js": "/games/shardfall/game.js?v=2026-12-24-sf3",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-24-sf3",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-24-sf3",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-24-sf3",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-24-sf3",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-24-sf3",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-24-sf3",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-24-sf3",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-24-sf3",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-24-sf3"
+  }
+}
+</script>
+<script type="module">
+  import { mount } from '/games/shardfall/game.js';
+  mount(document.getElementById('shardfall'));
+</script>
+</body>
+</html>

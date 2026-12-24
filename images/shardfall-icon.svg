@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Shardfall">
+  <defs>
+    <linearGradient id="sfBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#05070f"/>
+      <stop offset="0.6" stop-color="#101a38"/>
+      <stop offset="1" stop-color="#1d2f5c"/>
+    </linearGradient>
+    <radialGradient id="sfNebula" cx="0.8" cy="0.2" r="0.6">
+      <stop offset="0" stop-color="#10d9a1" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#10d9a1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sfFall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cf4ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#bff8ff" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="sfShard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8fbff"/>
+      <stop offset="0.5" stop-color="#7cf4ff"/>
+      <stop offset="1" stop-color="#2a8fb3"/>
+    </linearGradient>
+    <linearGradient id="sfRock" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8a8378"/>
+      <stop offset="1" stop-color="#2c2a2c"/>
+    </linearGradient>
+    <linearGradient id="sfShip" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c8662f"/>
+      <stop offset="0.5" stop-color="#ffc08a"/>
+      <stop offset="1" stop-color="#c8662f"/>
+    </linearGradient>
+    <linearGradient id="sfFlame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.4" stop-color="#5ef0ff"/>
+      <stop offset="1" stop-color="#5ef0ff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="sfClip"><rect x="0" y="0" width="64" height="64" rx="14"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#sfClip)">
+    <rect width="64" height="64" fill="url(#sfBg)"/>
+    <rect width="64" height="64" fill="url(#sfNebula)"/>
+
+    <!-- Stars streaking down -->
+    <g stroke="#ffffff" stroke-linecap="round">
+      <line x1="8" y1="8" x2="8" y2="12" stroke-width="0.7" opacity="0.6"/>
+      <line x1="55" y1="36" x2="55" y2="41" stroke-width="0.7" opacity="0.5"/>
+      <line x1="12" y1="40" x2="12" y2="43" stroke-width="0.6" opacity="0.5"/>
+      <line x1="47" y1="5" x2="47" y2="8" stroke-width="0.6" opacity="0.6"/>
+    </g>
+
+    <!-- Falling shards with trails -->
+    <rect x="14.2" y="-2" width="1.6" height="17" fill="url(#sfFall)" opacity="0.8"/>
+    <path d="M15 14 L18 19 L15 25 L12 19 Z" fill="url(#sfShard)" stroke="#ffffff" stroke-width="0.6"/>
+    <rect x="44.3" y="-2" width="1.4" height="10" fill="url(#sfFall)" opacity="0.7"/>
+    <path d="M45 8 L47.4 12 L45 16.5 L42.6 12 Z" fill="url(#sfShard)" stroke="#ffffff" stroke-width="0.5"/>
+
+    <!-- A rock -->
+    <path d="M30 6 C36 4 42 8 41 14 C40 19 34 21 29 19 C24 17 24 9 30 6 Z" fill="url(#sfRock)" stroke="#ffb347" stroke-opacity="0.5" stroke-width="0.8"/>
+    <path d="M29 10 L33 13 L36 11" fill="none" stroke="#ffb347" stroke-width="0.9" stroke-linecap="round" opacity="0.9"/>
+
+    <!-- Shots going up -->
+    <g stroke-linecap="round">
+      <line x1="32" y1="24" x2="32" y2="30" stroke="#8cbeff" stroke-width="2.4" opacity="0.55"/>
+      <line x1="32" y1="24" x2="32" y2="28" stroke="#f4f8ff" stroke-width="1.1"/>
+    </g>
+
+    <!-- The ship, nose up -->
+    <path d="M30.6 55 L31.2 62 L32 64 L32.8 62 L33.4 55 Z" fill="url(#sfFlame)"/>
+    <path d="M32 33 L35 41 L44 50 L44 54 L35.5 52 L34 56 L30 56 L28.5 52 L20 54 L20 50 L29 41 Z" fill="url(#sfShip)" stroke="#6e3518" stroke-width="0.8" stroke-linejoin="round"/>
+    <path d="M32 37 L33.6 44 L32 46 L30.4 44 Z" fill="#7cf4ff" opacity="0.9"/>
+  </g>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="13.5" fill="none" stroke="#7cf4ff" stroke-opacity="0.35"/>
+</svg>
