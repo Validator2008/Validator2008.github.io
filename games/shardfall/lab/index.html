@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shardfall lab — Ilya Sakharov</title>
+  <!-- A tool for trying changes, not a page for visitors: kept out of search
+       engines, the nav and the sitemap. Nothing here reaches the leaderboard. -->
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/svg+xml" href="/images/shardfall-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b1021;
+      --bg-2: #0f172a;
+      --card: rgba(255, 255, 255, 0.04);
+      --card-strong: rgba(255, 255, 255, 0.08);
+      --accent: #10d9a1;
+      --accent-2: #7cf4ff;
+      --text: #f4f6fb;
+      --muted: #c8d0e0;
+      --border: rgba(255, 255, 255, 0.12);
+      --shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+      --changed: #ffcf5a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: linear-gradient(160deg, var(--bg), var(--bg-2)); min-height: 100vh; color: var(--text); }
+    .lab-top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 14px 20px 0; max-width: 1480px; margin: 0 auto; }
+    .lab-top h1 { font: 700 1.4rem 'Space Grotesk', sans-serif; }
+    .lab-top h1 span { color: var(--changed); }
+    .lab-top p { color: var(--muted); font-size: 0.82rem; }
+    .lab-top a { color: var(--accent); }
+    .lab-main { display: flex; gap: 20px; align-items: flex-start; justify-content: center; padding: 14px 20px 40px; max-width: 1480px; margin: 0 auto; }
+    #shardfall { flex: 0 1 600px; min-width: 0; }
+    #shardfall .sf-side { display: none; }
+
+    /* The control panel */
+    .lab { flex: 0 0 400px; max-height: calc(100vh - 80px); overflow-y: auto; position: sticky; top: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px 16px; font-size: 0.82rem; color: var(--muted); }
+    .lab section { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+    .lab section:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+    .lab h2 { font: 600 0.95rem 'Space Grotesk', sans-serif; color: var(--text); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
+    .lab h2 small { font: 400 0.72rem 'Inter', sans-serif; color: var(--muted); }
+    .lab .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+    .lab .row > b { min-width: 64px; color: var(--text); font-weight: 500; }
+    .lab button { font: 500 0.78rem 'Inter', sans-serif; color: var(--text); background: var(--card-strong); border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; cursor: pointer; }
+    .lab button:hover { border-color: var(--accent); }
+    .lab button.on { background: rgba(16, 217, 161, 0.18); border-color: var(--accent); }
+    .lab button.go { background: var(--accent); color: #04110c; border-color: transparent; font-weight: 600; }
+    .lab button:disabled { opacity: 0.4; cursor: default; border-color: var(--border); }
+    .lab label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+    .lab select, .lab input[type=number], .lab input[type=search] { font: 500 0.78rem 'JetBrains Mono', monospace; color: var(--text); background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+    .lab input[type=search] { width: 100%; font-family: 'Inter', sans-serif; margin-bottom: 8px; }
+    .read { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; font: 0.76rem 'JetBrains Mono', monospace; }
+    .read span b { color: var(--text); font-weight: 500; }
+    .note { font-size: 0.74rem; opacity: 0.8; margin-top: 4px; }
+
+    /* Tuning tables */
+    details { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; background: rgba(0, 0, 0, 0.15); }
+    details[hidden] { display: none; }
+    summary { cursor: pointer; padding: 6px 9px; color: var(--text); font-weight: 500; display: flex; justify-content: space-between; }
+    summary .n { color: var(--changed); font-size: 0.72rem; }
+    .fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 4px 9px 9px; align-items: center; }
+    .fields .k { font: 0.74rem 'JetBrains Mono', monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fields .k.sub { padding-left: 12px; }
+    .fields .k.head { grid-column: 1 / -1; color: var(--accent-2); margin-top: 4px; }
+    .fields input { width: 92px; text-align: right; }
+    .fields .chg .k, .fields input.chg { color: var(--changed); }
+    .fields input.chg { border-color: var(--changed); }
+    .fields [hidden] { display: none; }
+    textarea { width: 100%; min-height: 90px; font: 0.72rem 'JetBrains Mono', monospace; color: var(--text); background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border); border-radius: 6px; padding: 6px; margin-top: 6px; }
+    @media (max-width: 1100px) {
+      .lab-main { flex-direction: column; align-items: center; }
+      .lab { position: static; max-height: none; width: min(600px, 100%); flex: none; }
+    }
+  </style>
+  <link rel="stylesheet" href="/games/shardfall/game.css?v=2026-12-24-lab1">
+</head>
+<body>
+
+<div class="lab-top">
+  <h1>Shardfall <span>lab</span></h1>
+  <p>Try changes on the live game. Nothing here reaches the leaderboard or your saved best score. <a href="/games/shardfall/">Back to the game</a></p>
+</div>
+
+<div class="lab-main">
+  <div id="shardfall"></div>
+  <aside class="lab" id="lab" aria-label="Lab controls">
+
+    <section>
+      <h2>Status <small data-mode></small></h2>
+      <div class="read" data-read></div>
+    </section>
+
+    <section>
+      <h2>Run</h2>
+      <div class="row"><b>Ship</b><span data-ships></span></div>
+      <div class="row"><b>Play</b>
+        <button class="go" data-do="launch">Launch / restart</button>
+        <button data-do="pause">Pause / resume</button>
+        <button data-do="end">End run</button>
+      </div>
+      <div class="row"><b>Speed</b><span data-speeds></span></div>
+      <div class="row"><b>Sector</b>
+        <button data-do="sectorDown">−</button><button data-do="sectorUp">+</button>
+        <button data-do="sectorEnd">End this sector</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Cheats</h2>
+      <div class="row">
+        <label><input type="checkbox" data-opt="god"> God mode</label>
+        <label><input type="checkbox" data-opt="power"> Endless power</label>
+        <label><input type="checkbox" data-opt="arms"> Full weapons</label>
+      </div>
+      <div class="row"><b>Power</b>
+        <button data-do="fill">Fill 100%</button><button data-do="use">Use (Q)</button><button data-do="empty">Empty</button>
+      </div>
+      <div class="row"><b>Give</b>
+        <button data-give="nuke">Nuke</button><button data-give="missiles">Missiles</button>
+        <button data-give="deathray">Death ray</button><button data-give="rapid">Rapid fire</button>
+        <button data-pick="shield">Shield</button><button data-pick="halo">Halo</button>
+        <button data-do="life">+1 ship</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Spawn <small>from the top of the screen</small></h2>
+      <div class="row"><b>Rock</b>
+        <select data-size><option>large</option><option>medium</option><option>small</option></select>
+        <select data-material></select>
+        <button data-do="rock">Drop 1</button><button data-do="rock10">Drop 10</button>
+      </div>
+      <div class="row"><b>Alien</b>
+        <button data-alien="hunter">Hunter</button><button data-alien="scavenger">Scavenger</button><button data-alien="saboteur">Saboteur</button>
+      </div>
+      <div class="row"><b>Buoy</b>
+        <button data-buoy="nuke">Nuke</button><button data-buoy="missiles">Missiles</button>
+        <button data-buoy="deathray">Ray</button><button data-buoy="rapid">Rapid</button>
+      </div>
+      <div class="row"><b>Pickup</b>
+        <button data-fall="shield">Shield</button><button data-fall="halo">Halo</button>
+        <button data-do="clear">Clear the screen</button>
+      </div>
+      <p class="note">A Scavenger goes for a buoy, so drop one first.</p>
+    </section>
+
+    <section>
+      <h2>Tuning <small data-changed></small></h2>
+      <p class="note" style="margin:0 0 8px">Every number in the game's <code>TUNE</code> and <code>POWERS</code> tables. A change applies the next time the game reads that value. A few, such as the start position and the meter's first charge, wait for the next run.</p>
+      <input type="search" data-filter placeholder="Filter, e.g. rapid, hunter, duration">
+      <div data-tables></div>
+      <div class="row" style="margin-top:8px">
+        <button data-do="copy">Copy changes</button>
+        <button data-do="reset">Reset all</button>
+        <label><input type="checkbox" data-opt="keep"> Keep in this browser</label>
+      </div>
+      <textarea data-diff readonly placeholder="Changed values show here. Copy them to apply in game.js."></textarea>
+    </section>
+  </aside>
+</div>
+
+<!-- Same modules and stamp as the game page (../index.html): bump both together. -->
+<script type="importmap">
+{
+  "imports": {
+    "/games/shardfall/game.js": "/games/shardfall/game.js?v=2026-12-24-lab1",
+    "/games/shardfall/leaderboard.js": "/games/shardfall/leaderboard.js?v=2026-12-24-lab1",
+    "/games/shardfall/leaderboard-ui.js": "/games/shardfall/leaderboard-ui.js?v=2026-12-24-lab1",
+    "/games/shard-drift/config.js": "/games/shard-drift/config.js?v=2026-12-24-lab1",
+    "/games/shard-drift/sim.js": "/games/shard-drift/sim.js?v=2026-12-24-lab1",
+    "/games/shard-drift/audio.js": "/games/shard-drift/audio.js?v=2026-12-24-lab1",
+    "/games/shard-drift/rocks.js": "/games/shard-drift/rocks.js?v=2026-12-24-lab1",
+    "/games/shard-drift/sky.js": "/games/shard-drift/sky.js?v=2026-12-24-lab1",
+    "/games/shard-drift/aliens.js": "/games/shard-drift/aliens.js?v=2026-12-24-lab1",
+    "/games/shard-drift/ships.js": "/games/shard-drift/ships.js?v=2026-12-24-lab1",
+    "/games/shard-drift/deathray.js": "/games/shard-drift/deathray.js?v=2026-12-24-lab1",
+    "/games/shard-drift/nuke.js": "/games/shard-drift/nuke.js?v=2026-12-24-lab1"
+  }
+}
+</script>
+<script type="module">
+import { mount } from '/games/shardfall/game.js';
+
+const game = mount(document.getElementById('shardfall'), { lab: true });
+const L = game.lab, panel = document.getElementById('lab');
+const $ = sel => panel.querySelector(sel);
+const opts = { god: false, power: false, arms: false, keep: false };
+const SAVE = 'shardfall.lab.tune';
+const run = () => game.run;
+const playing = () => game.mode === 'playing' && run();
+const canvas = () => document.querySelector('#shardfall .sf-canvas');
+
+// Buttons never keep focus, so Space and the arrows stay with the game.
+panel.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+
+// ── Run controls ────────────────────────────────────────────────────────
+const SHIPS = ['talon', 'wraith', 'mantis', 'corsair'];
+$('[data-ships]').innerHTML = SHIPS.map(id => `<button data-ship="${id}">${id[0].toUpperCase() + id.slice(1)}</button> `).join('');
+const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
+$('[data-speeds]').innerHTML = SPEEDS.map(v => `<button data-speed="${v}">${v === 1 ? '1× (game)' : v + '×'}</button> `).join('');
+$('[data-material]').innerHTML = Object.keys(L.tune.rocks.materials).map(m => `<option>${m}</option>`).join('');
+
+const ACT = {
+  launch() { if (game.mode === 'paused') L.resume(); game.start(); },
+  pause() { if (game.mode === 'playing') L.pause(); else if (game.mode === 'paused') L.resume(); },
+  end() { const r = run(); if (!playing()) return; r.ship.invulnerable = 0; r.lives = 0; r.ship.alive = false; r.overTimer = 2; },
+  sectorDown() { const r = run(); if (r) r.sector.n = Math.max(1, r.sector.n - 1); },
+  sectorUp() { const r = run(); if (r) r.sector.n += 1; },
+  sectorEnd() { const r = run(); if (r) r.sector.t = Math.max(r.sector.t, L.tune.sector.length); },
+  fill() { const r = run(); if (r) r.power.charge = L.tune.power.full; },
+  use() { game.power(); },
+  empty() { const r = run(); if (r) { r.power.charge = 0; r.power.ready = false; } },
+  life() { const r = run(); if (r) r.lives += 1; },
+  rock() { L.rock($('[data-size]').value, $('[data-material]').value); },
+  rock10() { for (let i = 0; i < 10; i++) L.rock($('[data-size]').value, $('[data-material]').value); },
+  clear() { L.clear(); },
+  copy() { const t = diffText(); $('[data-diff]').value = t; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); },
+  reset() { resetAll(); }
+};
+panel.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.do) ACT[d.do]();
+  else if (d.ship) L.ship(d.ship);
+  else if (d.speed) L.timeScale = +d.speed;
+  else if (d.give) L.buoy(d.give, true);   // collected at once, with its sound and popup
+  else if (d.pick) L.pickup(d.pick, true);
+  else if (d.alien) L.alien(d.alien);
+  else if (d.buoy) L.buoy(d.buoy, false);
+  else if (d.fall) L.pickup(d.fall, false);
+  if (game.mode === 'playing' && canvas()) canvas().focus({ preventScroll: true });
+});
+panel.addEventListener('change', e => {
+  const o = e.target.dataset.opt;
+  if (o) { opts[o] = e.target.checked; if (o === 'keep') saveTune(); }
+  // A ticked box or picked option hands the keys back to the game (Space
+  // would otherwise toggle the box). Number fields keep focus for typing.
+  if (e.target.type === 'checkbox' || e.target.tagName === 'SELECT') {
+    e.target.blur();
+    if (game.mode === 'playing' && canvas()) canvas().focus({ preventScroll: true });
+  }
+});
+
+// Cheats hold every frame.
+function hold() {
+  const r = run();
+  if (playing()) {
+    if (opts.god) { r.ship.invulnerable = Math.max(r.ship.invulnerable, 0.5); if (r.lives < 1) r.lives = 1; }
+    if (opts.power && r.power.active <= 0) r.power.charge = L.tune.power.full;
+    if (opts.arms) { r.nukes = L.tune.nuke.max; r.missiles = L.tune.missiles.max; r.rays = L.tune.ray.max; }
+  }
+  requestAnimationFrame(hold);
+}
+requestAnimationFrame(hold);
+
+// ── Status ──────────────────────────────────────────────────────────────
+let frames = 0, fps = 0, since = performance.now();
+(function count(now) { frames++; if (now - since >= 1000) { fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now; } requestAnimationFrame(count); })(since);
+function status() {
+  const r = run();
+  $('[data-mode]').textContent = game.mode + (L.timeScale !== 1 ? ' · ' + L.timeScale + '×' : '');
+  panel.querySelectorAll('[data-ship]').forEach(b => { b.classList.toggle('on', b.dataset.ship === L.shipId); b.disabled = game.mode === 'playing' || game.mode === 'paused'; });
+  panel.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === L.timeScale));
+  if (!r) { $('[data-read]').innerHTML = '<span>Press <b>Launch</b> to start.</span>'; return; }
+  const p = r.power, cell = (k, v) => `<span>${k} <b>${v}</b></span>`;
+  $('[data-read]').innerHTML = [
+    cell('score', r.score.toLocaleString('en')), cell('×', r.streak.mult), cell('time', r.time.toFixed(1) + 's'),
+    cell('sector', r.sector.n + ' · ' + Math.floor(r.sector.t) + 's'), cell('ships', r.lives), cell('fps', fps),
+    cell('power', Math.round(p.charge) + '%' + (p.active > 0 ? ' ▶' + p.active.toFixed(1) : '')),
+    cell('nuke/msl/ray', r.nukes + '/' + r.missiles + '/' + r.rays), cell('rapid', r.ship.rapid > 0 ? r.ship.rapid.toFixed(1) + 's' : '–'),
+    cell('rocks', r.rocks.length), cell('aliens', r.aliens.length), cell('shots', r.shots.length),
+    cell('buoys', r.buoys.length), cell('mines', r.mines.length), cell('shards', r.shards.length)
+  ].join('');
+}
+setInterval(status, 200);
+status();
+
+// ── Tuning ──────────────────────────────────────────────────────────────
+// Every number in TUNE and POWERS, with the game's own value kept apart so
+// changes can be highlighted, listed and reset.
+const ROOTS = { TUNE: L.tune, POWERS: L.powers };
+const fields = [];   // { path, obj, key, orig, input, row }
+function collect(rootName, obj, path, out) {
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (typeof v === 'number') out.push({ path: path.concat(k), obj, key: k, orig: v });
+    else if (v && typeof v === 'object') collect(rootName, v, path.concat(k), out);
+  }
+  return out;
+}
+const tables = $('[data-tables]');
+for (const [rootName, root] of Object.entries(ROOTS)) {
+  for (const sec of Object.keys(root)) {
+    const list = typeof root[sec] === 'object' ? collect(rootName, root[sec], [rootName, sec], []) : [];
+    if (!list.length) continue;
+    const det = document.createElement('details');
+    det.innerHTML = `<summary><span>${rootName}.${sec}</span><span class="n"></span></summary><div class="fields"></div>`;
+    const box = det.querySelector('.fields');
+    let lastHead = '';
+    for (const f of list) {
+      const sub = f.path.slice(2, -1).join('.');
+      if (sub && sub !== lastHead) { const h = document.createElement('span'); h.className = 'k head'; h.textContent = sub; box.appendChild(h); lastHead = sub; }
+      const label = document.createElement('span');
+      label.className = 'k' + (sub ? ' sub' : '');
+      label.textContent = f.key;
+      label.title = f.path.join('.') + ' · game: ' + f.orig;
+      const input = document.createElement('input');
+      input.type = 'number'; input.step = 'any'; input.value = f.orig; input.title = 'game: ' + f.orig;
+      input.addEventListener('input', () => { const n = parseFloat(input.value); if (isFinite(n)) setField(f, n); });
+      input.addEventListener('change', () => { if (!isFinite(parseFloat(input.value))) { input.value = f.obj[f.key]; } });
+      f.input = input; f.label = label; f.det = det; f.sub = sub;
+      box.append(label, input);
+      fields.push(f);
+    }
+    det.dataset.sec = rootName + '.' + sec;
+    tables.appendChild(det);
+  }
+}
+function setField(f, n) {
+  f.obj[f.key] = n;
+  const chg = n !== f.orig;
+  f.input.classList.toggle('chg', chg);
+  f.label.classList.toggle('chg', chg);
+  f.label.style.color = chg ? 'var(--changed)' : '';
+  refreshCounts();
+  saveTune();
+}
+function changed() { return fields.filter(f => f.obj[f.key] !== f.orig); }
+function refreshCounts() {
+  const c = changed();
+  $('[data-changed]').textContent = c.length ? c.length + ' changed' : 'game values';
+  for (const det of tables.children) {
+    const n = c.filter(f => f.det === det).length;
+    det.querySelector('.n').textContent = n ? n + ' changed' : '';
+  }
+  $('[data-diff]').value = diffText();
+}
+function diffText() {
+  return changed().map(f => `${f.path.join('.')}: ${f.orig} → ${f.obj[f.key]}`).join('\n');
+}
+function resetAll() {
+  for (const f of fields) { f.input.value = f.orig; setField(f, f.orig); }
+}
+function saveTune() {
+  try {
+    if (!opts.keep) { localStorage.removeItem(SAVE); return; }
+    const out = {};
+    for (const f of changed()) out[f.path.join('.')] = f.obj[f.key];
+    localStorage.setItem(SAVE, JSON.stringify(out));
+  } catch (e) { /* storage blocked */ }
+}
+// Saved changes from an earlier visit (only kept when "Keep in this browser" was on).
+try {
+  const saved = JSON.parse(localStorage.getItem(SAVE) || 'null');
+  if (saved) {
+    opts.keep = true; $('[data-opt="keep"]').checked = true;
+    for (const f of fields) {
+      const v = saved[f.path.join('.')];
+      if (typeof v === 'number') { f.input.value = v; setField(f, v); }
+    }
+  }
+} catch (e) { /* ignore */ }
+refreshCounts();
+
+// Filter: show only fields whose path matches, and open their sections.
+$('[data-filter]').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const det of tables.children) {
+    let any = false;
+    for (const f of fields.filter(x => x.det === det)) {
+      const hit = !q || f.path.join('.').toLowerCase().includes(q);
+      f.label.hidden = f.input.hidden = !hit;
+      any = any || hit;
+    }
+    det.querySelectorAll('.k.head').forEach(h => {
+      h.hidden = !!q && !fields.some(f => f.det === det && f.sub === h.textContent && !f.label.hidden);
+    });
+    det.hidden = !any;
+    det.open = !!q && any;
+  }
+});
+</script>
+</body>
+</html>

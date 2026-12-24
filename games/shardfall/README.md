@@ -66,7 +66,7 @@ Shardfall has its own board, separate from Shard Drift's: its own table, scores,
   - **Nuke (up to 3):** a fire ring sweeps the screen from your ship and destroys everything it reaches.
   - **Missiles (up to 6):** a pair of homing missiles, each locked on one of the two nearest targets.
   - **Death ray (up to 2):** charges for 0.7 seconds, then a beam straight up for 1.6 seconds burns through everything in its column.
-  - **Rapid fire (10 seconds):** a three-way spread at 20 shots a second.
+  - **Rapid fire (10 seconds):** a three-way spread of pink energy bolts at 20 shots a second. Each bolt has a white-hot head, a fading plume and a crackle of lightning (held still for reduced motion).
 - **Aliens** (from sector 2, one at a time):
   - **Hunter:** comes down, strafes and fires aimed bolts. It takes three hits.
   - **Scavenger:** goes for a buoy, pulls it in with its tractor beam and flees, its hull turning red. Shoot it down and it drops the buoy, which can't be shot for 1.2 seconds, so you can grab it.
@@ -101,7 +101,17 @@ Each reward shows as a popup in the power's colour, as in Shard Drift. The Wrait
   Shardfall never writes to any of them.
 - **Copied and adapted** from Shard Drift's `game.js`: drawing rocks (texture, lighting and glow), shield, halo, buoys, pickups, shards, the fire ring and fireball, and particles.
 - **[leaderboard.js](leaderboard.js)** is the Supabase client: plain `fetch`, the publishable key, and `runStats()`. **[leaderboard-ui.js](leaderboard-ui.js)** holds the game-over board, the name editor, the top 10 beside the arena and the top-100 dialog. Both are ES modules and put nothing on `window`.
-- **[index.html](index.html)**: the page, with the site nav and an import map. The map pins Shardfall's own modules and the shared Shard Drift modules to one `?v=` stamp. **Bump it whenever any Shardfall module or shared Shard Drift module changes**, because Shard Drift's own stamp doesn't cover this page.
+- **[game.css](game.css)** holds the game's own styles (arena, screens, side panel, board), shared by the game page and the lab. Each page defines the colour variables.
+- **[lab/index.html](lab/index.html)**: the lab, at `/games/shardfall/lab/`, for trying changes on the live game.
+  - **Not for visitors:** `noindex`, and it isn't in the nav or the sitemap.
+  - **Mounting:** it calls `mount(root, { lab: true })`. In lab mode the game has no leaderboard (nothing is sent to Supabase) and saves nothing to the browser (best score, ship). It also returns `lab` hooks: the live `TUNE` and `POWERS` tables, time speed, ship choice, pause, and spawning rocks, aliens, buoys and pickups.
+  - **Status:** score, sector, power, weapons and object counts, updated live.
+  - **Run:** ship, launch, pause and end; speed from 0.1× to 2×; sector up, down or ended now.
+  - **Cheats:** god mode, endless power, full weapons; fill, use or empty the meter; give any weapon, shield, halo or an extra ship.
+  - **Spawn:** rocks of any size and material, each alien, falling buoys and pickups; clear the screen.
+  - **Tuning:** every number in `TUNE` and `POWERS`, with a filter. Changed values are highlighted. **Copy changes** lists them as `TUNE.gun.rapidRate: 20 → 40`, ready to apply in `game.js`. **Keep in this browser** stores them (`shardfall.lab.tune`) for the next visit.
+  - **Version stamp:** its import map and `game.css` link carry the same `?v=` stamp as the game page: bump them together.
+- **[index.html](index.html)**: the page, with the site nav and an import map. The map pins Shardfall's own modules and the shared Shard Drift modules to one `?v=` stamp. **Bump it whenever any Shardfall module or shared Shard Drift module changes**, because Shard Drift's own stamp doesn't cover this page. The same stamp is on the `game.css` link, the lab page and the about page's import map.
 - **Icon:** `/images/shardfall-icon.svg`. It's in the Utils menu of every page and in `sitemap.xml`.
 - **[about/index.html](about/index.html)**: the about page, built like Shard Drift's.
   - It has the hero, the four ships and their powers, the rocks, the aliens, the gear, and a closing **Play** button.

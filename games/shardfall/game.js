@@ -173,7 +173,10 @@ var TEMPLATE =
   '  </dialog>' +
   '</div>';
 
-export function mount(root) {
+// opts.lab (the lab page, lab/index.html only): no leaderboard, nothing
+// saved to the browser, and extra hooks for live tuning (see the end).
+export function mount(root, opts) {
+  var lab = !!(opts && opts.lab);
   root.innerHTML = TEMPLATE;
   var canvas = root.querySelector('.sf-canvas');
   var ctx = canvas.getContext('2d');
@@ -185,7 +188,10 @@ export function mount(root) {
   var logoEl = root.querySelector('.sf-logo');
   var tagEl = root.querySelector('.sf-tag');
   var touchEl = root.querySelector('.sf-touch');
-  var board = createLeaderboardUI(root);
+  var board = lab
+    ? { startRun: function () {}, recordRun: function () {}, hide: function () {}, open: function () {},
+        close: function () {}, isOpen: function () { return false; } }
+    : createLeaderboardUI(root);
   // Opening the full board mid-run pauses the game first.
   root.querySelectorAll('[data-open-board]').forEach(function (b) {
     b.addEventListener('click', function () { if (mode === 'playing') pause(); });
@@ -248,7 +254,7 @@ export function mount(root) {
   });
   function selectShip(id) {
     shipId = id;
-    store(KEYS.ship, id);
+    if (!lab) store(KEYS.ship, id);
     shipsEl.querySelectorAll('.sf-ship').forEach(function (b) {
       var on = b.dataset.ship === id;
       b.classList.toggle('on', on);
@@ -355,7 +361,7 @@ export function mount(root) {
     mode = 'over';
     audio.musicStop(1.2);
     audio.setShield(false);
-    if (run.score > best) { best = run.score; store(KEYS.best, best); }
+    if (run.score > best) { best = run.score; if (!lab) store(KEYS.best, best); }
     showScreen('over');
     board.recordRun(run);
   }
@@ -458,11 +464,11 @@ export function mount(root) {
     }
   }
 
-  function spawnAlien() {
+  function spawnAlien(only) {
     var types = { hunter: 1 };
     if (run.buoys.length) types.scavenger = 1.6;
     if (run.sector.n >= 3) types.saboteur = 0.9;
-    var type = pick(types);
+    var type = only || pick(types);
     var a = { id: nextId++, type: type, age: 0, heading: Math.PI / 2, hp: TUNE[type].hp, mode: 'enter', charge: 0,
       chargeTotal: TUNE.hunter.aim, load: 0, cargo: null, timer: 0, hitRadius: TUNE[type].radius, x: 0, y: 0, vx: 0, vy: 0,
       flash: 0, dead: false };
@@ -747,7 +753,7 @@ export function mount(root) {
     if (rapid) {
       for (var i = -1; i <= 1; i++) {
         var a = -Math.PI / 2 + i * g.rapidSpread;
-        run.shots.push({ x: s.x + i * 5, y: s.y - 20, vx: Math.cos(a) * g.speed, vy: Math.sin(a) * g.speed, life: g.life, rapid: true });
+        run.shots.push({ x: s.x + i * 5, y: s.y - 20, vx: Math.cos(a) * g.speed, vy: Math.sin(a) * g.speed, life: g.life, rapid: true, seed: Math.random() * 1000 });
       }
       audio.rapidShot();
     } else {
@@ -1873,9 +1879,10 @@ export function mount(root) {
     ctx.restore();
   }
 
-  function drawShots() {
+  function drawShots(t) {
     ctx.lineCap = 'round';
     run.shots.forEach(function (s) {
+      if (s.rapid) { drawEnergyBolt(s, t); return; }
       var tx = -s.vx * 0.016, ty = -s.vy * 0.016;
       var glow = s.sentinel ? 'rgba(255, 179, 71, 0.6)' : s.rapid ? COLORS.rapidGlow : COLORS.shotGlow;
       var core = s.sentinel ? '#fff1d6' : s.rapid ? COLORS.rapidCore : COLORS.shotCore;
@@ -1886,6 +1893,49 @@ export function mount(root) {
       ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(s.x, s.y, 2.2, 0, TAU); ctx.fill();
     });
+  }
+  // Rapid fire: a bolt of pink energy rather than a tracer. A glowing teardrop
+  // with a hot white head and a crackle of lightning running down its length,
+  // re-drawn 30 times a second (held still for reduced motion).
+  function drawEnergyBolt(s, t) {
+    var L = 26, frame = reducedMotion ? 0 : Math.floor(t * 30);
+    var flick = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(t * 47 + s.seed);
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(Math.atan2(s.vy, s.vx));
+    ctx.globalCompositeOperation = 'lighter';
+    // Halo round the head.
+    var halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 11);
+    halo.addColorStop(0, 'rgba(255, 150, 230, ' + (0.55 * flick) + ')');
+    halo.addColorStop(1, 'rgba(255, 107, 214, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(0, 0, 11, 0, TAU); ctx.fill();
+    // The body: a tapered plume fading towards the tail.
+    var body = ctx.createLinearGradient(-L, 0, 4, 0);
+    body.addColorStop(0, 'rgba(255, 107, 214, 0)');
+    body.addColorStop(0.6, 'rgba(255, 107, 214, ' + (0.5 * flick) + ')');
+    body.addColorStop(1, 'rgba(255, 200, 245, ' + (0.9 * flick) + ')');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(5, 0);
+    ctx.quadraticCurveTo(1, -4.2, -L * 0.45, -2.6);
+    ctx.quadraticCurveTo(-L * 0.8, -1.2, -L, 0);
+    ctx.quadraticCurveTo(-L * 0.8, 1.2, -L * 0.45, 2.6);
+    ctx.quadraticCurveTo(1, 4.2, 5, 0);
+    ctx.fill();
+    // Crackle: a jagged filament from the head down the plume.
+    var r = Math.sin((frame + 1) * 12.9898 + s.seed * 78.233) * 43758.5453;
+    function rnd() { r = Math.sin(r * 1.37 + 0.71) * 43758.5453; return r - Math.floor(r); }
+    ctx.strokeStyle = 'rgba(255, 235, 252, 0.9)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(3, 0);
+    for (var k = 1; k <= 5; k++) ctx.lineTo(3 - k * (L + 1) / 5, (rnd() - 0.5) * 4.4 * (1 - k / 7));
+    ctx.stroke();
+    // Hot core at the head.
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.ellipse(1, 0, 4.2, 2, 0, 0, TAU); ctx.fill();
+    ctx.restore();
   }
   function drawMissiles() {
     run.flying.forEach(function (m) {
@@ -2488,7 +2538,7 @@ export function mount(root) {
     drawBolts(t);
     drawSentinels(t);
     drawCrush(t);
-    drawShots();
+    drawShots(t);
     drawMissiles();
     drawParticles(true);
     if (run.ship.alive) drawShip(run.ship, t);
@@ -2502,10 +2552,10 @@ export function mount(root) {
   }
 
   // ── Loop ───────────────────────────────────────────────────────────
-  var last = performance.now(), acc = 0;
+  var last = performance.now(), acc = 0, timeScale = 1; // timeScale: the lab's slow motion
   function frame(now) {
     requestAnimationFrame(frame); // first, so a fault below can't stop the loop
-    var dt = Math.min(0.1, (now - last) / 1000);
+    var dt = Math.min(0.1, (now - last) / 1000) * timeScale;
     last = now;
     var t = now / 1000;
     sky.update(dt, mode === 'playing' ? 3 : 6);
@@ -2536,6 +2586,45 @@ export function mount(root) {
     power: activatePower,
     nuke: useNuke,
     missiles: useMissiles,
-    ray: useRay
+    ray: useRay,
+    lab: lab ? labHooks() : null
   };
+
+  // The lab's controls (lab/index.html). TUNE and POWERS are the live tables:
+  // what the lab changes there applies from the next use of each value.
+  function labHooks() {
+    function onShip(make) { if (run && mode === 'playing') make(run.ship); }
+    return {
+      tune: TUNE,
+      powers: POWERS,
+      get timeScale() { return timeScale; },
+      set timeScale(v) { timeScale = clamp(+v || 1, 0.05, 4); },
+      ship: function (id) { if (SHIP_ORDER.indexOf(id) >= 0 && mode !== 'playing' && mode !== 'paused') selectShip(id); },
+      get shipId() { return shipId; },
+      pause: pause,
+      resume: resume,
+      rock: function (size, material, x) {
+        if (!run || mode !== 'playing') return;
+        var sz = TUNE.rocks.sizes[size], k = speedScale();
+        addRock(size, material, x == null ? rand(sz.radius, W - sz.radius) : x, -sz.radius - 10, rand(-30, 30),
+          rand(sz.vMin, sz.vMax) * k);
+      },
+      alien: function (type) { if (run && mode === 'playing') spawnAlien(type); },
+      buoy: function (kind, atShip) {
+        onShip(function (s) {
+          run.buoys.push({ id: nextId++, kind: kind, x: atShip ? s.x : rand(60, W - 60), y: atShip ? s.y : -24,
+            timer: TUNE.buoy.life, tick: 0, pulled: null });
+        });
+      },
+      pickup: function (kind, atShip) {
+        onShip(function (s) { run.pickups.push({ id: nextId++, kind: kind, x: atShip ? s.x : rand(50, W - 50), y: atShip ? s.y : -20 }); });
+      },
+      clear: function () {
+        if (!run) return;
+        run.rocks.length = 0; run.aliens.length = 0; run.bolts.length = 0; run.mines.length = 0;
+        run.buoys.length = 0; run.clouds.length = 0;
+        audio.setAlien(false);
+      }
+    };
+  }
 }
