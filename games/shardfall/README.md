@@ -70,7 +70,7 @@ Shardfall has its own board, separate from Shard Drift's: its own table, scores,
 - **Aliens** (from sector 2, one at a time):
   - **Hunter:** comes down, strafes and fires aimed bolts. It takes three hits.
   - **Scavenger:** goes for a buoy, pulls it in with its tractor beam and flees, its hull turning red. Shoot it down and it drops the buoy, which can't be shot for 1.2 seconds, so you can grab it.
-  - **Saboteur** (from sector 3): crosses the screen and plants five proximity mines. A mine wakes when you come within 100 units, blinks red and pulls itself into your ship. The shield or a halo diamond stops it. Mines can be shot.
+  - **Saboteur** (from sector 3): crosses the screen and plants five proximity mines, none closer than 30 units to a wall, so the plain gun can reach every one from the wall. A mine wakes when you come within 100 units, blinks red and pulls itself into your ship. The shield or a halo diamond stops it. Mines can be shot.
 
 ## Ship powers
 

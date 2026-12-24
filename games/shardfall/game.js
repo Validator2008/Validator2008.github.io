@@ -61,7 +61,7 @@ var TUNE = {
   aliens: { from: 2, first: [7, 13], every: [11, 20], points: { hunter: 500, scavenger: 400, saboteur: 600 } },
   hunter: { hp: 3, speed: 120, hold: 14, aim: 0.6, every: 1.7, bolt: 300, radius: 16 },
   scavenger: { hp: 2, speed: 170, reach: 70, pull: 1.2, flee: 220, radius: 16 },
-  saboteur: { hp: 2, speed: 140, perPass: 5, firstDrop: 60, spacing: 110, radius: 16 },
+  saboteur: { hp: 2, speed: 140, perPass: 5, firstDrop: 60, spacing: 110, radius: 16, edge: 30 },
   mines: { radius: 7, hit: 8, arm: 1, wake: 100, pull: 900, pullSpeed: 520, fall: 30, beep: 1, alarm: 0.2 },
   bolts: { radius: 5, life: 4 },
   power: { full: 100, first: 50, passive: 0.5 }
@@ -1232,7 +1232,10 @@ export function mount(root, opts) {
     var due = c.firstDrop + a.planted * c.spacing;
     if (a.planted < c.perPass && a.travel >= due && a.x > 20 && a.x < W - 20) {
       a.planted++;
-      run.mines.push({ id: nextId++, x: a.x - Math.cos(a.heading) * 16, y: a.y, vx: 0, vy: 0, t: 0, awake: false,
+      // Never closer to a wall than c.edge: the ship stops 24 from each wall
+      // and the gun hits about 10 either side, so every mine can be shot.
+      var mx = clamp(a.x - Math.cos(a.heading) * 16, c.edge, W - c.edge);
+      run.mines.push({ id: nextId++, x: mx, y: a.y, vx: 0, vy: 0, t: 0, awake: false,
         wake: 0, dead: false });
       audio.minePlant();
     }
